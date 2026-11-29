@@ -65,7 +65,7 @@
     var ph = String(phone || '').replace(/\D/g, '').replace(/^254/, '').replace(/^0/, '');
     return !!d && ph.indexOf(d) > -1;
   };
-  K.method = function (m) { var map = { mpesa: 'M-Pesa', 'm-pesa': 'M-Pesa', bank: 'Bank transfer', cash: 'Cash', card: 'Card', cheque: 'Cheque' }; m = String(m || ''); if (/^\d{4}$/.test(m)) { var bk = ((window.DESK && DESK.banks) || []).filter(function (b) { return String(b[0]) === m; })[0]; if (bk) return bk[1]; } return map[m.toLowerCase()] || (m.charAt(0).toUpperCase() + m.slice(1)); };
+  K.method = function (m) { var map = { mpesa: 'M-Pesa', 'm-pesa': 'M-Pesa', mpesa_bank: 'M-Pesa to ' + (((K.me && K.me.settings && K.me.settings.bank) || {}).name || 'bank') + ' Paybill', bank: 'Bank transfer', cash: 'Cash', card: 'Card', cheque: 'Cheque' }; m = String(m || ''); if (/^\d{4}$/.test(m)) { var bk = ((window.DESK && DESK.banks) || []).filter(function (b) { return String(b[0]) === m; })[0]; if (bk) return bk[1]; } return map[m.toLowerCase()] || (m.charAt(0).toUpperCase() + m.slice(1)); };
   K.waNum = function (p) { var d = String(p || '').replace(/\D/g, ''); if (/^0\d{9}$/.test(d)) d = '254' + d.slice(1); else if (/^[17]\d{8}$/.test(d)) d = '254' + d; return d; };
   K.url = function (path) { return D.api + path + (path.indexOf('?') > -1 ? '&' : '?') + '_wpnonce=' + D.nonce; };
   /* A website order counts as a sale once the team confirms it or it is paid. */

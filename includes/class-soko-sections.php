@@ -48,9 +48,11 @@ final class Soko_Sections {
 				'label'  => 'Page banner',
 				'desc'   => 'A heading band for inner pages.',
 				'fields' => array_merge( $head, $cta, array(
-					array( 'k' => 'style', 'label' => 'Style', 'type' => 'select', 'options' => array( 'sky' => 'Light sky', 'blue' => 'Soft gradient', 'photo' => 'Photo', 'split' => 'Text beside photo', 'mosaic' => 'Project photo mosaic with figures', 'actions' => 'Quick contact buttons' ) ),
+					array( 'k' => 'style', 'label' => 'Style', 'type' => 'select', 'options' => array( 'sky' => 'Light sky', 'blue' => 'Soft gradient', 'photo' => 'Photo', 'split' => 'Text beside photo', 'mosaic' => 'Project photo mosaic with figures', 'actions' => 'Quick contact buttons', 'network' => 'Connected network illustration', 'figure' => 'Large figure beside the text' ) ),
 					array( 'k' => 'image', 'label' => 'Photo', 'type' => 'image' ),
 					array( 'k' => 'scene', 'label' => 'Illustration (when no photo)', 'type' => 'select', 'options' => array( '' => 'None', 'home' => 'Home', 'business' => 'Business', 'farm' => 'Farm', 'water' => 'Water heating', 'light' => 'Street lights' ) ),
+					array( 'k' => 'fact', 'label' => 'Large figure (figure style, e.g. 3 months)', 'type' => 'text' ),
+					array( 'k' => 'fact_text', 'label' => 'Line under the figure', 'type' => 'text' ),
 				) ),
 			),
 			'trust_strip'   => array(
@@ -184,6 +186,15 @@ final class Soko_Sections {
 				'desc'   => 'Contact details beside the quote request form. Requests arrive in the Desk as leads.',
 				'fields' => array_merge( $head, array( array( 'k' => 'map', 'label' => 'Google Maps embed link (optional)', 'type' => 'link' ) ) ),
 			),
+			'enquiry'       => array(
+				'label'  => 'Enquiry form',
+				'desc'   => 'A form for IT enquiries, transport requests or training applications. Each arrives in the Desk, marked by type.',
+				'fields' => array_merge( $head, array(
+					array( 'k' => 'form', 'label' => 'Form', 'type' => 'select', 'options' => array( 'it' => 'IT enquiry', 'transport' => 'Transport request', 'training' => 'Training application' ) ),
+					array( 'k' => 'next_title', 'label' => 'Heading beside the form', 'type' => 'text' ),
+					array( 'k' => 'items', 'label' => 'Points beside the form', 'type' => 'items', 'fields' => array( array( 'k' => 'title', 'label' => 'Bold line', 'type' => 'text' ), array( 'k' => 'text', 'label' => 'Text', 'type' => 'text' ) ) ),
+				) ),
+			),
 			'video'         => array(
 				'label'  => 'Video',
 				'desc'   => 'A YouTube video.',
@@ -199,6 +210,87 @@ final class Soko_Sections {
 
 	/* ========================================================== defaults */
 
+	/** A section with a fixed id, so the same section is never added twice. */
+	private static function fixed( $id, $type, $props, $on = 1 ) {
+		return array( 'id' => $id, 'type' => $type, 'on' => $on, 'props' => $props );
+	}
+
+	/** IT solutions, training and logistics: pages and sections added for IT, transport and training. */
+	public static function it_page() {
+		$svc = array(
+			array( 'icon' => 'lock', 'title' => 'Cybersecurity', 'text' => 'Sophos firewalls and endpoint protection that keep your network, devices and data safe.', 'link' => '#it' ),
+			array( 'icon' => 'cloud', 'title' => 'Cloud backup and data protection', 'text' => 'Acronis backup for servers, computers and Microsoft 365, so your data can always be restored.', 'link' => '#it' ),
+			array( 'icon' => 'apps', 'title' => 'Microsoft cloud solutions', 'text' => 'Microsoft 365 and Azure through the Microsoft CSP programme: licences, set-up and migration.', 'link' => '#it' ),
+			array( 'icon' => 'support', 'title' => 'IT consultancy and support', 'text' => 'Advice on the right technology for your business, then support for your team when they need it.', 'link' => '#it' ),
+			array( 'icon' => 'cctv', 'title' => 'CCTV, surveillance and access control', 'text' => 'Cameras, recording and door access for offices, homes and sites, including solar-powered CCTV.', 'link' => '/shop/cctv/' ),
+			array( 'icon' => 'chip', 'title' => 'Artificial intelligence', 'text' => 'AI tools for your business, from advice to set-up.', 'link' => '#it' ),
+			array( 'icon' => 'vr', 'title' => 'Virtual reality', 'text' => 'Virtual reality solutions, from advice to set-up.', 'link' => '#it' ),
+			array( 'icon' => 'server', 'title' => 'IT hardware, networking and infrastructure', 'text' => 'HP computers, servers and networking, plus satellite internet (Starlink) set-up.', 'link' => '#it' ),
+		);
+		$steps = array(
+			array( 'icon' => 'bulb', 'title' => 'Consult', 'text' => 'We learn how your business works and what it needs.' ),
+			array( 'icon' => 'kit', 'title' => 'Supply', 'text' => 'We source the right hardware, software and licences.' ),
+			array( 'icon' => 'tools', 'title' => 'Implement', 'text' => 'We install and set everything up.' ),
+			array( 'icon' => 'lock', 'title' => 'Secure', 'text' => 'We protect your systems and data.' ),
+			array( 'icon' => 'cable', 'title' => 'Integrate', 'text' => 'We make new and existing systems work together.' ),
+			array( 'icon' => 'support', 'title' => 'Support', 'text' => 'We stay on hand when your team needs help.' ),
+		);
+		return array(
+			'title'    => 'IT solutions',
+			'seo'      => 'IT solutions: cybersecurity, cloud backup, Microsoft 365 and IT support | Dynamic Smart Systems',
+			'desc'     => 'Sophos cybersecurity, Acronis cloud backup, Microsoft cloud, IT consultancy and support, CCTV and access control, and HP hardware for businesses in Kenya.',
+			'sections' => array(
+				self::fixed( 'it-hero', 'page_hero', array( 'kicker' => 'IT solutions', 'title' => "We don't just sell IT products.", 'text' => "We consult, supply, implement, secure, integrate and support technology solutions based on each client's business needs.", 'style' => 'network', 'cta_label' => 'Talk to an IT consultant', 'cta_link' => '#it' ) ),
+				self::fixed( 'it-services', 'services', array( 'title' => 'What we do', 'text' => "Dynamic Cloud's IT services are now provided by Dynamic Smart Systems.", 'items' => $svc ) ),
+				self::fixed( 'it-steps', 'steps', array( 'title' => 'How we work', 'text' => '', 'items' => $steps ) ),
+				self::fixed( 'it-brands', 'logos', array( 'title' => 'Brands we work with', 'left' => array( array( 'name' => 'Microsoft' ), array( 'name' => 'Sophos' ), array( 'name' => 'Acronis' ), array( 'name' => 'HP' ) ), 'title2' => '', 'right' => array() ) ),
+				self::fixed( 'it-form', 'enquiry', array( 'title' => 'Talk to an IT consultant', 'text' => 'Tell us about your setup and we will advise on what fits.', 'form' => 'it', 'next_title' => 'What happens next', 'items' => array( array( 'title' => 'We call you', 'text' => 'To understand your setup and what you need.' ), array( 'title' => 'We advise', 'text' => 'The right solution for your business and budget.' ), array( 'title' => 'We quote', 'text' => 'An itemised quote before any work starts.' ) ) ) ),
+			),
+		);
+	}
+
+	public static function training_page() {
+		$learn = array(
+			array( 'title' => 'Site survey and sizing', 'text' => 'Assessing a site and sizing a system to the load.' ),
+			array( 'title' => 'Solar PV installation', 'text' => 'Mounting panels, wiring, inverters and batteries.' ),
+			array( 'title' => 'Water heating, pumps and lighting', 'text' => 'Solar water heaters, pumps, street and flood lights.' ),
+			array( 'title' => 'Maintenance and fault finding', 'text' => 'Keeping systems running and tracing faults.' ),
+			array( 'title' => 'CCTV, networking and IT support', 'text' => 'Cameras, networks and supporting users.' ),
+			array( 'title' => 'Safety and PPE', 'text' => 'Working safely at height and with electricity.' ),
+			array( 'title' => 'Customer handover', 'text' => 'Testing a system, explaining it and handing it over.' ),
+		);
+		return array(
+			'title'    => 'Training',
+			'seo'      => 'Hands-on technical training in solar and IT | Dynamic Smart Systems',
+			'desc'     => 'Three months of hands-on technical training in solar and IT work for students and graduates of technical schools and colleges.',
+			'sections' => array(
+				self::fixed( 'training-hero', 'page_hero', array( 'kicker' => 'Training', 'title' => 'Hands-on technical training', 'text' => 'Three months learning how everything is done, alongside our solar and IT teams.', 'style' => 'figure', 'fact' => '3 months', 'fact_text' => 'hands-on, alongside our teams', 'cta_label' => 'Apply now', 'cta_link' => '#training' ) ),
+				self::fixed( 'training-who', 'rich_text', array( 'left' => 1, 'title' => 'Who it is for', 'text' => '<p>Students and graduates of technical schools and colleges, aged 18 and over, who want to learn the work by doing it.</p>' ) ),
+				self::fixed( 'training-learn', 'columns', array( 'kicker' => 'The programme', 'title' => 'What you learn', 'text' => 'How everything is done across our solar and IT work.', 'items' => $learn ) ),
+				self::fixed( 'training-steps', 'steps', array( 'title' => 'How the three months run', 'text' => '', 'items' => array(
+					array( 'icon' => 'tools', 'title' => 'Month 1: workshop and safety', 'text' => 'Tools, equipment and safe working, in our workshop.' ),
+					array( 'icon' => 'panel', 'title' => 'Month 2: on site with our teams', 'text' => 'Working alongside our technicians on real installations.' ),
+					array( 'icon' => 'shield', 'title' => 'Month 3: supervised work', 'text' => 'Doing the work yourself under supervision, then a practical assessment.' ),
+				) ) ),
+				self::fixed( 'training-end', 'rich_text', array( 'left' => 1, 'title' => 'At the end', 'text' => '<p>A certificate of completion from Dynamic Smart Systems.</p><p>Intake dates and any costs are shared when we contact you.</p>' ) ),
+				self::fixed( 'training-faq', 'faq', array( 'title' => 'Common questions', 'text' => '', 'items' => array( array( 'q' => 'When is the next intake?', 'a' => '' ), array( 'q' => 'Is there a fee?', 'a' => '' ), array( 'q' => 'What should I bring?', 'a' => '' ), array( 'q' => 'Where does the training take place?', 'a' => '' ) ) ), 0 ),
+				self::fixed( 'training-form', 'enquiry', array( 'title' => 'Apply', 'text' => 'Tell us about yourself and we will contact you about the next intake.', 'form' => 'training', 'next_title' => 'What happens next', 'items' => array( array( 'title' => 'We call you', 'text' => 'To talk about the training and the next intake.' ), array( 'title' => 'You start', 'text' => 'On the agreed intake date.' ) ) ) ),
+			),
+		);
+	}
+
+	public static function training_band( $id ) {
+		return self::fixed( $id, 'cta_band', array( 'kicker' => 'Training', 'title' => 'Hands-on technical training', 'text' => 'Three months learning how everything is done, alongside our solar and IT teams.', 'cta_label' => 'See the training', 'cta_link' => '/training/', 'color' => 'blue' ) );
+	}
+
+	public static function logistics_item() {
+		return array( 'icon' => 'truck', 'title' => 'Logistics', 'text' => 'We transport solar products with our own truck.', 'link' => '/services/#transport' );
+	}
+
+	public static function transport_section() {
+		return self::fixed( 'services-transport', 'enquiry', array( 'title' => 'Transport for solar products', 'text' => 'We transport solar products with our own truck. Tell us what needs moving and where.', 'form' => 'transport', 'next_title' => 'What happens next', 'items' => array( array( 'title' => 'We call you', 'text' => 'To confirm the load, the route and the date.' ), array( 'title' => 'We quote', 'text' => 'A price for the trip before anything moves.' ) ) ) );
+	}
+
 	public static function default_site() {
 		$img = 'soko:seed/';
 		$sec = function ( $type, $props ) {
@@ -210,8 +302,9 @@ final class Soko_Sections {
 			array( 'icon' => 'pump', 'image' => 'soko:seed/proj-baraka.jpg', 'title' => 'Borehole solarisation', 'text' => 'Pumps and pumping inverters that run boreholes and farm machinery on sunshine.', 'link' => '/shop/pumps/' ),
 			array( 'icon' => 'street', 'image' => 'soko:seed/team-street.jpg', 'title' => 'Solar lighting', 'text' => 'Floodlights and street lights for compounds, estates, schools and farms.', 'link' => '/shop/street/' ),
 			array( 'icon' => 'battery', 'image' => 'soko:seed/proj-bunyore.jpg', 'title' => 'Power backup', 'text' => 'Lithium storage and inverters that keep you running through blackouts.', 'link' => '/shop/lithium/' ),
-			array( 'icon' => 'cctv', 'image' => 'soko:stock/smart-panel.jpg', 'title' => 'IT and security', 'text' => 'Solar CCTV, networking and IT consultancy for offices and remote sites.', 'link' => '/shop/cctv/' ),
+			array( 'icon' => 'cctv', 'image' => 'soko:stock/smart-panel.jpg', 'title' => 'IT solutions', 'text' => 'Cybersecurity, cloud backup, Microsoft 365, IT support and CCTV, with Microsoft, Sophos, Acronis and HP.', 'link' => '/it-solutions/' ),
 		);
+		$services[] = self::logistics_item();
 		$steps = array(
 			array( 'icon' => 'bulb', 'title' => 'Consultation', 'text' => 'Tell us what you want to power. We advise for free by phone or WhatsApp, and book a site survey when a visit is needed.' ),
 			array( 'icon' => 'tools', 'title' => 'Survey and design', 'text' => 'Our engineers check your roof, wiring and usage, then size the system.' ),
@@ -233,10 +326,12 @@ final class Soko_Sections {
 					array( 'label' => 'Lighting & CCTV', 'link' => '/shop/flood/', 'cats' => 'flood,street,cctv', 'promo' => 'install' ),
 					array( 'label' => 'Accessories', 'link' => '/shop/acc/', 'cats' => 'acc', 'promo' => 'install' ),
 					array( 'label' => 'Services', 'link' => '/services/' ),
+					array( 'label' => 'IT solutions', 'link' => '/it-solutions/' ),
 				),
 				'utility'     => array(
 					array( 'label' => 'About us', 'link' => '/about/' ),
 					array( 'label' => 'Projects', 'link' => '/projects/' ),
+					array( 'label' => 'Training', 'link' => '/training/' ),
 					array( 'label' => 'Blog', 'link' => '/blog/' ),
 					array( 'label' => 'Contact', 'link' => '/contact/' ),
 				),
@@ -272,7 +367,7 @@ final class Soko_Sections {
 						$sec( 'trust_strip', array( 'items' => array(
 							array( 'icon' => 'shield', 'title' => 'EPRA-licensed', 'text' => 'technicians and engineers' ),
 							array( 'icon' => 'battery', 'title' => 'Easy payment', 'text' => 'official receipt for every payment' ),
-							array( 'icon' => 'kit', 'title' => 'Countrywide delivery', 'text' => 'and installation' ),
+							array( 'icon' => 'kit', 'title' => 'Countrywide delivery', 'text' => 'and installation, with our own truck' ),
 							array( 'icon' => 'tools', 'title' => 'Aftercare', 'text' => 'maintenance visits' ),
 						) ) ),
 						$sec( 'categories', array( 'title' => 'Shop by category', 'text' => 'Panels, inverters, batteries, water heating, lighting and more, with prices shown.' ) ),
@@ -281,6 +376,7 @@ final class Soko_Sections {
 						$sec( 'services', array( 'title' => 'Solar solutions and IT consultancy', 'text' => 'Designed, supplied, installed and maintained by one team of EPRA-licensed technicians and engineers.', 'items' => $services ) ),
 						$sec( 'projects', array( 'title' => 'Recent projects', 'text' => 'From a 10 kW bakery in Voi to a 70 kW hotel in Kisumu.', 'limit' => 4 ) ),
 						$sec( 'steps', array( 'title' => 'How we work', 'text' => 'Clear steps, one point of contact, no surprises on price.', 'items' => $steps ) ),
+						self::training_band( 'home-training' ),
 						$sec( 'logos', array( 'title' => 'Trusted by', 'left' => array( array( 'name' => 'Radbone Clark' ), array( 'name' => 'Printpak' ), array( 'name' => 'Lindberg Holidays' ), array( 'name' => 'The Hydeout Hotel' ), array( 'name' => 'Karen Oasis Hotel' ), array( 'name' => 'Bunyore Girls High School' ) ), 'title2' => 'Brands we install', 'right' => array( array( 'name' => 'JA Solar' ), array( 'name' => 'Victron Energy' ), array( 'name' => 'Lithium Valley' ), array( 'name' => 'Chloride Exide' ) ) ) ),
 						$sec( 'cta_band', array_merge( $cta, array( 'image' => $img . 'team-street.jpg', 'callback' => 1 ) ) ),
 					),
@@ -295,6 +391,7 @@ final class Soko_Sections {
 						$sec( 'text_image', array( 'kicker' => 'Water for farms and homes', 'title' => 'Borehole and farm solarisation', 'text' => '<p>Diesel pumps are expensive to run and break down when you need water most. We size a solar pump or a pumping inverter for your borehole depth and daily water need, so your tank fills every sunny day.</p><p>We also solarise farm machinery and cold rooms.</p>', 'image' => $img . 'proj-baraka.jpg', 'side' => 'right', 'cta_label' => 'See pumps', 'cta_link' => '/shop/pumps/' ) ),
 						$sec( 'text_image', array( 'kicker' => 'Hot water', 'title' => 'Solar water heating', 'text' => '<p>Pressurised flat-plate heaters with stainless steel tanks, from 150 to 300 litres. We install, pressure-test and hand over, with an electric backup for cloudy days.</p>', 'image' => $img . 'team-heater.jpg', 'side' => 'left', 'cta_label' => 'See water heaters', 'cta_link' => '/shop/heaters/' ) ),
 						$sec( 'steps', array( 'title' => 'How we work', 'text' => '', 'items' => $steps ) ),
+						self::transport_section(),
 						$sec( 'cta_band', $cta ),
 					),
 				),
@@ -320,6 +417,7 @@ final class Soko_Sections {
 							array( 'title' => 'Our vision', 'text' => 'To provide solar for productive use and become East Africa\'s favourite solar solution provider, customer-centred and cost-effective.' ),
 							array( 'title' => 'Our approach', 'text' => 'Customised, high-quality solar solutions with advanced technology and expert support for sustainable energy.' ),
 						) ) ),
+						self::training_band( 'about-training' ),
 						$sec( 'gallery', array( 'title' => 'Our team in action', 'text' => '', 'images' => array(
 							array( 'image' => $img . 'team-heater.jpg', 'caption' => 'Rooftop solar water heater testing' ),
 							array( 'image' => $img . 'team-roof.jpg', 'caption' => 'Arranging panels on a roof' ),
@@ -343,6 +441,8 @@ final class Soko_Sections {
 						) ) ),
 					),
 				),
+				'it-solutions' => self::it_page(),
+				'training'     => self::training_page(),
 			),
 		);
 	}
@@ -666,6 +766,13 @@ final class Soko_Sections {
 				. '<a href="#quote-form"><i>' . $ico( 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11' ) . '</i><b>Quote form</b><span>Reply with advice and a price</span></a>'
 				. '</div></div></section>';
 		}
+		if ( 'network' === $style ) {
+			return '<section class="phero network"><div class="wrap"><div class="pcopy">' . $copy . '</div><div class="netart" aria-hidden="true">' . self::network_art() . '</div></div></section>';
+		}
+		if ( 'figure' === $style ) {
+			$fig = ! empty( $p['fact'] ) ? '<div class="bigfig"><b>' . self::e( $p['fact'] ) . '</b>' . ( ! empty( $p['fact_text'] ) ? '<span>' . self::e( $p['fact_text'] ) . '</span>' : '' ) . '</div>' : '';
+			return '<section class="phero figure"><div class="wrap"><div class="pcopy">' . $copy . '</div>' . ( $img ? '<div class="pimg"><img src="' . $img . '" alt="">' . $fig . '</div>' : $fig ) . '</div></section>';
+		}
 		$scene = ! empty( $p['scene'] ) && 'sky' === $style ? self::scene( $p['scene'], 'p' ) : '';
 		return '<section class="phero ' . esc_attr( $style ) . ( $scene ? ' has-scene' : '' ) . '">' . $scene . '<div class="wrap"><div class="pcopy">' . $copy . '</div></div></section>';
 	}
@@ -740,7 +847,8 @@ final class Soko_Sections {
 	}
 
 	private static function r_services( $p ) {
-		$h = '<section class="band"><div class="wrap">' . self::head( $p ) . '<div class="svc">';
+		$n = count( (array) ( isset( $p['items'] ) ? $p['items'] : array() ) );
+		$h = '<section class="band"><div class="wrap">' . self::head( $p ) . '<div class="svc' . ( ( 4 === $n || $n >= 7 ) && 0 !== $n % 3 ? ' c4' : '' ) . '">';
 		foreach ( (array) ( isset( $p['items'] ) ? $p['items'] : array() ) as $i ) {
 			$img = ! empty( $i['image'] ) ? '<span class="simg"><img src="' . esc_url( $i['image'] ) . '" alt="" loading="lazy"></span>' : '';
 			$h  .= '<a class="' . ( $img ? 'has-img' : '' ) . '" href="' . self::link( isset( $i['link'] ) ? $i['link'] : '' ) . '">' . $img . '<span class="sbody">' . soko_icon( isset( $i['icon'] ) ? $i['icon'] : 'panel', 26 ) . '<h3>' . self::e( $i['title'] ) . '</h3><p>' . self::e( $i['text'] ) . '</p><em>Learn more <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></em></span></a>';
@@ -899,10 +1007,72 @@ final class Soko_Sections {
 		$wa  = 'https://wa.me/' . soko_phone( $s['whatsapp'] );
 		$map = ! empty( $p['map'] ) && false !== strpos( $p['map'], 'google.com/maps' ) ? '<iframe class="map" src="' . esc_url( $p['map'] ) . '" loading="lazy" title="Map"></iframe>' : '';
 		return '<section class="band" id="quote"><div class="wrap contact">' . self::head( $p ) . '<div class="cinfo">'
-			. '<div class="nexts"><h3>What happens next</h3><ol><li><b>We call you back</b><span>An engineer calls within working hours to understand what you want to power.</span></li><li><b>Site survey</b><span>We check your roof, wiring and usage, in person or by video call. The fee comes off your system price.</span></li><li><b>Fixed quote</b><span>You get an itemised quote with installation, valid for 14 days.</span></li></ol></div>'
+			. '<div class="nexts"><h3>What happens next</h3><ol><li><b>We call you back</b><span>An engineer calls within working hours to understand what you want to power.</span></li><li><b>Site survey</b><span>We check your roof, wiring and usage, in person or by video call. The fee comes off your system price.</span></li><li><b>Fixed quote</b><span>You get an itemised quote with installation, valid for ' . (int) soko_setting( 'quote_valid', 3 ) . ' ' . ( 1 === (int) soko_setting( 'quote_valid', 3 ) ? 'day' : 'days' ) . '.</span></li></ol></div>'
 			. '<div>' . $ico( 'M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5' ) . '<span><b>Address</b>' . self::e( $s['address'] ) . '</span></div>'
 			. '<div>' . $ico( 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2' ) . '<span><b>Hours</b>' . self::e( $s['hours'] ) . '</span></div>' . $map
 			. '</div>' . Soko_Store::quote_form() . '</div></section>';
+	}
+
+	/** A quiet connected-network drawing: devices, cloud and a shield joined by moving links. */
+	private static function network_art() {
+		$n = array( array( 80, 70 ), array( 250, 40 ), array( 400, 90 ), array( 150, 190 ), array( 320, 210 ), array( 460, 220 ), array( 90, 300 ), array( 240, 320 ), array( 400, 320 ) );
+		$e = array( array( 0, 1 ), array( 1, 2 ), array( 0, 3 ), array( 1, 3 ), array( 1, 4 ), array( 2, 4 ), array( 2, 5 ), array( 3, 4 ), array( 4, 5 ), array( 3, 6 ), array( 3, 7 ), array( 4, 7 ), array( 4, 8 ), array( 5, 8 ), array( 6, 7 ), array( 7, 8 ) );
+		$o = '<svg viewBox="0 0 540 380" role="presentation">';
+		foreach ( $e as $i => $x ) {
+			$o .= '<line class="nl" style="--d:' . ( $i % 6 ) . '" x1="' . $n[ $x[0] ][0] . '" y1="' . $n[ $x[0] ][1] . '" x2="' . $n[ $x[1] ][0] . '" y2="' . $n[ $x[1] ][1] . '"/>';
+		}
+		foreach ( $n as $i => $p ) {
+			$o .= '<circle class="nn' . ( 4 === $i ? ' hub' : '' ) . '" style="--d:' . $i . '" cx="' . $p[0] . '" cy="' . $p[1] . '" r="' . ( 4 === $i ? 30 : 16 ) . '"/>';
+		}
+		$o .= '<path class="ni" d="M308 210l12-8 12 8v8c0 9-5 15-12 18-7-3-12-9-12-18z"/><path class="ni" d="M314 216l4 4 8-8"/>';
+		$o .= '<rect class="ni" x="70" y="62" width="20" height="14" rx="2"/><path class="ni" d="M66 80h28"/>';
+		$o .= '<path class="ni" d="M240 44a8 8 0 0 1 15-3 6 6 0 1 1 3 11h-17a5 5 0 0 1-1-8z"/>';
+		$o .= '<rect class="ni" x="392" y="82" width="16" height="16" rx="2"/><path class="ni" d="M395 86h10M395 90h10M395 94h6"/>';
+		return $o . '</svg>';
+	}
+
+	/** IT enquiry, transport request or training application: details beside a form that lands in the Desk. */
+	private static function r_enquiry( $p ) {
+		$form  = isset( $p['form'] ) && in_array( $p['form'], array( 'it', 'transport', 'training' ), true ) ? $p['form'] : 'it';
+		$s     = Soko_Settings::all();
+		$f     = function ( $id, $label, $input ) { return '<div class="f"><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>' . $input . '</div>'; };
+		$in    = function ( $id, $name, $extra = '' ) { return '<input id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" ' . $extra . '>'; };
+		$k     = substr( md5( $form . wp_json_encode( $p ) ), 0, 5 );
+		$who   = $f( 'e' . $k . 'n', 'Full name', $in( 'e' . $k . 'n', 'name', 'autocomplete="name" required' ) ) . $f( 'e' . $k . 'p', 'Phone', $in( 'e' . $k . 'p', 'phone', 'inputmode="tel" autocomplete="tel" placeholder="07XX XXX XXX" required' ) );
+		$mail  = $f( 'e' . $k . 'e', 'Email (optional)', $in( 'e' . $k . 'e', 'email', 'type="email" autocomplete="email"' ) );
+		if ( 'it' === $form ) {
+			$svc = array( 'Cybersecurity (Sophos)', 'Cloud backup and data protection (Acronis)', 'Microsoft cloud solutions', 'IT consultancy and support', 'CCTV and security systems', 'Artificial intelligence', 'Virtual reality', 'IT hardware and infrastructure', 'Something else' );
+			$o   = '';
+			foreach ( $svc as $x ) {
+				$o .= '<option>' . esc_html( $x ) . '</option>';
+			}
+			$body = '<h3>Tell us what you need</h3><div class="f2">' . $who . '</div><div class="f2">' . $f( 'e' . $k . 'c', 'Company or organisation', $in( 'e' . $k . 'c', 'company', 'autocomplete="organization"' ) ) . $mail . '</div>' . $f( 'e' . $k . 's', 'What do you need help with?', '<select id="e' . $k . 's" name="service">' . $o . '</select>' ) . $f( 'e' . $k . 'm', 'Tell us a little more (optional)', '<textarea id="e' . $k . 'm" name="message" placeholder="e.g. 25 staff, need backups and email security"></textarea>' );
+			$btn  = 'Send enquiry';
+			$thx  = 'We will call you to discuss your needs.';
+		} elseif ( 'transport' === $form ) {
+			$body = '<h3>Request transport</h3><div class="f2">' . $who . '</div><div class="f2">' . $f( 'e' . $k . 'c', 'Company (optional)', $in( 'e' . $k . 'c', 'company', 'autocomplete="organization"' ) ) . $mail . '</div><div class="f2">' . $f( 'e' . $k . 'f', 'Collect from', $in( 'e' . $k . 'f', 'from', 'placeholder="Town or area" required' ) ) . $f( 'e' . $k . 't', 'Deliver to', $in( 'e' . $k . 't', 'to', 'placeholder="Town or area" required' ) ) . '</div><div class="f2">' . $f( 'e' . $k . 'l', 'What is being carried', $in( 'e' . $k . 'l', 'load', 'placeholder="e.g. 20 panels and 4 batteries"' ) ) . $f( 'e' . $k . 'd', 'Preferred date', $in( 'e' . $k . 'd', 'when', 'type="date" min="' . esc_attr( gmdate( 'Y-m-d', strtotime( soko_today() . ' +1 day' ) ) ) . '"' ) ) . '</div>' . $f( 'e' . $k . 'm', 'Notes (optional)', '<textarea id="e' . $k . 'm" name="message"></textarea>' );
+			$btn  = 'Request a quote';
+			$thx  = 'We will call you with a transport quote.';
+		} else {
+			$body = '<h3>Apply for the training</h3><div class="f2">' . $who . '</div><div class="f2">' . $f( 'e' . $k . 'sc', 'School or college', $in( 'e' . $k . 'sc', 'school', 'required' ) ) . $f( 'e' . $k . 'co', 'Course', $in( 'e' . $k . 'co', 'course', 'placeholder="e.g. Electrical installation"' ) ) . '</div><div class="f2">' . $f( 'e' . $k . 'i', 'Interested in', '<select id="e' . $k . 'i" name="interest"><option>Solar</option><option>IT</option><option selected>Both</option></select>' ) . $f( 'e' . $k . 'w', 'When can you start?', $in( 'e' . $k . 'w', 'start', 'placeholder="e.g. January 2027"' ) ) . '</div>' . $mail
+				. '<label class="tick"><input type="checkbox" name="adult" value="1" required> I am 18 or over</label>';
+			$btn  = 'Send application';
+			$thx  = 'We will contact you about the next intake.';
+		}
+		$privacy = 'training' === $form ? 'We use your details only for this application. Applications that do not go ahead are deleted after 12 months.' : 'We use your details only to reply to this request.';
+		$form_html = '<form class="panel qform" id="' . esc_attr( $form ) . '-form" data-lead-form data-form="' . esc_attr( $form ) . '" data-thanks="' . esc_attr( $thx ) . '" novalidate>' . $body
+			. '<label class="tick"><input type="checkbox" name="consent" value="1" required> I agree to be contacted about this ' . ( 'training' === $form ? 'application' : 'request' ) . '.</label><p class="tiny">' . esc_html( $privacy ) . '</p>'
+			. '<input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn b-sun" type="submit">' . esc_html( $btn ) . '</button><p class="formmsg" role="status"></p></form>';
+		$pts = '';
+		foreach ( (array) ( isset( $p['items'] ) ? $p['items'] : array() ) as $i ) {
+			if ( ! empty( $i['title'] ) ) {
+				$pts .= '<li><b>' . self::e( $i['title'] ) . '</b>' . ( ! empty( $i['text'] ) ? '<span>' . self::e( $i['text'] ) . '</span>' : '' ) . '</li>';
+			}
+		}
+		$ico = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>';
+		$info = ( $pts ? '<div class="nexts"><h3>' . self::e( ! empty( $p['next_title'] ) ? $p['next_title'] : 'What happens next' ) . '</h3><ol>' . $pts . '</ol></div>' : '' )
+			. '<a href="tel:+' . esc_attr( soko_phone( $s['phone'] ) ) . '">' . $ico . '<span><b>Prefer to call?</b>' . self::e( $s['phone'] ) . '</span></a>';
+		return '<section class="band" id="' . esc_attr( $form ) . '"><div class="wrap contact">' . self::head( $p ) . '<div class="cinfo">' . $info . '</div>' . $form_html . '</div></section>';
 	}
 
 	private static function r_video( $p ) {
@@ -913,6 +1083,6 @@ final class Soko_Sections {
 	}
 
 	private static function r_rich_text( $p ) {
-		return '<section class="band"><div class="wrap narrow">' . ( ! empty( $p['title'] ) ? '<h2>' . self::e( $p['title'] ) . '</h2>' : '' ) . '<div class="rich">' . wp_kses_post( wpautop( isset( $p['text'] ) ? $p['text'] : '' ) ) . '</div></div></section>';
+		return '<section class="band"><div class="wrap' . ( empty( $p['left'] ) ? ' narrow' : ' rleft' ) . '">' . ( ! empty( $p['title'] ) ? '<h2>' . self::e( $p['title'] ) . '</h2>' : '' ) . '<div class="rich">' . wp_kses_post( wpautop( isset( $p['text'] ) ? $p['text'] : '' ) ) . '</div></div></section>';
 	}
 }

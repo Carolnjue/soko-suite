@@ -56,6 +56,7 @@ final class Soko_Cron {
 
 	public static function daily() {
 		global $wpdb;
+		Soko_Training::tidy();
 		$today = soko_today();
 		$yday  = gmdate( 'Y-m-d', strtotime( $today . ' -1 day' ) );
 		$biz   = soko_setting( 'business' );
@@ -113,8 +114,15 @@ final class Soko_Cron {
 			$ids = $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM ' . soko_t( 'docs' ) . " WHERE type = 'invoice' AND status <> 'void' AND paid < total - 0.5 AND due = %s AND demo = 0", $due ) ); // phpcs:ignore
 			foreach ( $ids as $id ) {
 				$d = Soko_Ledger::doc( $id );
+				// Money already paid in and waiting to clear the bank is not chased.
+				if ( ! empty( $d['pending'] ) && $d['pending'] >= $d['balance'] - 0.5 ) {
+					continue;
+				}
 				if ( $d['customer'] && $d['customer']['email'] ) {
-					Soko_Ledger::email_doc( $d, $d['customer']['email'], sprintf( "Hello %s,\n\nThis is a friendly reminder that invoice %s has a balance of %s, which was due on %s.\n\nYou can pay using %s as the reference, or online: %s\n\nThank you,\n%s", $d['customer']['name'], $d['number'], soko_money( $d['balance'] ), date_i18n( 'j M Y', strtotime( $d['due'] ) ), $d['number'], $d['pay_url'], $biz ) );
+					$cod  = ! empty( $d['meta']['printed']['terms'] ) && Soko_Ledger::is_cod( $d['meta']['printed']['terms'] );
+					$when = ( $cod ? 'which fell due on delivery or completion on ' : 'which was due on ' ) . date_i18n( 'j M Y', strtotime( $d['due'] ) );
+					$pay  = Soko_PDF::pay_lines( $d );
+					Soko_Ledger::email_doc( $d, $d['customer']['email'], sprintf( "Hello %s,\n\nThis is a friendly reminder that invoice %s has a balance of %s, %s.\n\nHow to pay:\n%s\n\nView the invoice online: %s\n\nThank you,\n%s", $d['customer']['name'], $d['number'], soko_money( $d['balance'] ), $when, $pay ? implode( "\n", $pay ) : 'Call us on ' . soko_setting( 'phone' ), $d['pay_url'], $biz ) );
 				}
 			}
 		}

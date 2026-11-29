@@ -32,6 +32,9 @@ class Soko_Accounts {
 			array( '3050', 'Opening balances', 'equity', 'opening' ),
 			array( '3100', "Owner's drawings", 'equity', 'drawings' ),
 			array( '4000', 'Sales', 'income', 'sales' ),
+			array( '4010', 'IT services', 'income', 'sales_it' ),
+			array( '4020', 'Transport', 'income', 'sales_transport' ),
+			array( '4030', 'Training', 'income', 'sales_training' ),
 			array( '4900', 'Sales returns and credit notes', 'income', 'returns' ),
 			array( '4950', 'Other income', 'income', 'other_income' ),
 			array( '5000', 'Cost of goods sold', 'expense', 'cogs' ),
@@ -244,17 +247,22 @@ class Soko_Accounts {
 
 		// 1. Invoices: customer owes us; sales and VAT on sales; cost of goods sold.
 		$C     = soko_t( 'customers' );
-		$lines = $wpdb->get_results( "SELECT l.doc_id, l.qty, l.price, l.vatable, d.number, d.date, c.name AS cname FROM $L l JOIN $D d ON d.id = l.doc_id LEFT JOIN $C c ON c.id = d.customer_id WHERE d.type = 'invoice' AND d.status <> 'void' AND " . self::confirmed_sql( 'd' ), ARRAY_A ); // phpcs:ignore
+		$lines = $wpdb->get_results( "SELECT l.doc_id, l.qty, l.price, l.vatable, l.income_account, d.number, d.date, c.name AS cname FROM $L l JOIN $D d ON d.id = l.doc_id LEFT JOIN $C c ON c.id = d.customer_id WHERE d.type = 'invoice' AND d.status <> 'void' AND " . self::confirmed_sql( 'd' ), ARRAY_A ); // phpcs:ignore
 		$inv   = array();
+		$chart = self::chart();
 		foreach ( $lines as $l ) {
 			$k = $l['doc_id'];
 			if ( ! isset( $inv[ $k ] ) ) {
-				$inv[ $k ] = array( 'n' => $l['number'], 'd' => $l['date'], 'c' => $l['cname'], 'net' => 0, 'vat' => 0 );
+				$inv[ $k ] = array( 'n' => $l['number'], 'd' => $l['date'], 'c' => $l['cname'], 'net' => 0, 'vat' => 0, 'acc' => array() );
 			}
 			$amt = $l['qty'] * $l['price'];
 			$v   = $l['vatable'] ? ( $incl ? $amt * $rate / ( 100 + $rate ) : $amt * $rate / 100 ) : 0;
-			$inv[ $k ]['net']  += $incl ? $amt - $v : $amt;
+			$net = $incl ? $amt - $v : $amt;
+			$a   = (string) $l['income_account'];
+			$a   = $a && isset( $chart[ $a ] ) && 'income' === $chart[ $a ]['type'] ? $a : '4000';
+			$inv[ $k ]['net']  += $net;
 			$inv[ $k ]['vat']  += $v;
+			$inv[ $k ]['acc'][ $a ] = ( isset( $inv[ $k ]['acc'][ $a ] ) ? $inv[ $k ]['acc'][ $a ] : 0 ) + $net;
 		}
 		// Cost of goods sold is matched to the sale: posted on the invoice date, at the cost on the invoice line.
 		$P      = soko_t( 'products' );
@@ -268,8 +276,22 @@ class Soko_Accounts {
 			}
 		}
 		foreach ( $inv as $id => $x ) {
-			$tot = $x['net'] + $x['vat'];
-			self::add( $out, $x['d'], 'Invoice ' . $x['n'] . ( $x['c'] ? ', ' . $x['c'] : '' ), $x['n'], 'invoice', $id, array( array( '1100', $tot ), array( '4000', -$x['net'] ), array( '2100', -$x['vat'] ) ) );
+			$net  = round( $x['net'], 2 );
+			$vat  = round( $x['vat'], 2 );
+			// Each line's income goes to its own account; the accounts add up exactly to the invoice, any cent of rounding on the largest.
+			$acc  = array_map( function ( $v ) { return round( $v, 2 ); }, $x['acc'] );
+			arsort( $acc );
+			$diff = round( $net - array_sum( $acc ), 2 );
+			if ( abs( $diff ) >= 0.005 ) {
+				$big          = key( $acc );
+				$acc[ $big ] += $diff;
+			}
+			$post = array( array( '1100', $net + $vat ) );
+			foreach ( $acc as $code => $v ) {
+				$post[] = array( (string) $code, -$v );
+			}
+			$post[] = array( '2100', -$vat );
+			self::add( $out, $x['d'], 'Invoice ' . $x['n'] . ( $x['c'] ? ', ' . $x['c'] : '' ), $x['n'], 'invoice', $id, $post );
 		}
 
 		// 2. Credit notes: reduce sales and VAT, and what the customer owes.
@@ -278,7 +300,7 @@ class Soko_Accounts {
 		}
 
 		// 3. Customer payments.
-		foreach ( $wpdb->get_results( 'SELECT p.id, p.method, p.code, p.amount, p.status, p.received, p.payer, d.number FROM ' . soko_t( 'payments' ) . " p LEFT JOIN $D d ON d.id = p.doc_id WHERE p.method <> 'credit' AND p.status <> 'void'", ARRAY_A ) as $p ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( 'SELECT p.id, p.method, p.code, p.amount, p.status, p.received, p.payer, d.number FROM ' . soko_t( 'payments' ) . " p LEFT JOIN $D d ON d.id = p.doc_id WHERE p.method <> 'credit' AND p.status NOT IN ('void','pending')", ARRAY_A ) as $p ) { // phpcs:ignore
 			$against = 'matched' === $p['status'] ? '1100' : '2200';
 			$memo    = ( 'matched' === $p['status'] ? 'Payment from ' : 'Payment not yet matched, from ' ) . ( $p['payer'] ? $p['payer'] : 'customer' ) . ( 'matched' === $p['status'] && $p['number'] ? ' for ' . $p['number'] : '' );
 			self::add( $out, $p['received'], $memo, $p['code'], 'payment', $p['id'], array( array( self::money_account( $p['method'] ), $p['amount'] ), array( $against, -$p['amount'] ) ) );

@@ -147,12 +147,194 @@ final class Soko_Install {
 					}
 				}
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '18', '<' ) ) {
+				self::upgrade_18();
+			}
 			self::activate();
 		}
 		if ( get_option( 'soko_flush' ) ) {
 			delete_option( 'soko_flush' );
 			add_action( 'init', 'flush_rewrite_rules', 99 );
 		}
+	}
+
+	/**
+	 * IT, logistics, training and the new quotation and invoice details. Safe to run twice:
+	 * it only fills what is empty or still exactly as 1.9.7 shipped it, and only adds what is missing.
+	 */
+	public static function upgrade_18() {
+		global $wpdb;
+		self::tables();
+		if ( false === get_option( 'soko_snapshot_18', false ) ) {
+			add_option( 'soko_snapshot_18', array( 'at' => current_time( 'mysql' ), 'site' => get_option( 'soko_site' ), 'settings' => get_option( 'soko_settings' ) ), '', 'no' );
+		}
+
+		// Settings: read what is stored, not merged defaults.
+		$st = get_option( 'soko_settings' );
+		if ( is_array( $st ) ) {
+			$fill = function ( $k, $old, $new ) use ( &$st ) {
+				if ( ! array_key_exists( $k, $st ) || '' === $st[ $k ] || in_array( $st[ $k ], (array) $old, true ) ) {
+					$st[ $k ] = $new;
+				}
+			};
+			$fill( 'address', array( 'P.O. Box 51225 – 00100, Nairobi' ), 'Genesis House, 1st Floor, Eastern Bypass, Utawala. P.O. Box 51225 – 00100, Nairobi' );
+			$fill( 'email', array( 'dynamicsmartsystems@gmail.com' ), 'support@dynamicsmartsystems.com' );
+			$fill( 'website', array(), 'dynamicsmartsystems.com' );
+			$fill( 'legal_name', array(), 'Dynamic Smart Systems Ltd' );
+			$fill( 'payment_terms', array(), 'COD' );
+			$fill( 'cheques_to', array(), 'Dynamic Smart Systems Ltd' );
+			$fill( 'certifications', array(), "ISO 9001:2015|Quality management\nISO 14001:2015|Environmental management\nISO 45001:2018|Occupational health and safety" );
+			$fill( 'acct_transport', array(), '4020' );
+			$fill( 'invoice_note', array( 'Thank you for choosing Dynamic Smart Systems. Goods remain the property of Dynamic Smart Systems until paid in full.' ), 'Thank you for your business! Goods remain the property of Dynamic Smart Systems until paid in full.' );
+			if ( isset( $st['quote_valid'] ) && 14 === (int) $st['quote_valid'] ) {
+				$st['quote_valid'] = 3;
+			}
+			$bk = isset( $st['bank'] ) && is_array( $st['bank'] ) ? $st['bank'] : array();
+			if ( empty( $bk['account'] ) ) {
+				$bk = array_merge( $bk, array( 'name' => 'I&M Bank', 'branch' => isset( $bk['branch'] ) ? $bk['branch'] : '', 'account_name' => 'Dynamic Smart Systems Ltd', 'account' => '00905909586350' ) );
+			}
+			if ( empty( $bk['paybill'] ) ) {
+				$bk['paybill']         = '542542';
+				$bk['paybill_account'] = '112288';
+			}
+			$st['bank'] = $bk;
+			unset( $st['warranty_note'] );
+			update_option( 'soko_settings', $st, false );
+		}
+
+		// Shop warranties follow her note where they are still as first set up.
+		$P   = soko_t( 'products' );
+		$war = array(
+			array( 'lithium', '6 years', '10 years' ),
+			array( 'hybrid', '3 years', '2 years' ),
+			array( 'hybrid', '5 years', '2 years' ),
+			array( 'gridtie', '5 years', '2 years' ),
+			array( 'kits', '5 yr inverter · 6 yr battery', '2 yr inverter · 10 yr battery' ),
+		);
+		foreach ( $war as $w ) {
+			$wpdb->query( $wpdb->prepare( "UPDATE $P SET warranty = %s WHERE cat = %s AND warranty = %s", $w[2], $w[0], $w[1] ) ); // phpcs:ignore
+		}
+		$wpdb->query( $wpdb->prepare( "UPDATE $P SET warranty = '' WHERE warranty = %s", '1 year' ) ); // phpcs:ignore
+
+		// Delivery charges on website orders count as transport income.
+		$cats = get_option( 'soko_categories' );
+		if ( is_array( $cats ) ) {
+			foreach ( $cats as &$c ) {
+				if ( empty( $c['income'] ) ) {
+					$c['income'] = '4000';
+				}
+			}
+			unset( $c );
+			update_option( 'soko_categories', $cats, false );
+		}
+
+		// Website: new pages, menu items and sections, added only if missing.
+		$site = get_option( 'soko_site' );
+		if ( is_array( $site ) && ! empty( $site['pages'] ) ) {
+			$before = wp_json_encode( $site );
+			$orig   = $site;
+			$has = function ( $secs, $id ) {
+				foreach ( (array) $secs as $x ) {
+					if ( isset( $x['id'] ) && $x['id'] === $id ) {
+						return true;
+					}
+				}
+				return false;
+			};
+			$insert_after = function ( &$secs, $type, $section ) {
+				$at = -1;
+				foreach ( (array) $secs as $i => $x ) {
+					if ( isset( $x['type'] ) && $x['type'] === $type ) {
+						$at = $i;
+						break;
+					}
+				}
+				if ( $at < 0 ) {
+					foreach ( (array) $secs as $i => $x ) {
+						if ( isset( $x['type'] ) && 'cta_band' === $x['type'] ) {
+							$at = $i - 1;
+						}
+					}
+				}
+				array_splice( $secs, $at < 0 ? count( $secs ) : $at + 1, 0, array( $section ) );
+			};
+			if ( empty( $site['pages']['it-solutions'] ) ) {
+				$site['pages']['it-solutions'] = Soko_Sections::it_page();
+			}
+			if ( empty( $site['pages']['training'] ) ) {
+				$site['pages']['training'] = Soko_Sections::training_page();
+			}
+			foreach ( array( 'home' => array( 'steps', 'home-training' ), 'about' => array( 'columns', 'about-training' ) ) as $pg => $w ) {
+				if ( isset( $site['pages'][ $pg ]['sections'] ) && ! $has( $site['pages'][ $pg ]['sections'], $w[1] ) ) {
+					$insert_after( $site['pages'][ $pg ]['sections'], $w[0], Soko_Sections::training_band( $w[1] ) );
+				}
+			}
+			if ( isset( $site['pages']['services']['sections'] ) && ! $has( $site['pages']['services']['sections'], 'services-transport' ) ) {
+				$insert_after( $site['pages']['services']['sections'], 'steps', Soko_Sections::transport_section() );
+			}
+			foreach ( array( 'home', 'services' ) as $pg ) {
+				foreach ( (array) ( isset( $site['pages'][ $pg ]['sections'] ) ? $site['pages'][ $pg ]['sections'] : array() ) as $i => $x ) {
+					if ( 'services' !== ( isset( $x['type'] ) ? $x['type'] : '' ) || empty( $x['props']['items'] ) ) {
+						continue;
+					}
+					$items = $x['props']['items'];
+					$links = wp_list_pluck( $items, 'link' );
+					foreach ( $items as $j => $it ) {
+						if ( isset( $it['link'], $it['title'] ) && '/shop/cctv/' === $it['link'] && 'IT and security' === $it['title'] && 'Solar CCTV, networking and IT consultancy for offices and remote sites.' === ( isset( $it['text'] ) ? $it['text'] : '' ) ) {
+							$items[ $j ]['title'] = 'IT solutions';
+							$items[ $j ]['text']  = 'Cybersecurity, cloud backup, Microsoft 365, IT support and CCTV, with Microsoft, Sophos, Acronis and HP.';
+							$items[ $j ]['link']  = '/it-solutions/';
+						}
+					}
+					if ( ! in_array( '/services/#transport', $links, true ) ) {
+						$items[] = Soko_Sections::logistics_item();
+					}
+					$site['pages'][ $pg ]['sections'][ $i ]['props']['items'] = $items;
+				}
+			}
+			// Menus.
+			$menu = isset( $site['header']['menu'] ) ? (array) $site['header']['menu'] : array();
+			if ( ! in_array( '/it-solutions/', wp_list_pluck( $menu, 'link' ), true ) ) {
+				$at = count( $menu );
+				foreach ( $menu as $i => $m ) {
+					if ( isset( $m['link'] ) && '/services/' === $m['link'] ) {
+						$at = $i + 1;
+					}
+				}
+				array_splice( $menu, $at, 0, array( array( 'label' => 'IT solutions', 'link' => '/it-solutions/' ) ) );
+				$site['header']['menu'] = $menu;
+			}
+			$util = isset( $site['header']['utility'] ) ? (array) $site['header']['utility'] : array();
+			if ( ! in_array( '/training/', wp_list_pluck( $util, 'link' ), true ) ) {
+				$at = count( $util );
+				foreach ( $util as $i => $m ) {
+					if ( isset( $m['link'] ) && '/projects/' === $m['link'] ) {
+						$at = $i + 1;
+					}
+				}
+				array_splice( $util, $at, 0, array( array( 'label' => 'Training', 'link' => '/training/' ) ) );
+				$site['header']['utility'] = $util;
+			}
+			// Wording that is still exactly as first written.
+			$map  = array(
+				'"title":"Countrywide delivery","text":"and installation"' => '"title":"Countrywide delivery","text":"and installation, with our own truck"',
+				'Once we confirm your order, pay by mobile money, bank transfer, card or cash, using your order or invoice number as the reference. You get an official receipt as soon as the payment is confirmed. For larger projects we take a deposit to start and the balance on handover.' => 'Once we confirm your order, pay by M-Pesa, bank transfer, cash or cheque. For bank transfers, use your order or invoice number as the reference. You get an official receipt as soon as the payment is confirmed. For larger projects we ask for an advance to start and the balance on completion.',
+			);
+			$json = wp_json_encode( $site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+			$new  = str_replace( array_keys( $map ), array_values( $map ), $json );
+			$dec  = json_decode( $new, true );
+			if ( is_array( $dec ) ) {
+				$site = $dec;
+			}
+			if ( wp_json_encode( $site ) !== $before ) {
+				if ( method_exists( 'Soko_Sections', 'remember' ) ) {
+					Soko_Sections::remember( $orig, 'Before adding IT solutions, logistics and training' );
+				}
+				update_option( 'soko_site', $site, false );
+				update_option( 'soko_site_ver', (string) microtime( true ), false );
+			}
+		}
+		update_option( 'soko_flush', 1, false );
 	}
 
 	public static function tables() {
@@ -231,6 +413,7 @@ final class Soko_Install {
 			etims_status varchar(20) NOT NULL DEFAULT '',
 			etims_ref varchar(80) NOT NULL DEFAULT '',
 			created_by bigint(20) unsigned NOT NULL DEFAULT 0,
+			delivered date NULL,
 			demo tinyint(1) NOT NULL DEFAULT 0,
 			created datetime NULL,
 			updated datetime NULL,
@@ -249,6 +432,8 @@ final class Soko_Install {
 			cost decimal(14,2) NOT NULL DEFAULT 0,
 			vatable tinyint(1) NOT NULL DEFAULT 1,
 			sort int(11) NOT NULL DEFAULT 0,
+			unit varchar(20) NOT NULL DEFAULT '',
+			income_account varchar(10) NOT NULL DEFAULT '',
 			PRIMARY KEY  (id),
 			KEY doc_id (doc_id)
 		) $c;";
@@ -349,6 +534,7 @@ final class Soko_Install {
 			phone varchar(30) NOT NULL DEFAULT '',
 			email varchar(190) NOT NULL DEFAULT '',
 			source varchar(40) NOT NULL DEFAULT '',
+			kind varchar(20) NOT NULL DEFAULT 'Solar',
 			stage varchar(30) NOT NULL DEFAULT 'New',
 			value decimal(14,2) NOT NULL DEFAULT 0,
 			interest varchar(190) NOT NULL DEFAULT '',
@@ -430,6 +616,51 @@ final class Soko_Install {
 			created datetime NULL,
 			PRIMARY KEY  (id)
 		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'trainees' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			name varchar(190) NOT NULL DEFAULT '',
+			phone varchar(30) NOT NULL DEFAULT '',
+			email varchar(190) NOT NULL DEFAULT '',
+			school varchar(190) NOT NULL DEFAULT '',
+			course varchar(190) NOT NULL DEFAULT '',
+			interest varchar(20) NOT NULL DEFAULT '',
+			start_when varchar(60) NOT NULL DEFAULT '',
+			stage varchar(30) NOT NULL DEFAULT 'Applied',
+			notes text NULL,
+			jobs longtext NULL,
+			started date NULL,
+			finished date NULL,
+			cert_no varchar(30) NOT NULL DEFAULT '',
+			consent datetime NULL,
+			created datetime NULL,
+			updated datetime NULL,
+			PRIMARY KEY  (id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'acct_log' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			line_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			doc_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			old_account varchar(10) NOT NULL DEFAULT '',
+			new_account varchar(10) NOT NULL DEFAULT '',
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'bank_lines' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			account varchar(10) NOT NULL DEFAULT '1020',
+			date date NULL,
+			description varchar(255) NOT NULL DEFAULT '',
+			amount decimal(14,2) NOT NULL DEFAULT 0,
+			hash varchar(40) NOT NULL DEFAULT '',
+			status varchar(20) NOT NULL DEFAULT 'new',
+			match_type varchar(20) NOT NULL DEFAULT '',
+			match_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY hash (hash)
+		) $c;";
 		foreach ( $sql as $q ) {
 			dbDelta( $q );
 		}
@@ -492,7 +723,7 @@ final class Soko_Install {
 					'runs'        => $runs,
 					'specs'       => wp_json_encode( $specs ),
 					'images'      => '[]',
-					'warranty'    => '1 year',
+					'warranty'    => '',
 					'visible'      => 1,
 					'description' => '',
 					'created'     => soko_now(),

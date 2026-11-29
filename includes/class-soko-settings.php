@@ -13,11 +13,11 @@ final class Soko_Settings {
 		return array(
 			'business'        => 'Dynamic Smart Systems',
 			'tagline'         => 'Solar Solutions & IT Consultancy',
-			'email'           => 'dynamicsmartsystems@gmail.com',
+			'email'           => 'support@dynamicsmartsystems.com',
 			'phone'           => '0712 936 685',
 			'phone2'          => '0790 787 533',
 			'whatsapp'        => '254712936685',
-			'address'         => 'P.O. Box 51225 – 00100, Nairobi',
+			'address'         => 'Genesis House, 1st Floor, Eastern Bypass, Utawala. P.O. Box 51225 – 00100, Nairobi',
 			'pickup_address'  => '',
 			'hours'           => 'Monday to Saturday, 8:00 to 18:00',
 			'kra_pin'         => '',
@@ -35,13 +35,19 @@ final class Soko_Settings {
 			'next_receipt'    => 1001,
 			'next_po'         => 101,
 			'next_credit'     => 1001,
-			'quote_valid'     => 14,
+			'quote_valid'     => 3,
 			'invoice_due'     => 14,
 			'lock_date'       => '',
 			'deposit_percent' => 60,
 			'notify_email'    => 'dynamicsmartsystems@gmail.com',
-			'invoice_note'    => 'Thank you for choosing Dynamic Smart Systems. Goods remain the property of Dynamic Smart Systems until paid in full.',
+			'invoice_note'    => 'Thank you for your business! Goods remain the property of Dynamic Smart Systems until paid in full.',
 			'bank_details'    => '',
+			'payment_terms'   => 'COD',
+			'legal_name'      => 'Dynamic Smart Systems Ltd',
+			'website'         => 'dynamicsmartsystems.com',
+			'acct_transport'  => '4020',
+			'cheques_to'      => 'Dynamic Smart Systems Ltd',
+			'certifications'  => "ISO 9001:2015|Quality management\nISO 14001:2015|Environmental management\nISO 45001:2018|Occupational health and safety",
 			'delivery'        => array(
 				array( 'label' => 'Pick up in Nairobi', 'note' => 'Ready in 2 hours', 'fee' => 0 ),
 				array( 'label' => 'Nairobi delivery', 'note' => 'Same or next day', 'fee' => 1500 ),
@@ -52,7 +58,7 @@ final class Soko_Settings {
 			'lead_stages'     => array( 'New', 'Contacted', 'Survey booked', 'Quoted', 'Won', 'Lost' ),
 			'job_stages'      => array( 'Survey', 'Scheduled', 'Installing', 'Commissioned', 'Maintenance' ),
 			'checklist'       => array( 'Site survey done', 'Materials picked from store', 'Panels mounted', 'Wiring and protection', 'Inverter and battery set up', 'System tested', 'Customer trained', 'Handover signed' ),
-			'bank'            => array( 'name' => '', 'account_name' => '', 'account' => '', 'branch' => '' ),
+			'bank'            => array( 'name' => '', 'account_name' => '', 'account' => '', 'branch' => '', 'paybill' => '', 'paybill_account' => '' ),
 			'mpesa'           => array(
 				'env'       => 'sandbox',
 				'type'      => 'paybill',
@@ -143,7 +149,7 @@ final class Soko_Settings {
 		if ( ! $full ) {
 			unset( $s['mpesa']['secret'], $s['mpesa']['passkey'], $s['mpesa']['key'], $s['smtp'] );
 			// Staff without Settings access get only what their screens use.
-			$keep = array( 'business', 'kra_pin', 'tagline', 'phone', 'email', 'currency', 'vat_registered', 'vat_rate', 'prices_incl_vat', 'quote_valid', 'invoice_due', 'deposit_percent', 'expense_cats', 'lead_stages', 'job_stages', 'checklist', 'etims', 'mpesa', 'delivery', 'pickup_address', 'bank', 'lock_date', 'notify_email', 'reports', 'prefix_quote', 'prefix_invoice', 'prefix_receipt' );
+			$keep = array( 'business', 'kra_pin', 'payment_terms', 'legal_name', 'website', 'cheques_to', 'certifications', 'tagline', 'phone', 'email', 'currency', 'vat_registered', 'vat_rate', 'prices_incl_vat', 'quote_valid', 'invoice_due', 'deposit_percent', 'expense_cats', 'lead_stages', 'job_stages', 'checklist', 'etims', 'mpesa', 'delivery', 'pickup_address', 'bank', 'lock_date', 'notify_email', 'reports', 'prefix_quote', 'prefix_invoice', 'prefix_receipt' );
 			$s    = array_intersect_key( $s, array_flip( $keep ) );
 			// Payment, tax and report settings only for the office roles that use them.
 			if ( ! soko_can( 'soko_sales' ) && ! soko_can( 'soko_payments' ) && ! soko_can( 'soko_reports' ) ) {

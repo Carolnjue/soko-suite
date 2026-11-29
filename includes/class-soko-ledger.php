@@ -341,7 +341,7 @@ final class Soko_Ledger {
 			$d['customer_credit'] = (float) $wpdb->get_var( $wpdb->prepare( 'SELECT SUM(paid - total) FROM ' . soko_t( 'docs' ) . " WHERE type = 'invoice' AND status <> 'void' AND customer_id = %d AND paid > total", $d['customer_id'] ) ); // phpcs:ignore
 		}
 		if ( $with_lines ) {
-			$d['lines'] = $wpdb->get_results( $wpdb->prepare( 'SELECT l.*, p.kind FROM ' . soko_t( 'lines' ) . ' l LEFT JOIN ' . soko_t( 'products' ) . ' p ON p.id = l.product_id WHERE l.doc_id = %d ORDER BY l.sort, l.id', $d['id'] ), ARRAY_A ); // phpcs:ignore
+			$d['lines'] = $wpdb->get_results( $wpdb->prepare( 'SELECT l.*, p.kind, p.unit AS product_unit FROM ' . soko_t( 'lines' ) . ' l LEFT JOIN ' . soko_t( 'products' ) . ' p ON p.id = l.product_id WHERE l.doc_id = %d ORDER BY l.sort, l.id', $d['id'] ), ARRAY_A ); // phpcs:ignore
 			foreach ( $d['lines'] as &$l ) {
 				foreach ( array( 'qty', 'price', 'cost' ) as $k ) {
 					$l[ $k ] = (float) $l[ $k ];
@@ -366,6 +366,10 @@ final class Soko_Ledger {
 			}
 		}
 		$d['pay_url'] = home_url( '/track/?doc=' . rawurlencode( $d['number'] ) . '&t=' . $d['token'] );
+		if ( 'invoice' === $d['type'] ) {
+			$d['advance'] = self::advance( $d );
+			$d['pending'] = (float) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(SUM(amount),0) FROM ' . soko_t( 'payments' ) . " WHERE doc_id = %d AND status = 'pending'", $d['id'] ) ); // phpcs:ignore
+		}
 		return $d;
 	}
 
@@ -436,10 +440,14 @@ final class Soko_Ledger {
 		// When editing, keep what was not sent, and keep the cost each item was sold at.
 		$prev      = $id ? $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . soko_t( 'docs' ) . ' WHERE id = %d', $id ), ARRAY_A ) : null; // phpcs:ignore
 		$old_costs = array();
+		$old_acct  = array();
 		if ( $prev ) {
-			foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT product_id, cost FROM ' . soko_t( 'lines' ) . ' WHERE doc_id = %d', $id ), ARRAY_A ) as $ol ) { // phpcs:ignore
+			foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT product_id, cost, description, income_account FROM ' . soko_t( 'lines' ) . ' WHERE doc_id = %d', $id ), ARRAY_A ) as $ol ) { // phpcs:ignore
 				if ( (float) $ol['cost'] > 0 ) {
 					$old_costs[ (int) $ol['product_id'] ] = (float) $ol['cost'];
+				}
+				if ( ! empty( $ol['income_account'] ) ) {
+					$old_acct[ (int) $ol['product_id'] . '|' . $ol['description'] ] = $ol['income_account'];
 				}
 			}
 			foreach ( array( 'customer_id', 'date', 'due' ) as $k ) {
@@ -466,6 +474,9 @@ final class Soko_Ledger {
 				'vatable'     => $prod ? $prod['vatable'] : ( isset( $l['vatable'] ) ? (int) $l['vatable'] : 1 ),
 				'sort'        => $i++,
 			);
+			$n = count( $lines ) - 1;
+			$lines[ $n ]['unit']           = self::line_unit( $l, $prod );
+			$lines[ $n ]['income_account'] = self::line_account( $l, $prod, $lines[ $n ]['description'], isset( $old_acct[ $pid . '|' . $lines[ $n ]['description'] ] ) ? $old_acct[ $pid . '|' . $lines[ $n ]['description'] ] : '' );
 		}
 		$tot = self::totals( $lines );
 		$row = array(
@@ -480,9 +491,20 @@ final class Soko_Ledger {
 		);
 		$days       = 'quote' === $type ? (int) soko_setting( 'quote_valid', 14 ) : (int) soko_setting( 'invoice_due', 14 );
 		$row['due'] = ! empty( $d['due'] ) && ( ! $prev || $prev['date'] === $row['date'] || $d['due'] !== $prev['due'] ) ? sanitize_text_field( $d['due'] ) : gmdate( 'Y-m-d', strtotime( $row['date'] . ' +' . $days . ' days' ) );
-		if ( isset( $d['meta'] ) ) {
-			$row['meta'] = wp_json_encode( $d['meta'] );
+		$meta = isset( $d['meta'] ) ? (array) $d['meta'] : ( $prev ? soko_json( $prev['meta'] ) : array() );
+		$src  = $prev ? $prev['source'] : ( isset( $d['source'] ) ? sanitize_key( $d['source'] ) : 'desk' );
+		$uid  = $prev ? (int) $prev['created_by'] : get_current_user_id();
+		if ( ! $prev || ! empty( $meta['layout'] ) || in_array( $type, array( 'quote', 'invoice' ), true ) ) {
+			$meta['layout']  = 2;
+			$meta['printed'] = self::printed( $type, $src, $meta, $lines, $uid );
 		}
+		if ( in_array( $type, array( 'quote', 'invoice' ), true ) ) {
+			// Cash on delivery has no calendar date: it falls due when delivered or the job is finished.
+			if ( 'invoice' === $type && self::is_cod( $meta['printed']['terms'] ) ) {
+				$row['due'] = $prev && $prev['delivered'] ? $prev['delivered'] : null;
+			}
+		}
+		$row['meta'] = wp_json_encode( $meta );
 		if ( $id ) {
 			$wpdb->update( soko_t( 'docs' ), $row, array( 'id' => $id ) );
 			$wpdb->delete( soko_t( 'lines' ), array( 'doc_id' => $id ) );
@@ -512,6 +534,162 @@ final class Soko_Ledger {
 		}
 		soko_log( ( $id ? 'Saved ' : 'Created ' ) . ( 'quote' === $type ? 'quotation' : $type ) . ' ' . $doc['number'], $type, $doc['number'] );
 		return $doc;
+	}
+
+	/** A line's unit of measure: what was typed, else the product's own unit, else Lot. */
+	public static function line_unit( $l, $prod ) {
+		$u = isset( $l['unit'] ) ? trim( sanitize_text_field( (string) $l['unit'] ) ) : '';
+		if ( '' === $u && $prod ) {
+			$u = (string) $prod['unit'];
+		}
+		$u = strtolower( $u );
+		$map = array( 'pc' => 'Pcs', 'pcs' => 'Pcs', 'piece' => 'Pcs', 'unit' => 'Pcs', '' => 'Lot', 'lot' => 'Lot' );
+		return isset( $map[ $u ] ) ? $map[ $u ] : ucfirst( substr( $u, 0, 18 ) );
+	}
+
+	/** Income account codes that sales lines may post to. */
+	public static function income_accounts() {
+		$out = array();
+		foreach ( Soko_Accounts::chart() as $code => $a ) {
+			if ( 'income' === $a['type'] && (int) $code >= 4000 && (int) $code <= 4899 ) {
+				$out[ (string) $code ] = $a['name'];
+			}
+		}
+		return $out;
+	}
+
+	/** Where a line's income goes: kept from before, chosen on the line, the category's account, delivery to transport, else Sales. */
+	public static function line_account( $l, $prod, $desc, $old = '' ) {
+		$ok = self::income_accounts();
+		if ( ! empty( $l['income_account'] ) && isset( $ok[ (string) $l['income_account'] ] ) ) {
+			return (string) $l['income_account'];
+		}
+		if ( $old && isset( $ok[ $old ] ) ) {
+			return $old;
+		}
+		if ( $prod ) {
+			foreach ( (array) get_option( 'soko_categories', array() ) as $c ) {
+				if ( isset( $c['id'] ) && $c['id'] === $prod['cat'] && ! empty( $c['income'] ) && isset( $ok[ (string) $c['income'] ] ) ) {
+					return (string) $c['income'];
+				}
+			}
+		}
+		if ( ! $prod && preg_match( '/^delivery\b/i', (string) $desc ) && isset( $ok[ (string) soko_setting( 'acct_transport', '4020' ) ] ) ) {
+			return (string) soko_setting( 'acct_transport', '4020' );
+		}
+		return '4000';
+	}
+
+	/** A commissioned job starts the clock on its cash-on-delivery invoice. */
+	public static function job_finished( $job_id ) {
+		global $wpdb;
+		$job = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . soko_t( 'jobs' ) . ' WHERE id = %d', $job_id ), ARRAY_A ); // phpcs:ignore
+		if ( ! $job || ! (int) $job['doc_id'] ) {
+			return;
+		}
+		$st  = (array) soko_setting( 'job_stages' );
+		$c   = array_search( 'Commissioned', $st, true );
+		$now = array_search( $job['stage'], $st, true );
+		if ( false === $c || false === $now || $now < $c ) {
+			return;
+		}
+		$D = soko_t( 'docs' );
+		$wpdb->query( $wpdb->prepare( "UPDATE $D SET due = %s WHERE id = %d AND type = 'invoice' AND due IS NULL", soko_today(), (int) $job['doc_id'] ) ); // phpcs:ignore
+	}
+
+	public static function is_cod( $terms ) {
+		return (bool) preg_match( '/^\s*(cod|cash on delivery)\b/i', (string) $terms );
+	}
+
+	/** Her warranty figures, used where a product has none of its own. */
+	public static function base_warranty() {
+		return array( 'panels' => '25 years', 'lithium' => '10 years', 'hybrid' => '2 years', 'gridtie' => '2 years' );
+	}
+
+	/** Warranty wording built from the items on a document. */
+	public static function warranty_text( $lines ) {
+		$names = array();
+		foreach ( (array) get_option( 'soko_categories', array() ) as $c ) {
+			if ( isset( $c['id'] ) ) {
+				$names[ $c['id'] ] = isset( $c['name'] ) ? $c['name'] : $c['id'];
+			}
+		}
+		$base    = self::base_warranty();
+		$parts   = array();
+		$install = false;
+		foreach ( (array) $lines as $l ) {
+			$p = ! empty( $l['product_id'] ) ? self::product( (int) $l['product_id'] ) : null;
+			if ( ! $p ) {
+				if ( preg_match( '/install|labour|commission/i', (string) $l['description'] ) ) {
+					$install = true;
+				}
+				continue;
+			}
+			if ( 'service' === $p['kind'] ) {
+				if ( preg_match( '/install|labour|commission/i', $p['name'] ) ) {
+					$install = true;
+				}
+				continue;
+			}
+			$w = trim( (string) $p['warranty'] );
+			if ( '' === $w && isset( $base[ $p['cat'] ] ) ) {
+				$w = $base[ $p['cat'] ];
+			}
+			if ( '' === $w ) {
+				continue;
+			}
+			$cat = isset( $names[ $p['cat'] ] ) ? $names[ $p['cat'] ] : 'other items';
+			$parts[ $cat ][ $w ] = 1;
+		}
+		$out = array();
+		foreach ( $parts as $cat => $ws ) {
+			$ws = array_keys( $ws );
+			$short = count( $ws ) === count( array_filter( $ws, function ( $x ) { return (bool) preg_match( '/^\d+\s*(years?|yrs?|months?)$/i', $x ); } ) );
+			$out[] = $short ? implode( ' or ', $ws ) . ' on ' . strtolower( $cat ) : $cat . ': ' . implode( '; ', $ws );
+		}
+		if ( $install ) {
+			$out[] = '6 months on workmanship';
+		}
+		return $out ? 'Warranty: ' . implode( ', ', $out ) . '.' : '';
+	}
+
+	/** Everything a quotation or invoice prints from settings, saved on the document so it never changes later. */
+	public static function printed( $type, $source, $meta, $lines, $uid ) {
+		$s     = Soko_Settings::all();
+		$web   = 'web' === $source;
+		$terms = isset( $meta['terms'] ) && '' !== trim( (string) $meta['terms'] ) ? trim( (string) $meta['terms'] ) : ( $web ? '' : (string) $s['payment_terms'] );
+		$war   = isset( $meta['warranty'] ) && '' !== trim( (string) $meta['warranty'] ) ? trim( (string) $meta['warranty'] ) : self::warranty_text( $lines );
+		$prep  = array();
+		if ( ! $web ) {
+			$pid = ! empty( $meta['prepared_by'] ) ? (int) $meta['prepared_by'] : (int) $uid;
+			$nm  = $pid ? trim( (string) get_user_meta( $pid, 'soko_doc_name', true ) ) : '';
+			if ( $nm ) {
+				$prep = array( 'id' => $pid, 'name' => $nm, 'mobile' => trim( (string) get_user_meta( $pid, 'soko_doc_mobile', true ) ) );
+			}
+		}
+		return array(
+			'terms'    => $terms,
+			'warranty' => $war,
+			'prepared' => $prep,
+			'cheques'  => (string) $s['cheques_to'],
+			'certs'    => (string) $s['certifications'],
+			'footer'   => (string) $s['invoice_note'],
+			'legal'    => (string) ( isset( $s['legal_name'] ) ? $s['legal_name'] : '' ),
+			'website'  => (string) ( isset( $s['website'] ) ? $s['website'] : '' ),
+		);
+	}
+
+	/** The advance asked for on a document, in money. Older invoices used a deposit percentage. */
+	public static function advance( $d ) {
+		$m = is_array( $d['meta'] ) ? $d['meta'] : array();
+		if ( ! empty( $m['advance'] ) && is_array( $m['advance'] ) ) {
+			$v = (float) $m['advance']['value'];
+			return 'percent' === $m['advance']['type'] ? round( $d['total'] * min( 100, max( 0, $v ) ) / 100 ) : round( min( $v, (float) $d['total'] ), 2 );
+		}
+		if ( ! empty( $m['deposit'] ) ) {
+			return round( $d['total'] * (float) $m['deposit'] / 100 );
+		}
+		return 0;
 	}
 
 	public static function set_status( $id, $status ) {
@@ -546,7 +724,7 @@ final class Soko_Ledger {
 				'lines'       => $q['lines'],
 				'notes'       => $q['notes'],
 				'parent_id'   => $q['id'],
-				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), self::contact_meta( $q ) ),
+				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit && empty( $q['meta']['advance'] ) ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), self::contact_meta( $q ), array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by' ) ) ), array( 'prepared_by' => ! empty( $q['meta']['prepared_by'] ) ? (int) $q['meta']['prepared_by'] : (int) $q['created_by'] ) ),
 			)
 		);
 		global $wpdb;
@@ -642,11 +820,20 @@ final class Soko_Ledger {
 			'checkout_id' => sanitize_text_field( isset( $p['checkout_id'] ) ? $p['checkout_id'] : '' ),
 			'raw'         => isset( $p['raw'] ) ? wp_json_encode( $p['raw'] ) : '',
 			'received'    => ! empty( $p['received'] ) ? $p['received'] : soko_now(),
-			'status'      => 'unmatched',
+			'status'      => ! empty( $p['pending'] ) ? 'pending' : 'unmatched',
 			'demo'        => ! empty( $p['demo'] ) ? 1 : 0,
 		);
+		if ( ! empty( $p['pending'] ) ) {
+			$row['doc_id'] = ! empty( $p['doc_id'] ) ? (int) $p['doc_id'] : 0;
+		}
 		$wpdb->insert( $t, $row );
 		$pid    = (int) $wpdb->insert_id;
+		if ( ! empty( $p['pending'] ) ) {
+			soko_log( 'Waiting for bank: ' . $code . ' ' . soko_money( $row['amount'] ), 'payment', $code );
+			$out = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t WHERE id = %d", $pid ), ARRAY_A );
+			$out['_mailed'] = self::pending_ack( $out );
+			return $out;
+		}
 		$doc_id = ! empty( $p['doc_id'] ) ? (int) $p['doc_id'] : self::match_invoice( $row['account_ref'], $row['phone'], $row['amount'] );
 		$ap = $doc_id ? self::apply_payment( $pid, $doc_id, ! empty( $p['doc_id'] ) ) : null;
 		if ( ! $doc_id || is_wp_error( $ap ) ) {
@@ -656,12 +843,71 @@ final class Soko_Ledger {
 		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t WHERE id = %d", $pid ), ARRAY_A );
 	}
 
+	/** The words a customer sees for money waiting to clear. */
+	public static function pending_text( $p ) {
+		return 'cheque' === $p['method']
+			? sprintf( 'Cheque no. %s for %s received, awaiting clearance.', $p['code'], soko_money( $p['amount'] ) )
+			: sprintf( '%s received by %s (%s), being confirmed with our bank.', soko_money( $p['amount'] ), Soko_PDF::method_name( $p['method'] ), $p['code'] );
+	}
+
+	/** Tell the customer their payment arrived and is being confirmed. */
+	public static function pending_ack( $p ) {
+		$d = (int) $p['doc_id'] ? self::doc( (int) $p['doc_id'] ) : null;
+		if ( ! $d || empty( $d['customer']['email'] ) || ! empty( $p['demo'] ) ) {
+			return false;
+		}
+		$biz = soko_setting( 'business' );
+		return (bool) soko_mail( $d['customer']['email'], 'Payment received · ' . $d['number'], sprintf( "Hello %s,\n\n%s Your receipt follows once it clears.\n\nInvoice %s: %s\n\n%s\n%s", strtok( $d['customer']['name'], ' ' ), self::pending_text( $p ), $d['number'], $d['pay_url'], $biz, soko_setting( 'phone' ) ) );
+	}
+
+	/** A WhatsApp link with the same acknowledgement, for staff to send. */
+	public static function pending_wa( $p ) {
+		$d = (int) $p['doc_id'] ? self::doc( (int) $p['doc_id'] ) : null;
+		if ( ! $d || empty( $d['customer']['phone'] ) ) {
+			return '';
+		}
+		return 'https://wa.me/' . soko_phone( $d['customer']['phone'] ) . '?text=' . rawurlencode( 'Hello ' . strtok( $d['customer']['name'], ' ' ) . ', ' . self::pending_text( $p ) . ' Your receipt follows once it clears. Invoice ' . $d['number'] . ': ' . $d['pay_url'] );
+	}
+
+	/** Money waiting for the bank is confirmed: it posts on the given date and is applied to its invoice. */
+	public static function confirm_payment( $pid, $on ) {
+		global $wpdb;
+		$P = soko_t( 'payments' );
+		$p = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $P WHERE id = %d", $pid ), ARRAY_A );
+		if ( ! $p || 'pending' !== $p['status'] ) {
+			return new WP_Error( 'soko', 'This payment is not waiting for the bank.', array( 'status' => 400 ) );
+		}
+		$note = '';
+		$lock = (string) soko_setting( 'lock_date', '' );
+		if ( $lock && $on <= $lock ) {
+			$on   = gmdate( 'Y-m-d', strtotime( $lock . ' +1 day' ) );
+			$note = ' The books are closed for that date, so it is dated ' . date_i18n( 'j M Y', strtotime( $on ) ) . '.';
+		}
+		// M-Pesa to the bank counts from the day it was paid; a cheque from the day it cleared.
+		$date = 'cheque' === $p['method'] ? $on : substr( (string) $p['received'], 0, 10 );
+		if ( $lock && $date <= $lock ) {
+			$date = $on;
+		}
+		$wpdb->update( $P, array( 'status' => 'unmatched', 'received' => $date . ' ' . substr( (string) $p['received'], 11, 8 ) ), array( 'id' => $pid ) );
+		soko_log( 'Confirmed with the bank: ' . $p['code'] . ' ' . soko_money( $p['amount'] ), 'payment', $p['code'] );
+		if ( (int) $p['doc_id'] ) {
+			$ap = self::apply_payment( $pid, (int) $p['doc_id'], true );
+			if ( ! is_wp_error( $ap ) ) {
+				return 'Confirmed. Receipt ' . $ap['receipt']['number'] . ' issued for ' . $ap['invoice']['number'] . '.' . $note;
+			}
+		}
+		return 'Confirmed. Match it to an invoice in Payments.' . $note;
+	}
+
 	/** Apply a stored payment to an invoice and issue a receipt. */
 	public static function apply_payment( $payment_id, $doc_id, $allow_over = false ) {
 		global $wpdb;
 		$pt  = soko_t( 'payments' );
 		$pay = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $pt WHERE id = %d", $payment_id ), ARRAY_A );
 		$inv = self::doc( $doc_id );
+		if ( $pay && 'pending' === $pay['status'] ) {
+			return new WP_Error( 'soko', 'This payment is waiting for the bank. Confirm it from "Waiting for bank" once it shows on the statement.', array( 'status' => 400 ) );
+		}
 		if ( ! $pay || ! $inv || 'matched' === $pay['status'] || 'void' === $pay['status'] ) {
 			return new WP_Error( 'soko', 'Payment already applied or invoice missing.', array( 'status' => 400 ) );
 		}

@@ -15,7 +15,7 @@ final class Soko_API {
 	public static function entities() {
 		return array(
 			'customers' => array( 'customers', 'soko_crm', array( 'name', 'type', 'phone', 'email', 'kra', 'county', 'address', 'notes' ), array( 'name', 'phone', 'email', 'kra' ), array( 'soko_sales', 'soko_jobs', 'soko_payments' ) ),
-			'leads'     => array( 'leads', 'soko_crm', array( 'name', 'phone', 'email', 'source', 'stage', 'value', 'interest', 'county', 'notes', 'owner_id', 'customer_id', 'next_action' ), array( 'name', 'phone', 'interest' ), array() ),
+			'leads'     => array( 'leads', 'soko_crm', array( 'name', 'phone', 'email', 'source', 'kind', 'stage', 'value', 'interest', 'county', 'notes', 'owner_id', 'customer_id', 'next_action' ), array( 'name', 'phone', 'interest' ), array() ),
 			'jobs'      => array( 'jobs', 'soko_jobs', array( 'title', 'customer_id', 'doc_id', 'stage', 'techs', 'date', 'location', 'size', 'checklist', 'notes' ), array( 'title', 'location', 'techs' ), array( 'soko_schedule' ) ),
 			'events'    => array( 'events', 'soko_schedule', array( 'title', 'kind', 'start', 'who', 'location', 'job_id', 'remind', 'done' ), array( 'title', 'who', 'location' ), array( 'soko_jobs' ) ),
 			'suppliers' => array( 'suppliers', 'soko_purchases', array( 'name', 'contact', 'phone', 'email', 'kra', 'notes' ), array( 'name', 'phone' ), array( 'soko_expenses' ) ),
@@ -97,6 +97,9 @@ final class Soko_API {
 				return $err( 'Choose one of the job stages.' );
 			}
 		}
+		if ( 'leads' === $name && $has( 'kind' ) && ! in_array( $b['kind'], array( 'Solar', 'IT', 'Transport' ), true ) ) {
+			return $err( 'Choose Solar, IT or Transport.' );
+		}
 		if ( 'leads' === $name && $has( 'stage' ) ) {
 			$stages = (array) soko_setting( 'lead_stages' );
 			if ( $stages && ! in_array( $b['stage'], $stages, true ) ) {
@@ -147,6 +150,7 @@ final class Soko_API {
 	}
 
 	public static function routes() {
+		Soko_Training::routes( self::NS );
 		$r = function ( $path, $methods, $cb, $perm ) {
 			register_rest_route( self::NS, $path, array( 'methods' => $methods, 'callback' => $cb, 'permission_callback' => $perm ) );
 		};
@@ -161,6 +165,7 @@ final class Soko_API {
 		$r( '/store/pay', 'POST', array( __CLASS__, 'store_pay' ), $open );
 		$r( '/store/status', 'GET', array( __CLASS__, 'store_status' ), $open );
 		$r( '/store/lead', 'POST', array( __CLASS__, 'store_lead' ), $open );
+		$r( '/store/apply', 'POST', array( __CLASS__, 'store_apply' ), $open );
 		$r( '/store/find', 'POST', array( __CLASS__, 'store_find' ), $open );
 		$r( '/doc-pdf', 'GET', array( __CLASS__, 'doc_pdf_public' ), $open );
 
@@ -203,6 +208,49 @@ final class Soko_API {
 		$r( '/payments', 'GET', array( __CLASS__, 'payments' ), self::perm( 'soko_payments' ) );
 		$r( '/payments', 'POST', array( __CLASS__, 'add_payment' ), self::perm( 'soko_payments' ) );
 		$r( '/payments/(?P<id>\d+)/match', 'POST', array( __CLASS__, 'match_payment' ), self::perm( 'soko_payments' ) );
+		$r( '/payments/(?P<id>\d+)/confirm', 'POST', array( __CLASS__, 'confirm_payment' ), self::perm( 'soko_reports' ) );
+		$r( '/lines/(?P<id>\d+)/account', 'POST', array( __CLASS__, 'line_account' ), self::perm( 'soko_reports' ) );
+		$r( '/bank/import', 'POST', function ( $req ) {
+			$f = $req->get_file_params();
+			if ( empty( $f['file']['tmp_name'] ) ) {
+				return new WP_Error( 'soko', 'Choose the statement file.', array( 'status' => 400 ) );
+			}
+			$acc = (string) $req->get_param( 'account' );
+			$acc = in_array( $acc, Soko_Accounts::money_codes(), true ) && ! in_array( $acc, array( '1000', '1010' ), true ) ? $acc : '1020';
+			$map = json_decode( (string) $req->get_param( 'map' ), true );
+			return Soko_Bank::import( $f['file']['tmp_name'], is_array( $map ) ? $map : (array) get_option( 'soko_bank_map', array() ), $acc );
+		}, self::perm( 'soko_reports' ) );
+		$r( '/bank/lines', 'GET', function ( $req ) {
+			$acc = (string) $req->get_param( 'account' );
+			return Soko_Bank::lines( $acc ? $acc : '1020' );
+		}, self::perm( 'soko_reports' ) );
+		$r( '/bank/lines/(?P<id>\d+)', 'POST', function ( $req ) {
+			$b = $req->get_json_params();
+			$u = $req->get_url_params();
+			$r = Soko_Bank::act( (int) $u['id'], sanitize_key( isset( $b['type'] ) ? $b['type'] : '' ), (int) ( isset( $b['match'] ) ? $b['match'] : 0 ), sanitize_text_field( isset( $b['ref'] ) ? $b['ref'] : '' ) );
+			return is_wp_error( $r ) ? $r : array( 'message' => $r );
+		}, self::perm( 'soko_reports' ) );
+		$r( '/team/doc-people', 'GET', function () {
+			$out = array();
+			foreach ( get_users( array( 'meta_key' => 'soko_doc_name', 'meta_compare' => '!=', 'meta_value' => '' ) ) as $u ) { // phpcs:ignore
+				if ( soko_is_staff( $u ) ) {
+					$out[] = array( 'id' => $u->ID, 'name' => get_user_meta( $u->ID, 'soko_doc_name', true ) );
+				}
+			}
+			return $out;
+		}, self::perm( 'soko_sales' ) );
+		$r( '/payments/waiting', 'GET', function () {
+			global $wpdb;
+			$rows = $wpdb->get_results( 'SELECT p.id, p.method, p.code, p.amount, p.payer, p.received, d.number FROM ' . soko_t( 'payments' ) . ' p LEFT JOIN ' . soko_t( 'docs' ) . " d ON d.id = p.doc_id WHERE p.status = 'pending' ORDER BY p.received", ARRAY_A ); // phpcs:ignore
+			foreach ( $rows as &$w ) {
+				$w['amount'] = (float) $w['amount'];
+				$w['method_name'] = Soko_PDF::method_name( $w['method'] );
+			}
+			return $rows;
+		}, self::perm( 'soko_payments' ) );
+		$r( '/accounts/income-map', 'GET', array( __CLASS__, 'income_map' ), self::perm( 'soko_reports' ) );
+		$r( '/accounts/income-map', 'POST', array( __CLASS__, 'save_income_map' ), self::perm( 'soko_reports' ) );
+		$r( '/payments/(?P<id>\d+)/bounce', 'POST', array( __CLASS__, 'bounce_payment' ), self::perm( 'soko_reports' ) );
 		$r( '/mpesa/test', 'POST', function () { return Soko_Mpesa::test(); }, self::perm( 'soko_settings' ) );
 		$r( '/mpesa/register', 'POST', function () { return Soko_Mpesa::register_c2b(); }, self::perm( 'soko_settings' ) );
 
@@ -485,6 +533,7 @@ final class Soko_API {
 			'stk'      => $stk ? array( 'status' => $stk['status'], 'message' => $stk['message'] ) : null,
 			'pdf'      => rest_url( self::NS . '/doc-pdf?doc=' . rawurlencode( $d['number'] ) . '&t=' . $d['token'] ),
 			'receipts' => $receipts,
+			'pending'  => array_map( array( 'Soko_Ledger', 'pending_text' ), (array) $wpdb->get_results( $wpdb->prepare( 'SELECT method, code, amount FROM ' . soko_t( 'payments' ) . " WHERE doc_id = %d AND status = 'pending'", $d['id'] ), ARRAY_A ) ), // phpcs:ignore
 		);
 	}
 
@@ -517,6 +566,33 @@ final class Soko_API {
 		if ( ! empty( $b['email'] ) && ! is_email( $b['email'] ) ) {
 			return new WP_Error( 'soko', 'Please check your email address, for example name@gmail.com.', array( 'status' => 400 ) );
 		}
+		// The form decides what kind of enquiry this is, on the server: the browser can't relabel it.
+		$form  = isset( $b['form'] ) ? sanitize_key( $b['form'] ) : '';
+		$kinds = array( 'it' => array( 'IT', 'IT enquiry' ), 'transport' => array( 'Transport', 'Transport request' ) );
+		$srcs  = array( 'Website quote form', 'Solar calculator', 'Call-me-back request' );
+		$kind  = isset( $kinds[ $form ] ) ? $kinds[ $form ][0] : 'Solar';
+		$src   = isset( $kinds[ $form ] ) ? $kinds[ $form ][1] : ( isset( $b['source'] ) && in_array( $b['source'], $srcs, true ) ? $b['source'] : 'Website quote form' );
+		if ( isset( $kinds[ $form ] ) && empty( $b['consent'] ) ) {
+			return new WP_Error( 'soko', 'Please tick the box to let us contact you about this request.', array( 'status' => 400 ) );
+		}
+		$extra = array();
+		foreach ( array( 'company' => 'Company', 'service' => 'Service', 'from' => 'Pick-up', 'to' => 'Deliver to', 'load' => 'Carrying', 'when' => 'Preferred date' ) as $ek => $el ) {
+			if ( ! empty( $b[ $ek ] ) ) {
+				$extra[] = $el . ': ' . sanitize_text_field( mb_substr( (string) $b[ $ek ], 0, 200 ) );
+			}
+		}
+		if ( 'transport' === $form && ( empty( $b['from'] ) || empty( $b['to'] ) ) ) {
+			return new WP_Error( 'soko', 'Please enter where to collect from and where to deliver to.', array( 'status' => 400 ) );
+		}
+		if ( $extra ) {
+			$b['message'] = implode( "\n", $extra ) . ( ! empty( $b['message'] ) ? "\n\n" . $b['message'] : '' );
+		}
+		if ( 'it' === $form && empty( $b['interest'] ) ) {
+			$b['interest'] = ! empty( $b['service'] ) ? sanitize_text_field( $b['service'] ) : 'IT enquiry';
+		}
+		if ( 'transport' === $form ) {
+			$b['interest'] = 'Transport: ' . sanitize_text_field( mb_substr( (string) ( isset( $b['load'] ) ? $b['load'] : 'solar products' ), 0, 120 ) );
+		}
 		global $wpdb;
 		$wpdb->insert(
 			soko_t( 'leads' ),
@@ -524,7 +600,8 @@ final class Soko_API {
 				'name'     => sanitize_text_field( $b['name'] ),
 				'phone'    => soko_phone( $b['phone'] ),
 				'email'    => sanitize_email( isset( $b['email'] ) ? $b['email'] : '' ),
-				'source'   => sanitize_text_field( isset( $b['source'] ) && $b['source'] ? $b['source'] : 'Website quote form' ),
+				'kind'     => $kind,
+				'source'   => $src,
 				'stage'    => 'New',
 				'interest' => sanitize_text_field( isset( $b['interest'] ) ? $b['interest'] : '' ),
 				'county'   => sanitize_text_field( isset( $b['county'] ) ? $b['county'] : '' ),
@@ -536,8 +613,59 @@ final class Soko_API {
 			)
 		);
 		Soko_Cron::notify( 'New enquiry from ' . sanitize_text_field( $b['name'] ), sprintf( "%s (%s) asked about: %s\n\n%s\n\nOpen Dynamic Desk → Customers and leads.", sanitize_text_field( $b['name'] ), sanitize_text_field( $b['phone'] ), sanitize_text_field( isset( $b['interest'] ) ? $b['interest'] : '' ), sanitize_textarea_field( isset( $b['message'] ) ? $b['message'] : '' ) ) );
+		$next = array( 'IT' => 'We will call you on %s to discuss your needs.', 'Transport' => 'We will call you on %s with a transport quote.', 'Solar' => 'An engineer will call you on %s, usually within one working day.' );
 		if ( ! empty( $b['email'] ) && is_email( $b['email'] ) ) {
-			soko_mail( sanitize_email( $b['email'] ), 'We have your request · ' . soko_setting( 'business' ), sprintf( "Hello %s,\n\nThank you for getting in touch. We have your request and an engineer will call you on %s, usually within one working day.\n\n%s\n%s", sanitize_text_field( strtok( $b['name'], ' ' ) ), soko_phone_display( soko_phone( $b['phone'] ) ), soko_setting( 'business' ), soko_setting( 'phone' ) ) );
+			soko_mail( sanitize_email( $b['email'] ), 'We have your request · ' . soko_setting( 'business' ), sprintf( "Hello %s,\n\nThank you for getting in touch. We have your request. %s\n\n%s\n%s", sanitize_text_field( strtok( $b['name'], ' ' ) ), sprintf( $next[ $kind ], soko_phone_display( soko_phone( $b['phone'] ) ) ), soko_setting( 'business' ), soko_setting( 'phone' ) ) );
+		}
+		return array( 'ok' => true, 'kind' => $kind );
+	}
+
+	/** A training application. Kept apart from sales leads: only the training team sees it. */
+	public static function store_apply( $req ) {
+		$t = self::throttle( 'apply', 10 );
+		if ( is_wp_error( $t ) ) {
+			return $t;
+		}
+		$b = $req->get_json_params();
+		if ( ! empty( $b['website'] ) ) {
+			return array( 'ok' => true );
+		}
+		if ( ! preg_match( '/\p{L}.*\p{L}/u', (string) ( isset( $b['name'] ) ? $b['name'] : '' ) ) || strlen( soko_phone( isset( $b['phone'] ) ? $b['phone'] : '' ) ) !== 12 ) {
+			return new WP_Error( 'soko', 'Please enter your name and a valid phone number.', array( 'status' => 400 ) );
+		}
+		if ( ! empty( $b['email'] ) && ! is_email( $b['email'] ) ) {
+			return new WP_Error( 'soko', 'Please check your email address, for example name@gmail.com.', array( 'status' => 400 ) );
+		}
+		if ( empty( $b['adult'] ) ) {
+			return new WP_Error( 'soko', 'The training is for people aged 18 and over. Please confirm your age.', array( 'status' => 400 ) );
+		}
+		if ( empty( $b['consent'] ) ) {
+			return new WP_Error( 'soko', 'Please tick the box to let us keep your details for this application.', array( 'status' => 400 ) );
+		}
+		if ( '' === trim( (string) ( isset( $b['school'] ) ? $b['school'] : '' ) ) ) {
+			return new WP_Error( 'soko', 'Please enter your school or college.', array( 'status' => 400 ) );
+		}
+		$int = isset( $b['interest'] ) && in_array( $b['interest'], array( 'Solar', 'IT', 'Both' ), true ) ? $b['interest'] : 'Both';
+		global $wpdb;
+		$wpdb->insert(
+			soko_t( 'trainees' ),
+			array(
+				'name'       => sanitize_text_field( mb_substr( $b['name'], 0, 120 ) ),
+				'phone'      => soko_phone( $b['phone'] ),
+				'email'      => sanitize_email( isset( $b['email'] ) ? $b['email'] : '' ),
+				'school'     => sanitize_text_field( mb_substr( (string) $b['school'], 0, 160 ) ),
+				'course'     => sanitize_text_field( mb_substr( (string) ( isset( $b['course'] ) ? $b['course'] : '' ), 0, 160 ) ),
+				'interest'   => $int,
+				'start_when' => sanitize_text_field( mb_substr( (string) ( isset( $b['start'] ) ? $b['start'] : '' ), 0, 60 ) ),
+				'stage'      => 'Applied',
+				'consent'    => soko_now(),
+				'created'    => soko_now(),
+				'updated'    => soko_now(),
+			)
+		);
+		Soko_Cron::notify( 'New training application from ' . sanitize_text_field( $b['name'] ), sprintf( "%s (%s) applied for the hands-on technical training.\nSchool or college: %s\nCourse: %s\nInterest: %s\n\nOpen Dynamic Desk → Training.", sanitize_text_field( $b['name'] ), soko_phone_display( soko_phone( $b['phone'] ) ), sanitize_text_field( $b['school'] ), sanitize_text_field( isset( $b['course'] ) ? $b['course'] : '' ), $int ) );
+		if ( ! empty( $b['email'] ) && is_email( $b['email'] ) ) {
+			soko_mail( sanitize_email( $b['email'] ), 'Your training application · ' . soko_setting( 'business' ), sprintf( "Hello %s,\n\nThank you for applying for our hands-on technical training. We will contact you on %s about the next intake.\n\n%s\n%s", sanitize_text_field( strtok( $b['name'], ' ' ) ), soko_phone_display( soko_phone( $b['phone'] ) ), soko_setting( 'business' ), soko_setting( 'phone' ) ) );
 		}
 		return array( 'ok' => true );
 	}
@@ -615,6 +743,7 @@ final class Soko_API {
 			'site'     => home_url( '/' ),
 			'callbacks' => soko_can( 'soko_settings' ) ? array( 'stk' => Soko_Mpesa::callback_url( 'stk' ), 'confirm' => Soko_Mpesa::callback_url( 'confirm' ), 'validate' => Soko_Mpesa::callback_url( 'validate' ) ) : null,
 			'mpesa_ready' => Soko_Mpesa::ready(),
+			'income_accounts' => soko_can( 'soko_reports' ) ? Soko_Ledger::income_accounts() : null,
 			'pay_number'  => ( $pi = Soko_Mpesa::instructions( '' ) ) && ! empty( $pi['number'] ) ? $pi['kind'] . ' ' . $pi['number'] : '',
 		);
 	}
@@ -906,10 +1035,12 @@ final class Soko_API {
 							$ju['updated'] = soko_now();
 							$wpdb->update( $jt, $ju, array( 'id' => (int) $job['id'] ) );
 						}
+						Soko_Ledger::job_finished( (int) $job['id'] );
 					}
 				}
 			}
 			if ( 'jobs' === $name ) {
+				Soko_Ledger::job_finished( $id );
 				$et = soko_t( 'events' );
 				foreach ( (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, start FROM $et WHERE job_id = %d AND done = 0", $id ), ARRAY_A ) as $ev ) { // phpcs:ignore
 					$upd = array();
@@ -1245,6 +1376,21 @@ final class Soko_API {
 				'image' => isset( $c['image'] ) ? esc_url_raw( $c['image'] ) : '',
 			);
 		}
+		// Keep what this screen doesn't edit: photo galleries and the income account set from Accounts.
+		$prev = array();
+		foreach ( (array) get_option( 'soko_categories', array() ) as $pc ) {
+			if ( isset( $pc['id'] ) ) {
+				$prev[ $pc['id'] ] = $pc;
+			}
+		}
+		foreach ( $out as &$oc ) {
+			foreach ( array( 'income', 'gallery' ) as $kk ) {
+				if ( isset( $prev[ $oc['id'] ][ $kk ] ) ) {
+					$oc[ $kk ] = $prev[ $oc['id'] ][ $kk ];
+				}
+			}
+		}
+		unset( $oc );
 		$kept = wp_list_pluck( $out, 'id' );
 		foreach ( soko_categories() as $old ) {
 			if ( ! in_array( $old['id'], $kept, true ) ) {
@@ -1370,6 +1516,60 @@ final class Soko_API {
 		}
 		if ( empty( $b['lines'] ) ) {
 			return new WP_Error( 'soko', 'Add at least one item.', array( 'status' => 400 ) );
+		}
+		// Project details, terms, warranty, advance and who prepared it. The rest of the record stays as it is.
+		$office = soko_can( 'soko_reports' );
+		$m      = $id && $cur && is_array( $cur['meta'] ) ? $cur['meta'] : array();
+		$pj     = isset( $b['project'] ) && is_array( $b['project'] ) ? $b['project'] : array();
+		foreach ( array( 'project_type', 'requirements', 'site_condition' ) as $pk ) {
+			if ( isset( $pj[ $pk ] ) ) {
+				$m[ $pk ] = sanitize_text_field( mb_substr( (string) $pj[ $pk ], 0, 240 ) );
+			}
+		}
+		// Terms other than cash on delivery, and the warranty, are company commitments: office roles only.
+		foreach ( array( 'terms' => 120, 'warranty' => 400 ) as $pk => $len ) {
+			if ( ! isset( $pj[ $pk ] ) ) {
+				continue;
+			}
+			$v = sanitize_text_field( mb_substr( (string) $pj[ $pk ], 0, $len ) );
+			$was = isset( $m[ $pk ] ) ? (string) $m[ $pk ] : '';
+			if ( $v !== $was && ! $office && ! ( 'terms' === $pk && ( '' === $v || Soko_Ledger::is_cod( $v ) ) ) ) {
+				return new WP_Error( 'soko_forbidden', 'terms' === $pk ? 'Only the owner, manager or accountant can give terms other than cash on delivery.' : 'Only the owner, manager or accountant can change the warranty on a document.', array( 'status' => 403 ) );
+			}
+			$m[ $pk ] = $v;
+		}
+		if ( ! $office && ! empty( $b['due'] ) && ( $id ? (string) $b['due'] !== (string) $cur['due'] && 'invoice' === $cur['type'] : 'invoice' === ( isset( $b['type'] ) ? $b['type'] : 'invoice' ) ) ) {
+			$days = (int) soko_setting( 'invoice_due', 14 );
+			$std  = gmdate( 'Y-m-d', strtotime( ( ! empty( $b['date'] ) ? $b['date'] : soko_today() ) . ' +' . $days . ' days' ) );
+			if ( (string) $b['due'] !== $std ) {
+				unset( $b['due'] ); // the standard due date applies; only the office changes it
+			}
+		}
+		if ( isset( $pj['advance_type'] ) ) {
+			$at = 'percent' === $pj['advance_type'] ? 'percent' : ( 'amount' === $pj['advance_type'] ? 'amount' : '' );
+			$av = isset( $pj['advance'] ) ? (float) $pj['advance'] : 0;
+			if ( $at && $av > 0 ) {
+				if ( 'percent' === $at && $av > 100 ) {
+					return new WP_Error( 'soko', 'The advance cannot be more than 100%.', array( 'status' => 400 ) );
+				}
+				$m['advance'] = array( 'type' => $at, 'value' => round( $av, 2 ) );
+			} else {
+				unset( $m['advance'] );
+			}
+		}
+		if ( isset( $pj['prepared_by'] ) ) {
+			$pb = (int) $pj['prepared_by'];
+			if ( $pb && ( ! soko_is_staff( get_userdata( $pb ) ) || '' === trim( (string) get_user_meta( $pb, 'soko_doc_name', true ) ) ) ) {
+				return new WP_Error( 'soko', 'Choose a team member who has a name for documents set in Team and access.', array( 'status' => 400 ) );
+			}
+			$m['prepared_by'] = $pb;
+		}
+		unset( $b['meta'], $b['project'] );
+		$b['meta'] = $m;
+		foreach ( (array) $b['lines'] as $li => $ln ) {
+			if ( isset( $ln['income_account'] ) && ! $office ) {
+				unset( $b['lines'][ $li ]['income_account'] ); // set by category; the office corrects it
+			}
 		}
 		$gross = 0;
 		foreach ( (array) $b['lines'] as $ln ) {
@@ -1573,7 +1773,11 @@ final class Soko_API {
 					return new WP_Error( 'soko', 'Only open invoices can be marked delivered.', array( 'status' => 400 ) );
 				}
 				Soko_Ledger::fulfil_stock( $d, $when );
-				$wpdb->update( soko_t( 'docs' ), array( 'fulfil' => 'delivered' ), array( 'id' => $id ) );
+				$dv = array( 'fulfil' => 'delivered', 'delivered' => $when ? $when : soko_today() );
+				if ( ! $d['due'] ) {
+					$dv['due'] = $dv['delivered']; // cash on delivery falls due the day it is delivered
+				}
+				$wpdb->update( soko_t( 'docs' ), $dv, array( 'id' => $id ) );
 				if ( 'delivered' !== $d['fulfil'] ) {
 					Soko_Ledger::notify_customer( Soko_Ledger::doc( $id ), 'delivered' );
 				}
@@ -1781,7 +1985,7 @@ final class Soko_API {
 				if ( ! in_array( $d['type'], array( 'quote', 'invoice' ), true ) ) {
 					return new WP_Error( 'soko', 'Only quotations and invoices can be copied.', array( 'status' => 400 ) );
 				}
-				$n = Soko_Ledger::save_doc( array( 'type' => $d['type'], 'customer_id' => $d['customer_id'], 'lines' => $d['lines'], 'notes' => $d['notes'], 'status' => 'quote' === $d['type'] ? 'draft' : 'issued' ) );
+				$n = Soko_Ledger::save_doc( array( 'type' => $d['type'], 'customer_id' => $d['customer_id'], 'lines' => $d['lines'], 'notes' => $d['notes'], 'status' => 'quote' === $d['type'] ? 'draft' : 'issued', 'meta' => array_intersect_key( (array) $d['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by' ) ) ) ) );
 				return array( 'doc' => $n, 'message' => $n['number'] . ' created as a copy.' );
 			case 'job':
 				global $wpdb;
@@ -1859,8 +2063,11 @@ final class Soko_API {
 		if ( empty( $b['amount'] ) || (float) $b['amount'] <= 0 ) {
 			return new WP_Error( 'soko', 'Enter the amount received.', array( 'status' => 400 ) );
 		}
-		if ( 'mpesa' === $b['method'] && empty( $b['code'] ) ) {
+		if ( in_array( (string) $b['method'], array( 'mpesa', 'mpesa_bank' ), true ) && empty( $b['code'] ) ) {
 			return new WP_Error( 'soko', 'Enter the M-Pesa transaction code.', array( 'status' => 400 ) );
+		}
+		if ( 'cheque' === (string) $b['method'] && empty( $b['code'] ) ) {
+			return new WP_Error( 'soko', 'Enter the cheque number.', array( 'status' => 400 ) );
 		}
 		if ( ! empty( $b['received'] ) || ! empty( $b['date'] ) ) {
 			$pd = self::pick_date( substr( ! empty( $b['received'] ) ? $b['received'] : $b['date'], 0, 10 ) );
@@ -1882,7 +2089,7 @@ final class Soko_API {
 			return new WP_Error( 'soko', 'The payment date is before ' . $doc['number'] . ' was raised (' . date_i18n( 'j M Y', strtotime( $doc['date'] ) ) . ').', array( 'status' => 400 ) );
 		}
 		$meth = strtolower( str_replace( array( '-', ' ' ), '', (string) ( isset( $b['method'] ) ? $b['method'] : 'mpesa' ) ) );
-		if ( ! in_array( $meth, array( 'mpesa', 'cash', 'bank', 'banktransfer', 'card', 'cheque' ), true ) && ! in_array( (string) $b['method'], Soko_Accounts::money_codes(), true ) ) {
+		if ( ! in_array( $meth, array( 'mpesa', 'mpesa_bank', 'cash', 'bank', 'banktransfer', 'card', 'cheque' ), true ) && ! in_array( (string) $b['method'], Soko_Accounts::money_codes(), true ) ) {
 			return new WP_Error( 'soko', 'Choose how it was paid from the list.', array( 'status' => 400 ) );
 		}
 		$b['amount'] = round( (float) $b['amount'], 2 );
@@ -1903,8 +2110,15 @@ final class Soko_API {
 				return new WP_Error( 'soko_over', sprintf( 'This is more than the %s still owed on %s. The customer would be owed the difference.', soko_money( $bal ), $doc['number'] ), array( 'status' => 400 ) );
 			}
 		}
+		// Money that lands in the bank can't be checked at the counter: it waits for the bank statement.
+		$acct    = Soko_Accounts::money_account( $b['method'] );
+		$pending = in_array( $meth, array( 'mpesa_bank', 'cheque' ), true ) || ( '1020' === $acct && ! soko_can( 'soko_reports' ) ) || ( ! in_array( $acct, array( '1000', '1010' ), true ) && ! soko_can( 'soko_reports' ) );
+		if ( $pending && ! $doc ) {
+			return new WP_Error( 'soko', 'Choose the invoice this payment is for, so it can be confirmed against the bank statement.', array( 'status' => 400 ) );
+		}
 		$p   = Soko_Ledger::record_payment(
 			array(
+				'pending'     => $pending,
 				'method'      => sanitize_key( $b['method'] ),
 				'code'        => isset( $b['code'] ) ? $b['code'] : '',
 				'amount'      => (float) $b['amount'],
@@ -1915,7 +2129,95 @@ final class Soko_API {
 				'received'    => ! empty( $b['date'] ) ? sanitize_text_field( $b['date'] ) . ' ' . current_time( 'H:i:s' ) : '',
 			)
 		);
+		if ( 'pending' === $p['status'] ) {
+			return array( 'payment' => $p, 'pending' => true, 'wa' => Soko_Ledger::pending_wa( $p ), 'message' => 'Recorded. It waits in "Waiting for bank" until it shows on the bank statement; the receipt goes out then.' . ( ! empty( $p['_mailed'] ) ? ' The customer has been emailed that it is being confirmed.' : '' ) );
+		}
 		return array( 'payment' => $p, 'message' => 'matched' === $p['status'] ? 'Payment recorded and receipt issued.' : 'Payment recorded. Match it to an invoice.' );
+	}
+
+	/** Correct which income account an invoice line goes to. Logged; closed periods can't change. */
+	public static function line_account( $req ) {
+		global $wpdb;
+		$b  = $req->get_json_params();
+		$L  = soko_t( 'lines' );
+		$ln = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $L WHERE id = %d", (int) $req['id'] ), ARRAY_A );
+		$ok = Soko_Ledger::income_accounts();
+		$to = (string) ( isset( $b['account'] ) ? $b['account'] : '' );
+		if ( ! $ln || ! isset( $ok[ $to ] ) ) {
+			return new WP_Error( 'soko', 'Choose one of the income accounts.', array( 'status' => 400 ) );
+		}
+		$d = Soko_Ledger::doc( (int) $ln['doc_id'] );
+		if ( ! $d || 'invoice' !== $d['type'] ) {
+			return new WP_Error( 'soko', 'Only invoice lines post to income.', array( 'status' => 400 ) );
+		}
+		if ( $lk = Soko_Accounts::locked( $d['date'] ) ) { // phpcs:ignore
+			return $lk;
+		}
+		if ( $to === (string) $ln['income_account'] ) {
+			return array( 'message' => 'No change.' );
+		}
+		$wpdb->update( $L, array( 'income_account' => $to ), array( 'id' => (int) $ln['id'] ) );
+		$wpdb->insert( soko_t( 'acct_log' ), array( 'line_id' => (int) $ln['id'], 'doc_id' => (int) $ln['doc_id'], 'old_account' => (string) $ln['income_account'], 'new_account' => $to, 'user_id' => get_current_user_id(), 'created' => soko_now() ) );
+		soko_log( 'Income account on ' . $d['number'] . ' (' . $ln['description'] . ') changed from ' . ( $ln['income_account'] ? $ln['income_account'] : '4000' ) . ' to ' . $to, 'invoice', $d['number'] );
+		return array( 'message' => 'Saved. ' . $ok[ $to ] . ' now gets this line.', 'doc' => Soko_Ledger::doc( (int) $ln['doc_id'] ) );
+	}
+
+	public static function income_map() {
+		$out = array();
+		foreach ( (array) get_option( 'soko_categories', array() ) as $c ) {
+			$out[] = array( 'id' => $c['id'], 'name' => isset( $c['name'] ) ? $c['name'] : $c['id'], 'income' => ! empty( $c['income'] ) ? (string) $c['income'] : '4000' );
+		}
+		return array( 'cats' => $out, 'accounts' => Soko_Ledger::income_accounts() );
+	}
+
+	/** Which income account each category's sales go to. New lines only: issued lines keep theirs. */
+	public static function save_income_map( $req ) {
+		$b    = $req->get_json_params();
+		$ok   = Soko_Ledger::income_accounts();
+		$cats = (array) get_option( 'soko_categories', array() );
+		foreach ( $cats as &$c ) {
+			if ( isset( $b['map'][ $c['id'] ] ) ) {
+				$v = (string) $b['map'][ $c['id'] ];
+				if ( ! isset( $ok[ $v ] ) ) {
+					return new WP_Error( 'soko', 'Choose one of the income accounts for ' . ( isset( $c['name'] ) ? $c['name'] : $c['id'] ) . '.', array( 'status' => 400 ) );
+				}
+				$c['income'] = $v;
+			}
+		}
+		unset( $c );
+		update_option( 'soko_categories', $cats, false );
+		return array( 'message' => 'Saved. New invoice lines use these accounts.' );
+	}
+
+	/** Money confirmed on the bank statement: it posts, and the receipt goes out. */
+	public static function confirm_payment( $req ) {
+		$b  = $req->get_json_params();
+		$on = self::pick_date( isset( $b['date'] ) ? $b['date'] : '' );
+		if ( is_wp_error( $on ) ) {
+			return $on;
+		}
+		$r = Soko_Ledger::confirm_payment( (int) $req['id'], $on ? $on : soko_today() );
+		if ( is_wp_error( $r ) ) {
+			return $r;
+		}
+		return array( 'message' => $r );
+	}
+
+	public static function bounce_payment( $req ) {
+		$b   = $req->get_json_params();
+		$why = trim( sanitize_text_field( isset( $b['reason'] ) ? $b['reason'] : '' ) );
+		if ( '' === $why ) {
+			return new WP_Error( 'soko', 'Say why: for example, cheque bounced, or the money never arrived.', array( 'status' => 400 ) );
+		}
+		global $wpdb;
+		$P = soko_t( 'payments' );
+		$p = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $P WHERE id = %d", (int) $req['id'] ), ARRAY_A );
+		if ( ! $p || 'pending' !== $p['status'] ) {
+			return new WP_Error( 'soko', 'Only payments waiting for the bank can be marked as not received.', array( 'status' => 400 ) );
+		}
+		$wpdb->update( $P, array( 'status' => 'void', 'code' => substr( $p['code'] . '-X' . $p['id'], 0, 60 ), 'raw' => wp_json_encode( array( 'bounced' => $why, 'by' => get_current_user_id(), 'at' => soko_now() ) ) ), array( 'id' => $p['id'] ) );
+		soko_log( 'Not received: ' . $p['code'] . ' ' . soko_money( $p['amount'] ) . ' (' . $why . ')', 'payment', $p['code'] );
+		return array( 'message' => 'Marked as not received. The invoice balance stays open.' );
 	}
 
 	public static function match_payment( $req ) {
@@ -2826,6 +3128,8 @@ final class Soko_API {
 				'label'    => 'administrator' === $role ? 'Owner (full access)' : soko_roles()[ $role ][0],
 				'last'     => $last ? wp_date( 'j M, H:i', is_numeric( $last ) ? (int) $last : strtotime( $last ) ) : 'Never',
 				'phone'    => get_user_meta( $u->ID, 'soko_phone', true ),
+				'doc_name' => get_user_meta( $u->ID, 'soko_doc_name', true ),
+				'doc_mobile' => get_user_meta( $u->ID, 'soko_doc_mobile', true ),
 				'disabled' => (bool) get_user_meta( $u->ID, 'soko_disabled', true ),
 			);
 		}
@@ -2842,6 +3146,17 @@ final class Soko_API {
 			$out[] = array( 'id' => $u->ID, 'name' => $u->display_name );
 		}
 		return $out;
+	}
+
+	/** How a team member appears on quotations and invoices. */
+	private static function save_doc_names( $id, $b ) {
+		if ( isset( $b['doc_name'] ) ) {
+			update_user_meta( $id, 'soko_doc_name', mb_substr( trim( sanitize_text_field( $b['doc_name'] ) ), 0, 60 ) );
+		}
+		if ( isset( $b['doc_mobile'] ) ) {
+			$mob = trim( sanitize_text_field( $b['doc_mobile'] ) );
+			update_user_meta( $id, 'soko_doc_mobile', $mob && strlen( soko_phone( $mob ) ) === 12 ? soko_phone( $mob ) : '' );
+		}
 	}
 
 	public static function save_user( $req ) {
@@ -2904,6 +3219,7 @@ final class Soko_API {
 			if ( isset( $b['phone'] ) ) {
 				update_user_meta( $id, 'soko_phone', sanitize_text_field( $b['phone'] ) );
 			}
+			self::save_doc_names( $id, $b );
 			update_user_meta( $id, 'soko_disabled', ! empty( $b['disabled'] ) ? 1 : 0 );
 			if ( ! empty( $b['disabled'] ) && class_exists( 'WP_Session_Tokens' ) ) {
 				WP_Session_Tokens::get_instance( $id )->destroy_all();
@@ -2947,6 +3263,7 @@ final class Soko_API {
 			return $uid;
 		}
 		update_user_meta( $uid, 'soko_phone', sanitize_text_field( isset( $b['phone'] ) ? $b['phone'] : '' ) );
+		self::save_doc_names( $uid, $b );
 		update_user_meta( $uid, 'show_admin_bar_front', 'false' );
 		$sent = ! $email ? false : soko_mail(
 			$email,
@@ -3037,6 +3354,9 @@ final class Soko_API {
 
 	public static function demo( $req ) {
 		$b = $req->get_json_params();
+		if ( ! empty( $b['doc_mobile'] ) && strlen( soko_phone( (string) $b['doc_mobile'] ) ) !== 12 ) {
+			return new WP_Error( 'soko', 'Check the mobile for documents, for example 0712 345 678.', array( 'status' => 400 ) );
+		}
 		if ( ! empty( $b['remove'] ) ) {
 			Soko_Demo::remove();
 			return array( 'message' => 'Sample data removed.' );

@@ -97,6 +97,7 @@ function soko_modules() {
 		'payments'   => array( 'Payments', 'soko_payments', 'Sell' ),
 		'crm'        => array( 'Customers and leads', 'soko_crm', 'Sell' ),
 		'jobs'       => array( 'Installations', 'soko_jobs', 'Operate' ),
+		'training'   => array( 'Training', 'soko_training', 'Operate' ),
 		'schedule'   => array( 'Schedule', 'soko_schedule', 'Operate' ),
 		'stock'      => array( 'Products and stock', 'soko_stock', 'Operate' ),
 		'purchases'  => array( 'Purchases', 'soko_purchases', 'Operate' ),
@@ -180,6 +181,16 @@ function soko_icon( $k, $size = 40 ) {
 			'cable'    => '<path d="M10 46c10 0 10-28 22-28s12 28 22 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="4" y="40" width="10" height="12" rx="2" fill="currentColor"/><rect x="50" y="40" width="10" height="12" rx="2" fill="currentColor" opacity=".5"/>',
 			'tools'    => '<path d="M40 8a10 10 0 0 0-9 14L10 43a4 4 0 0 0 6 6l21-21a10 10 0 0 0 14-9l-6 6-6-2-2-6z" fill="currentColor" opacity=".16"/><path d="M40 8a10 10 0 0 0-9 14L10 43a4 4 0 0 0 6 6l21-21a10 10 0 0 0 14-9l-6 6-6-2-2-6z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>',
 			'shield'   => '<path d="M32 6l20 8v16c0 13-9 22-20 26C21 52 12 43 12 30V14z" fill="currentColor" opacity=".16"/><path d="M32 6l20 8v16c0 13-9 22-20 26C21 52 12 43 12 30V14z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M24 31l6 6 11-12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+			'lock'     => '<rect x="14" y="28" width="36" height="26" rx="4" fill="currentColor" opacity=".16"/><rect x="14" y="28" width="36" height="26" rx="4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 28v-8a10 10 0 0 1 20 0v8M32 38v6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+			'cloud'    => '<path d="M20 46h26a10 10 0 0 0 1-20 14 14 0 0 0-27-2 11 11 0 0 0 0 22z" fill="currentColor" opacity=".16"/><path d="M20 46h26a10 10 0 0 0 1-20 14 14 0 0 0-27-2 11 11 0 0 0 0 22z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 52V34M26 40l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+			'apps'     => '<rect x="10" y="10" width="20" height="20" rx="3" fill="currentColor" opacity=".16"/><rect x="34" y="34" width="20" height="20" rx="3" fill="currentColor" opacity=".16"/><path d="M10 10h20v20H10zM34 10h20v20H34zM10 34h20v20H10zM34 34h20v20H34z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+			'support'  => '<path d="M12 36v-6a20 20 0 0 1 40 0v6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="8" y="34" width="10" height="16" rx="3" fill="currentColor" opacity=".16"/><rect x="46" y="34" width="10" height="16" rx="3" fill="currentColor" opacity=".16"/><path d="M8 34h10v16H8zM46 34h10v16H46zM51 50c0 5-6 7-13 7h-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+			'chip'     => '<rect x="18" y="18" width="28" height="28" rx="3" fill="currentColor" opacity=".16"/><path d="M18 18h28v28H18zM26 26h12v12H26zM24 10v8M32 10v8M40 10v8M24 46v8M32 46v8M40 46v8M10 24h8M10 32h8M10 40h8M46 24h8M46 32h8M46 40h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+			'vr'       => '<path d="M8 22h48v20H40l-4-6h-8l-4 6H8z" fill="currentColor" opacity=".16"/><path d="M8 22h48v20H40l-4-6h-8l-4 6H8zM14 22l4-8h28l4 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+			'laptop'   => '<rect x="12" y="14" width="40" height="28" rx="2" fill="currentColor" opacity=".16"/><path d="M12 14h40v28H12zM4 48h56l-4 6H8z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+			'server'   => '<rect x="12" y="10" width="40" height="18" rx="3" fill="currentColor" opacity=".16"/><path d="M12 10h40v18H12zM12 36h40v18H12zM20 19h2M20 45h2M30 19h14M30 45h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+			'truck'    => '<path d="M6 16h32v28H6z" fill="currentColor" opacity=".16"/><path d="M6 16h32v28H6zM38 26h10l8 9v9H38" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="46" r="5" fill="var(--card,#fff)" stroke="currentColor" stroke-width="2.4"/><circle cx="46" cy="46" r="5" fill="var(--card,#fff)" stroke="currentColor" stroke-width="2.4"/>',
+			'cap'      => '<path d="M32 12L4 26l28 14 28-14z" fill="currentColor" opacity=".16"/><path d="M32 12L4 26l28 14 28-14zM16 32v12c0 4 8 8 16 8s16-4 16-8V32M56 28v14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
 		);
 	}
 	$body = isset( $icons[ $k ] ) ? $icons[ $k ] : $icons['panel'];
@@ -187,7 +198,7 @@ function soko_icon( $k, $size = 40 ) {
 }
 
 function soko_icon_names() {
-	return array( 'panel', 'kit', 'inverter', 'battery', 'station', 'heater', 'pump', 'bulb', 'street', 'cctv', 'carbat', 'cable', 'tools', 'shield' );
+	return array( 'panel', 'kit', 'inverter', 'battery', 'station', 'heater', 'pump', 'bulb', 'street', 'cctv', 'carbat', 'cable', 'tools', 'shield', 'lock', 'cloud', 'apps', 'support', 'chip', 'vr', 'laptop', 'server', 'truck', 'cap' );
 }
 
 /** Store links without the domain, so the site survives a move to a new domain. */

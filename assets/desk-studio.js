@@ -5,7 +5,7 @@
   var S = { site: null, page: 'home', sec: null, tab: 'pages', dirty: false, device: 'desktop', timer: null };
   var FONTS_H = ['Outfit', 'Poppins', 'Montserrat', 'Plus Jakarta Sans', 'Manrope', 'Sora', 'DM Sans', 'Lexend', 'Nunito', 'Raleway', 'Urbanist'];
   var FONTS_B = ['Inter', 'DM Sans', 'Nunito Sans', 'Source Sans 3', 'Work Sans', 'Open Sans', 'Lato', 'Roboto'];
-  var PAGE_NAMES = { home: 'Home', services: 'Services', projects: 'Projects', about: 'About', contact: 'Contact' };
+  var PAGE_NAMES = { home: 'Home', services: 'Services', projects: 'Projects', about: 'About', contact: 'Contact', 'it-solutions': 'IT solutions', training: 'Training' };
 
   var get = function (o, path) { return path.split('.').reduce(function (a, k) { return a == null ? a : a[k]; }, o); };
   var set = function (o, path, val) { var ks = path.split('.'), last = ks.pop(), t = ks.reduce(function (a, k) { if (a[k] == null) a[k] = /^\d+$/.test(k) ? [] : {}; return a[k]; }, o); t[last] = val; };

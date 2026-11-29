@@ -300,7 +300,7 @@
   function formData(f) { var o = {}; new FormData(f).forEach(function (v, k) { o[k] = v; }); return o; }
   function validPhone(p) { var d = String(p).replace(/\D/g, ''); return /^(0[17]\d{8}|254[17]\d{8}|[17]\d{8})$/.test(d); }
   function msg(f, text, ok) { var m = $('.formmsg', f); if (m) { m.textContent = text; m.className = 'formmsg ' + (ok ? 'ok' : 'err'); } }
-  var FMSG = { name: 'Please enter your full name.', phone: 'Enter a valid phone number, for example 0712 345 678.', email: 'Enter a valid email address, for example name@gmail.com.', county: 'Please enter your county or town.', address: 'Please enter the address for delivery, installation or the visit.', message: 'Tell us briefly what you need.', number: 'Enter your order or invoice number.' };
+  var FMSG = { school: 'Please enter your school or college.', from: 'Enter where to collect from.', to: 'Enter where to deliver to.', name: 'Please enter your full name.', phone: 'Enter a valid phone number, for example 0712 345 678.', email: 'Enter a valid email address, for example name@gmail.com.', county: 'Please enter your county or town.', address: 'Please enter the address for delivery, installation or the visit.', message: 'Tell us briefly what you need.', number: 'Enter your order or invoice number.' };
   /* clear a field's error, and the form message, as soon as the visitor fixes it */
   document.addEventListener('input', function (ev) {
     var i = ev.target; if (!i.classList || !i.classList.contains('input-err')) return;
@@ -340,11 +340,14 @@
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       if (!check(f)) return;
-      var b = formData(f), btn = $('button[type=submit]', f);
+      var ticks = $$('input[type=checkbox][required]', f).filter(function (c) { return !c.checked; });
+      if (ticks.length) { msg(f, ticks[0].name === 'adult' ? 'The training is for people aged 18 and over.' : 'Please tick the box to let us contact you.'); ticks[0].focus(); return; }
+      var b = formData(f), btn = $('button[type=submit]', f), kind = f.dataset.form || '';
       b.source = f.dataset.source || 'Website quote form';
+      if (kind) b.form = kind;
       var btnTxt = btn.textContent; btn.disabled = true; btn.textContent = 'Sending…';
-      api('store/lead', { method: 'POST', body: b }).then(function () {
-        f.innerHTML = '<div class="payflow"><div class="okc"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div><h3>Thank you, ' + esc(b.name.split(' ')[0]) + '</h3><p class="muted">We have your request. An engineer will call you on ' + esc(phoneFmt(b.phone)) + '.</p></div>';
+      api(kind === 'training' ? 'store/apply' : 'store/lead', { method: 'POST', body: b }).then(function () {
+        f.innerHTML = '<div class="payflow"><div class="okc"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div><h3>Thank you, ' + esc(b.name.split(' ')[0]) + '</h3><p class="muted">' + (kind === 'training' ? 'We have your application.' : 'We have your request.') + ' ' + esc(f.dataset.thanks || ('An engineer will call you on ' + phoneFmt(b.phone) + '.')) + '</p></div>';
       }).catch(function (err) { btn.disabled = false; btn.textContent = btnTxt; msg(f, err.message); });
     });
   });
@@ -407,11 +410,18 @@
   }
 
   /* Payment flow: STK prompt with live status, falling back to Paybill instructions. */
+  // Before their own Paybill is live, M-Pesa goes to the bank's Paybill; bank transfers quote the invoice number.
+  function bankBoxes(ref, hasMp) {
+    var b = S.bank || {}, out = '';
+    if (!hasMp && b.paybill && b.paybill_account) out += '<p class="muted" style="margin-top:12px">Pay by M-Pesa:</p><div class="paybill"><div><span>Paybill</span><b>' + esc(b.paybill) + '</b></div><div><span>Account number</span><b>' + esc(b.paybill_account) + '</b></div></div>';
+    if (b.account && b.account_name) out += '<p class="muted" style="margin-top:12px">' + (hasMp || out ? 'Or pay by bank transfer:' : 'Pay by bank transfer:') + '</p><div class="paybill"><div><span>' + esc(b.name || 'Bank') + (b.branch ? ', ' + esc(b.branch) : '') + '</span><b class="nowrap">' + esc(b.account) + '</b></div><div><span>Account name</span><b>' + esc(b.account_name) + '</b></div><div><span>Reference</span><b>' + esc(ref) + '</b></div></div>';
+    return out;
+  }
   function payFlow(host, d, stk, pay) {
     setTimeout(function () { try { var hd = document.querySelector('.hdr, header'); var y = host.getBoundingClientRect().top + scrollY - ((hd && getComputedStyle(hd).position.match(/sticky|fixed/)) ? hd.offsetHeight : 0) - 16; scrollTo({ top: Math.max(0, y), behavior: 'smooth' }); } catch (e) {} }, 30);
     var instr = pay && pay.number ? '<div class="paybill"><div><span>M-Pesa ' + esc(pay.kind) + '</span><b>' + esc(pay.number) + '</b></div>' + (pay.kind === 'Paybill' ? '<div><span>Account number</span><b>' + esc(d.doc) + '</b></div>' : '') + '<div><span>Amount</span><b>' + money(d.balance != null ? d.balance : d.total) + '</b></div></div>' : '';
     var pk = pickupChosen() ? document.querySelector('[name=delivery]:checked').closest('label').querySelector('small') : null;
-    var bankBox = S.bank && S.bank.account ? '<div class="paybill"><div><span>' + esc(S.bank.name || 'Bank') + (S.bank.branch ? ', ' + esc(S.bank.branch) : '') + '</span><b class="nowrap">' + esc(S.bank.account) + '</b></div>' + (S.bank.account_name ? '<div><span>Account name</span><b>' + esc(S.bank.account_name) + '</b></div>' : '') + '<div><span>Reference</span><b>' + esc(d.doc) + '</b></div></div>' : '';
+    var bankBox = bankBoxes(d.doc, !!instr);
     var trackLink = (pk ? '<p class="pickup"><span><b>Collect from</b> ' + esc((pk.dataset.orig || pk.textContent).replace(/^.*?·\s*/, '').replace(/^at\s+/i, '')) + '. We call you when it is ready.</span></p>' : '') + (d.url ? '<a class="btn b-line wide" href="' + esc(d.url) + '">View and track this order</a>' : '');
     if (stk && stk.ok) {
       host.innerHTML = '<div class="payflow"><div class="phone"><span class="mpesa" style="font-size:16px">M-Pesa</span></div><h3>Check your phone</h3><p class="muted">Enter your M-Pesa PIN to pay <b>' + money(d.balance != null ? d.balance : d.total) + '</b> for order <b>' + esc(d.doc) + '</b>.</p><div class="prog"><b data-pg></b></div><p class="muted" data-pmsg style="font-size:14px">Waiting for Safaricom to confirm…</p></div>';
@@ -432,7 +442,7 @@
       };
       setTimeout(poll, 4000);
     } else if (!instr) {
-      host.innerHTML = '<div class="payflow"><div class="okc" style="background:var(--blue)"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M5 12l5 5 9-10"/></svg></div><h3>Order ' + esc(d.doc) + ' received</h3><p class="muted">Thank you. Your order total is <b>' + money(d.total) + '</b>. Our team will call you shortly to confirm the details and delivery.</p>' + (bankBox ? '<p class="muted" style="margin-top:12px">You can pay by bank transfer once we confirm:</p>' + bankBox : '') + (S.phone ? '<a class="btn b-sun wide" href="tel:+' + esc(String(S.phone).replace(/^\+/, '')) + '">Call us now</a>' : '') + trackLink + '</div>';
+      host.innerHTML = '<div class="payflow"><div class="okc" style="background:var(--blue)"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M5 12l5 5 9-10"/></svg></div><h3>Order ' + esc(d.doc) + ' received</h3><p class="muted">Thank you. Your order total is <b>' + money(d.total) + '</b>. Our team will call you shortly to confirm the details and delivery.</p>' + (bankBox ? '<p class="muted" style="margin-top:12px">You can pay once we confirm:</p>' + bankBox : '') + (S.phone ? '<a class="btn b-sun wide" href="tel:+' + esc(String(S.phone).replace(/^\+/, '')) + '">Call us now</a>' : '') + trackLink + '</div>';
     } else {
       host.innerHTML = '<div class="payflow"><div class="okc" style="background:var(--blue)"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M5 12l5 5 9-10"/></svg></div><h3>Order ' + esc(d.doc) + ' placed</h3><p class="muted">' + esc(stk && stk.message ? stk.message : 'Complete payment from your M-Pesa menu.') + '</p>' + instr + '<button class="btn b-sun wide" data-recheck>I have paid, check now</button><div style="height:10px"></div>' + trackLink + '</div>';
       $('[data-recheck]', host).onclick = function () { recheck(host, d, pay); };
@@ -460,6 +470,8 @@
         var rc = $('[data-receipts]');
         var docRow = function (r, neg) { return '<div class="line" style="grid-template-columns:minmax(0,1fr) auto auto"><span>' + esc(r.number) + ' · ' + esc(r.day || r.date) + '</span><b>' + (neg ? '−' : '') + money(r.total) + '</b><a class="btn b-line" style="min-height:38px" target="_blank" rel="noopener" href="' + esc(r.pdf) + '">PDF</a></div>'; };
         if (rc && (s.receipts.length || (s.credits || []).length)) rc.innerHTML = (s.receipts.length ? '<h3 style="margin-top:20px">Receipts</h3>' + s.receipts.map(function (r) { return docRow(r); }).join('') : '') + ((s.credits || []).length ? '<h3 style="margin-top:20px">Credit notes</h3>' + s.credits.map(function (r) { return docRow(r, 1); }).join('') : '');
+        var pend = $('[data-pendnote]');
+        if ((s.pending || []).length) { if (!pend) { pp.insertAdjacentHTML('beforebegin', '<div class="notice info" data-pendnote></div>'); pend = $('[data-pendnote]'); } pend.innerHTML = s.pending.map(function (x) { return esc(x); }).join('<br>') + ' Your receipt follows once it clears.'; } else if (pend) pend.remove();
         if (s.void) { pp.innerHTML = '<div class="payflow"><h3>Order cancelled</h3><p class="muted">This order was cancelled and nothing is due. Call us if you would like to order again.</p><a class="btn b-sun wide" href="tel:+' + esc(String(S.phone || '').replace(/^\+/, '')) + '">Call us</a></div>'; return; }
         if (s.credited > 0 && s.credited >= s.total - 0.5) { pp.innerHTML = '<div class="payflow"><h3>Fully credited</h3><p class="muted">Nothing is due on this order. If a refund is owed to you, we will be in touch.</p></div>'; return; }
         if (s.balance <= 0) {
@@ -470,7 +482,7 @@
         }
         if (!S.stk) {
           var hasMp = S.pay && S.pay.number;
-          var bk = S.bank && S.bank.account ? '<p class="muted" style="margin-top:12px">' + (hasMp ? 'Or pay by bank transfer:' : 'Pay by bank transfer:') + '</p><div class="paybill"><div><span>' + esc(S.bank.name || 'Bank') + (S.bank.branch ? ', ' + esc(S.bank.branch) : '') + '</span><b class="nowrap">' + esc(S.bank.account) + '</b></div>' + (S.bank.account_name ? '<div><span>Account name</span><b>' + esc(S.bank.account_name) + '</b></div>' : '') + '<div><span>Reference</span><b>' + esc(td.doc) + '</b></div></div>' : '';
+          var bk = bankBoxes(td.doc, hasMp);
           pp.innerHTML = '<h3>How to pay</h3>' + (S.pay && S.pay.number ? '<p class="muted">Pay from your M-Pesa menu:</p><div class="paybill"><div><span>' + esc(S.pay.kind) + '</span><b>' + esc(S.pay.number) + '</b></div>' + (S.pay.kind === 'Paybill' ? '<div><span>Account</span><b>' + esc(td.doc) + '</b></div>' : '') + '</div><p class="muted" style="margin-top:12px">Your receipt appears here once the payment is confirmed.</p>' : (s.confirmed ? '' : '<p class="muted">Our team will call you to confirm your order. You can pay once it is confirmed.</p>')) + (s.paid > 0 ? '<p class="muted">Paid so far: <b>' + money(s.paid) + '</b>. Still to pay: <b>' + money(s.balance) + '</b>.</p>' : '') + bk + '<a class="btn b-sun wide" href="tel:+' + esc(String(S.phone || '').replace(/^\+/, '')) + '">Call us</a>';
           return;
         }

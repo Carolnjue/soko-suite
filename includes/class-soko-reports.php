@@ -47,7 +47,16 @@ final class Soko_Reports {
 		$m     = Soko_Accounts::movements( $from, $to );
 		$chart = Soko_Accounts::chart();
 		$g     = function ( $c ) use ( $m ) { return isset( $m[ $c ] ) ? (float) $m[ $c ] : 0; };
-		$sales   = -$g( '4000' );
+		$sales   = 0;
+		$by_line = array();
+		foreach ( $m as $code => $v ) {
+			if ( (int) $code >= 4000 && (int) $code <= 4899 ) {
+				$sales -= (float) $v;
+				if ( abs( $v ) > 0.005 ) {
+					$by_line[] = array( 'code' => (string) $code, 'name' => isset( $chart[ $code ] ) ? $chart[ $code ]['name'] : $code, 'net' => round( -$v, 2 ) );
+				}
+			}
+		}
 		$returns = $g( '4900' );
 		$other   = -$g( '4950' );
 		$cogs    = $g( '5000' );
@@ -64,6 +73,7 @@ final class Soko_Reports {
 		return array(
 			'sales'    => self::m( $net_sales ),
 			'gross_sales' => self::m( $sales ),
+			'sales_lines' => $by_line,
 			'returns'  => self::m( $returns ),
 			'other'    => self::m( $other ),
 			'cogs'     => self::m( $cogs ),
@@ -434,7 +444,7 @@ final class Soko_Reports {
 				break;
 
 			case 'payments':
-				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.*, d.number FROM $P p LEFT JOIN $D d ON d.id = p.doc_id WHERE p.status <> 'void' AND p.received BETWEEN %s AND %s ORDER BY p.received DESC", $from . ' 00:00:00', $to . ' 23:59:59' ), ARRAY_A ); // phpcs:ignore
+				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT p.*, d.number FROM $P p LEFT JOIN $D d ON d.id = p.doc_id WHERE p.status NOT IN ('void','pending') AND p.received BETWEEN %s AND %s ORDER BY p.received DESC", $from . ' 00:00:00', $to . ' 23:59:59' ), ARRAY_A ); // phpcs:ignore
 				$out['kpis'] = array( array( 'Received', soko_money( array_sum( wp_list_pluck( $rows, 'amount' ) ) ) ), array( 'Payments', count( $rows ) ), array( 'Unmatched', count( array_filter( $rows, function ( $r ) { return 'matched' !== $r['status']; } ) ) ) );
 				$out['sections'][] = array( 'title' => 'Payments', 'head' => array( 'Date', 'Code', 'Method', 'From', 'Invoice', 'Amount' ), 'rows' => array_map( function ( $r ) { return array( substr( $r['received'], 0, 16 ), $r['code'], 'mpesa' === $r['method'] ? 'M-Pesa' : ucfirst( $r['method'] ), $r['payer'], $r['number'] ? $r['number'] : 'Unmatched', round( $r['amount'] ) ); }, $rows ), 'widths' => array( 30, 28, 20, 50, 25, 27 ) );
 				break;
@@ -769,7 +779,7 @@ final class Soko_Reports {
 		}
 		$weeks = array_values( $wk );
 		$cats = self::run( 'sales', $m0, $m1 );
-		$recent = $wpdb->get_results( "SELECT p.code, p.amount, p.payer, p.received, p.status, d.number FROM $P p LEFT JOIN $D d ON d.id = p.doc_id WHERE p.status <> 'void' ORDER BY p.received DESC LIMIT 6", ARRAY_A ); // phpcs:ignore
+		$recent = $wpdb->get_results( "SELECT p.code, p.amount, p.payer, p.received, p.status, d.number FROM $P p LEFT JOIN $D d ON d.id = p.doc_id WHERE p.status NOT IN ('void','pending') ORDER BY p.received DESC LIMIT 6", ARRAY_A ); // phpcs:ignore
 		$newleads = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . soko_t( 'leads' ) . " WHERE stage = 'New'" ); // phpcs:ignore
 		$topack   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $D WHERE type='invoice' AND fulfil = 'to_pack'" ); // phpcs:ignore
 		$neworders = $wpdb->get_results( $wpdb->prepare( "SELECT d.id, d.number, d.total, d.paid, c.name FROM $D d LEFT JOIN " . soko_t( 'customers' ) . " c ON c.id = d.customer_id WHERE d.type = 'invoice' AND d.source = 'web' AND d.status <> 'void' AND d.paid < d.total AND d.date >= %s ORDER BY d.id DESC LIMIT 5", gmdate( 'Y-m-d', strtotime( soko_today() . ' -14 days' ) ) ), ARRAY_A ); // phpcs:ignore

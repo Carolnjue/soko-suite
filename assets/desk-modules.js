@@ -137,11 +137,12 @@
       if (isInv && !isVoid && (d.source === 'web' || d.fulfil)) {
         var fs = [['to_pack', 'To pack'], ['packed', 'Packed'], ['dispatched', 'Dispatched'], ['delivered', 'Delivered']];
         fulfil = '<div class="box"><h3>Delivery</h3><p class="sub">Customers see this on their order tracking page.</p><div class="fsteps">' + fs.map(function (f) { return '<button class="chip' + (d.fulfil === f[0] ? ' on' : '') + '" data-ff="' + f[0] + '">' + f[1] + '</button>'; }).join('') + '</div></div>';
-      } else if (isInv && d.state === 'paid' && !(d.meta && d.meta.stock_done)) {
-        fulfil = '<div class="notice info">Paid. <button class="btn sm" data-a="deliver">Mark delivered and take out of stock</button></div>';
+      } else if (isInv && !isVoid && d.source !== 'web' && !(d.meta && d.meta.stock_done) && bill) {
+        fulfil = '<div class="notice info">' + (d.balance > 0 ? 'Not yet delivered.' : 'Paid.') + ' <button class="btn sm" data-a="deliver">Mark delivered and take out of stock</button></div>';
       }
-      var dep = isInv && !isVoid && d.meta && +d.meta.deposit ? Math.round(d.total * d.meta.deposit / 100) : 0;
-      if (dep) fulfil = '<div class="notice ' + (+d.paid >= dep ? 'ok' : 'info') + '">Deposit to start (' + (+d.meta.deposit) + '%): <b>' + money(dep) + '</b> · ' + (+d.paid >= dep ? 'received' : money(dep - (+d.paid || 0)) + ' still to come before work starts') + '</div>' + (fulfil || '');
+      var dep = isInv && !isVoid ? +d.advance || 0 : 0;
+      if (dep) fulfil = '<div class="notice ' + (+d.paid >= dep - 0.5 ? 'ok' : 'info') + '">' + (d.meta && d.meta.advance ? 'Advance due on confirmation' : 'Deposit to start (' + (+d.meta.deposit) + '%)') + ': <b>' + money(dep) + '</b> · ' + (+d.paid >= dep - 0.5 ? 'received' : money(dep - (+d.paid || 0)) + ' still to come before work starts') + '</div>' + (fulfil || '');
+      if (isInv && +d.pending > 0) fulfil = '<div class="notice info">' + money(d.pending) + ' recorded and waiting for the bank. It counts once confirmed in Payments → Waiting for bank.</div>' + (fulfil || '');
       var etims = isInv && !isVoid && !webPending ? '<div class="box"><h3>KRA eTIMS</h3>' + (d.etims_status === 'signed' ? '<p>' + K.badge('signed') + ' eTIMS number <b class="mono">' + esc(d.etims_ref) + '</b></p>' : '<p class="sub">Sign this invoice on KRA eTIMS, then type its eTIMS number here.</p><div class="toolbar"><input placeholder="eTIMS invoice number" data-et style="max-width:260px"><button class="btn" data-a="etims">Save</button></div>') + '</div>' : '';
       var cr = [];
       (d.children || []).filter(function (x) { return x.type === 'credit'; }).forEach(function (x) { cr.push('<li><span><a href="#" data-open="' + x.id + '">Credit note ' + esc(x.number) + '</a>' + (x.status === 'void' ? ' ' + K.badge('void', 'Cancelled') : '') + '</span><b class="mono"' + (x.status === 'void' ? ' style="text-decoration:line-through;opacity:.6"' : '') + '>−' + money(x.total) + '</b></li>'); });
@@ -149,7 +150,7 @@
       ((d.meta && d.meta.credits_applied) || []).forEach(function (x) { cr.push('<li><span>Credit applied from ' + esc(x.from) + ' (overpayment) · ' + K.d(x.date) + '</span><b class="mono">' + money(x.amount) + '</b></li>'); });
       ((d.meta && d.meta.credit_moved) || []).forEach(function (x) { cr.push('<li><span>Overpayment moved to ' + esc(x.to) + ' · ' + K.d(x.date) + '</span><b class="mono">−' + money(x.amount) + '</b></li>'); });
       var credits = cr.length ? '<div class="box"><h3>Credits</h3><ul class="list">' + cr.join('') + '</ul></div>' : '';
-      var pays = (d.payments || []).length ? '<div class="box"><h3>Payments</h3>' + K.table([{ k: 'received', label: 'Date', f: function (p) { return K.ds(p.received); } }, { k: 'code', label: 'Code', f: function (p) { return '<span class="mono">' + esc(p.code) + '</span>'; } }, { k: 'method', label: 'Method', f: function (p) { return esc(K.method(p.method)); } }, { k: 'receipt', label: 'Receipt', f: function (p) { return esc(p.receipt || '') + (p.status === 'void' ? ' ' + K.badge('void', 'Cancelled') : ''); } }, { k: 'amount', label: 'Amount', n: 1, f: function (p) { return p.status === 'void' ? '<s class="mut">' + money(p.amount) + '</s>' : money(p.amount); } }], d.payments, { stack: false }) + '</div>' : '';
+      var pays = (d.payments || []).length ? '<div class="box"><h3>Payments</h3>' + K.table([{ k: 'received', label: 'Date', f: function (p) { return K.ds(p.received); } }, { k: 'code', label: 'Code', f: function (p) { return '<span class="mono">' + esc(p.code) + '</span>'; } }, { k: 'method', label: 'Method', f: function (p) { return esc(K.method(p.method)); } }, { k: 'receipt', label: 'Receipt', f: function (p) { return esc(p.receipt || '') + (p.status === 'void' ? ' ' + K.badge('void', 'Cancelled') : p.status === 'pending' ? ' <span class="st">Waiting for bank</span>' : ''); } }, { k: 'amount', label: 'Amount', n: 1, f: function (p) { return p.status === 'void' ? '<s class="mut">' + money(p.amount) + '</s>' : money(p.amount); } }], d.payments, { stack: false }) + '</div>' : '';
       var links = [];
       if (d.parent) links.push('From <a href="#" data-open="' + d.parent.id + '">' + esc(d.parent.number) + '</a>');
       (d.children || []).forEach(function (ch) { links.push((ch.type === 'receipt' ? 'Receipt ' : ch.type === 'invoice' ? 'Invoice ' : '') + '<a href="#" data-open="' + ch.id + '">' + esc(ch.number) + '</a>' + (ch.status === 'void' ? ' (cancelled)' : '')); });
@@ -157,7 +158,7 @@
       var body = '<div class="docv"><div class="dvh"><div><b>' + esc(d.number) + '</b><div>' + K.badge(d.state) + (d.source === 'web' ? ' <span class="st">Website</span>' : '') + '</div></div><div style="text-align:right"><div class="tiny">' + (isQ ? 'Valid to ' + K.d(d.due) : isInv ? 'Due ' + K.d(d.due) : K.d(d.date)) + '</div><b>' + money(isInv && d.balance > 0 && !isVoid ? d.balance : d.total) + '</b><div class="tiny">' + (isInv ? (isVoid ? 'cancelled · nothing to pay' : d.balance <= 0 ? 'paid in full' + (+d.paid > +d.total + 0.5 ? ' · ' + money(d.paid - d.total) + ' overpaid, held as customer credit' : '') : d.balance < d.total ? 'still to pay · ' + (+d.credited > 0 ? money(d.credited) + ' credited, ' + money(Math.max(0, d.total - d.balance - d.credited)) + ' paid' : money(d.total - d.balance) + ' paid') + ' of ' + money(d.total) : 'to pay') : 'total') + '</div></div></div>' +
         '<div style="padding:14px 16px"><dl class="kv"><dt>Customer</dt><dd><b>' + esc(c.name || '—') + '</b></dd><dt>Phone</dt><dd>' + esc(K.phone(c.phone)) + '</dd>' + (c.email ? '<dt>Email</dt><dd>' + esc(c.email) + '</dd>' : '') + (c.kra ? '<dt>KRA PIN</dt><dd>' + esc(c.kra) + '</dd>' : '') + '<dt>Date</dt><dd>' + K.d(d.date) + '</dd>' + (links.length ? '<dt>Linked</dt><dd>' + links.join(' · ') + '</dd>' : '') + '</dl></div>' +
         (isR ? '<dl class="kv" style="padding:0 16px 14px"><dt>Amount received</dt><dd><b>' + money(d.total) + '</b></dd><dt>Paid by</dt><dd>' + esc(K.method(d.meta && d.meta.method)) + (d.meta && d.meta.code ? ' · <span class="mono">' + esc(d.meta.code) + '</span>' : '') + '</dd><dt>For invoice</dt><dd>' + esc((d.meta && d.meta.invoice) || '—') + '</dd><dt>Balance remaining</dt><dd>' + money((d.meta && d.meta.balance) || 0) + '</dd>' + (d.meta && +d.meta.credit > 0 ? '<dt>Customer credit</dt><dd class="up">' + money(d.meta.credit) + '</dd>' : '') + '</dl>' :
-        '<table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>' + d.lines.map(function (l) { return '<tr><td>' + esc(l.description) + '</td><td class="n">' + K.num(l.qty) + '</td><td class="n">' + K.moneyx(l.price, 1) + '</td><td class="n">' + K.moneyx(l.qty * l.price, 1) + '</td></tr>'; }).join('') + '</tbody></table>') +
+        '<table><thead><tr><th>Item</th><th>Unit</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>' + d.lines.map(function (l) { var ia = isInv && !isVoid && acc && K.me.income_accounts ? '<div><select class="sm" data-ia="' + l.id + '" aria-label="Income account for ' + esc(l.description) + '">' + Object.keys(K.me.income_accounts).map(function (k) { return '<option value="' + k + '"' + (String(l.income_account || '4000') === k ? ' selected' : '') + '>' + esc(k + ' ' + K.me.income_accounts[k]) + '</option>'; }).join('') + '</select></div>' : ''; return '<tr><td>' + esc(l.description) + ia + '</td><td>' + esc(l.unit || '') + '</td><td class="n">' + K.num(l.qty) + '</td><td class="n">' + K.moneyx(l.price, 1) + '</td><td class="n">' + K.moneyx(l.qty * l.price, 1) + '</td></tr>'; }).join('') + '</tbody></table>') +
         '<div class="tot">' + (d.vat ? '<div><span>Excl. VAT</span><span>' + money(d.subtotal) + '</span></div><div><span>VAT</span><span>' + money(d.vat) + '</span></div>' : '') + '<div class="g"><span>Total</span><span>' + money(d.total) + '</span></div>' + (isInv && d.paid ? (d.credited > 0 ? '<div><span>Credit notes</span><span>−' + money(d.credited) + '</span></div>' : '') + (d.paid - (d.credited || 0) > 0.005 ? '<div><span>Paid</span><span>' + money(d.paid - (d.credited || 0)) + '</span></div>' : '') + '<div><b>Balance</b><b>' + money(d.balance) + '</b></div>' : '') + '</div>' + (d.notes ? '<p style="padding:0 16px 14px;white-space:pre-line" class="tiny">' + esc(d.notes) + '</p>' : '') + '</div>' +
         '<div class="actgrid">' + acts.join('') + '</div>' + stks + fulfil + pays + credits + etims;
       var dr = K.drawer(esc(isQ ? 'Quotation' : isInv ? 'Invoice' : d.type === 'credit' ? 'Credit note' : 'Receipt') + ' ' + esc(d.number), body, '', true);
@@ -165,6 +166,7 @@
         return K.api('docs/' + d.id + '/action', { body: Object.assign({ action: a }, extra || {}) }).then(function (r) { K.dirty = true; if (r.message) K.toast(r.message); if (r.job_id) { K.openJob = r.job_id; K.dirty = false; K.closeDrawer(); if (location.hash === '#jobs') K.route(); else location.hash = '#jobs'; } return r; });
       };
       $$('[data-open]', dr).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); K.openDoc(+a.dataset.open); }; });
+      $$('[data-ia]', dr).forEach(function (sel) { sel.onchange = function () { K.api('lines/' + sel.dataset.ia + '/account', { body: { account: sel.value } }).then(function (r) { K.toast(r.message); }).catch(function (e) { K.fail(e); K.openDoc(d.id); }); }; });
       $$('[data-ff]', dr).forEach(function (b) { b.onclick = function () {
         var go = function (cf) { (b.dataset.ff === 'delivered' ? act('deliver') : act('fulfil', { fulfil: b.dataset.ff, confirm: cf ? 1 : 0 })).then(function () { K.openDoc(d.id); K.refreshBadges(); }).catch(function (e) { if (e.code === 'soko_confirm') { K.confirm(esc(e.message), 'Continue').then(function (y) { if (y) go(1); }); return; } K.fail(e); }); };
         if ((b.dataset.ff === 'dispatched' || b.dataset.ff === 'delivered') && d.balance > 0) return K.confirm(esc(d.number) + ' still has ' + money(d.balance) + ' unpaid. ' + (b.dataset.ff === 'delivered' ? 'Mark it delivered' : 'Send it out') + ' anyway?', 'Yes, continue').then(function (y) { if (y) go(); });
@@ -179,7 +181,8 @@
           if (a === 'cancelrc') return K.confirm(isR ? 'Cancel payment ' + esc(d.number) + ' of <b>' + money(d.total) + '</b>? It comes off ' + esc((d.meta && d.meta.invoice) || 'the invoice') + ' and out of the books.' : 'Cancel credit note ' + esc(d.number) + '? The invoice balance goes back up and any items it returned leave stock again.', isR ? 'Cancel payment' : 'Cancel credit note', true).then(function (y) { if (!y) return; var cx = function (cf) { act('status', { status: 'void', confirm: cf ? 1 : 0 }).then(function () { K.openDoc(d.id); K.refreshBadges(); }).catch(function (e) { if (e.code === 'soko_confirm') { K.confirm(esc(e.message), 'Cancel it anyway', true).then(function (y2) { if (y2) cx(1); }); return; } K.fail(e); }); }; cx(0); });
           if (a === 'dup') return K.confirm('Create a new ' + (d.type === 'quote' ? 'quotation' : 'invoice') + ' dated today with the same customer and items?' + (d.type === 'invoice' ? ' It counts as a sale straight away; you can edit it before sending.' : ''), 'Create copy').then(function (y) { if (!y) return; return act('duplicate').then(function (r) { if (/^#sales\/\d+/.test(location.hash)) history.replaceState(null, '', '#sales/' + r.doc.id); K.openDoc(r.doc.id); }); }).catch(K.fail);
           if (a === 'convert') {
-            var m = K.modal('Convert ' + esc(d.number) + ' to an invoice', '<p>This creates an invoice for ' + money(d.total) + ' and marks the quotation accepted.</p>' + K.field('Ask for a ' + K.me.settings.deposit_percent + '% deposit to start the work', 'deposit', 1, 'toggle', { hint: 'The invoice shows the deposit amount. Any payment is matched to it.' }) + K.field('Invoice date', 'date', K.today(), 'date'), '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go>Create invoice</button>');
+            var hasAdv = d.meta && d.meta.advance;
+            var m = K.modal('Convert ' + esc(d.number) + ' to an invoice', '<p>This creates an invoice for ' + money(d.total) + ' and marks the quotation accepted.</p>' + (hasAdv ? '<p class="tiny">The advance on the quotation (' + money(d.advance || 0) + ') carries over to the invoice.</p>' : K.field('Ask for a ' + K.me.settings.deposit_percent + '% deposit to start the work', 'deposit', 0, 'toggle', { hint: 'The invoice shows the deposit amount. Any payment is matched to it.' })) + K.field('Invoice date', 'date', K.today(), 'date'), '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go>Create invoice</button>');
             $('[data-go]', m).onclick = function () { var cf = K.read(m); K.closeModal(); act('convert', { deposit: cf.deposit, date: cf.date }).then(function (r) { K.openDoc(r.doc.id); }).catch(K.fail); };
             return;
           }
@@ -220,12 +223,15 @@
 
   K.recordPayment = function (doc) {
     var m = K.modal('Record a payment', (doc ? '<p class="tiny">Against ' + esc(doc.number) + ', balance ' + money(doc.balance) + '</p>' : '') +
-      '<div class="grid2">' + K.field('Method', 'method', 'mpesa', 'select', { options: K.withBanks([['mpesa', 'M-Pesa'], ['bank', 'Bank transfer'], ['cash', 'Cash'], ['card', 'Card'], ['cheque', 'Cheque']]) }) + K.field('Amount', 'amount', doc ? Math.ceil(doc.meta && +doc.meta.deposit && (+doc.paid || 0) < doc.total * doc.meta.deposit / 100 - 0.5 ? Math.round(doc.total * doc.meta.deposit / 100) - (+doc.paid || 0) : doc.balance) : '', 'number', doc && doc.meta && +doc.meta.deposit && (+doc.paid || 0) < doc.total * doc.meta.deposit / 100 - 0.5 ? { hint: 'This is the ' + doc.meta.deposit + '% deposit still due. Change it if the customer paid a different amount.' } : {}) + '</div>' +
-      '<div class="grid2">' + K.field('Transaction code or reference', 'code', '', 'text', { ph: 'e.g. TKR4H2LQ9P' }) + K.field('Date received', 'date', K.today(), 'date') + '</div>' + (doc ? '' : K.field('Paid by', 'payer', '', 'text') + K.field('Account reference given', 'account_ref', '', 'text', { hint: 'If it matches an invoice number, it is matched automatically.' })),
+      '<div class="grid2">' + K.field('Method', 'method', 'mpesa', 'select', { options: K.withBanks([['mpesa', 'M-Pesa'], ['mpesa_bank', K.method('mpesa_bank')], ['bank', 'Bank transfer'], ['cash', 'Cash'], ['card', 'Card'], ['cheque', 'Cheque']]) }) + (function () { var adv = doc ? +doc.advance || 0 : 0, left = adv && (+doc.paid || 0) < adv - 0.5 ? adv - (+doc.paid || 0) : 0; return K.field('Amount', 'amount', doc ? Math.ceil(left || doc.balance) : '', 'number', left ? { hint: 'This is the advance still due. Change it if the customer paid a different amount.' } : {}); })() + '</div>' +
+      '<div class="grid2">' + K.field('Transaction code, cheque number or reference', 'code', '', 'text', { ph: 'e.g. TKR4H2LQ9P' }) + K.field('Date received', 'date', K.today(), 'date') + '</div>' + '<p class="tiny" data-pnote hidden>Money paid into the bank waits in "Waiting for bank" until it shows on the bank statement. The customer is told it is being confirmed, and the receipt goes out once it clears.</p>' + (doc ? '' : K.field('Paid by', 'payer', '', 'text') + K.field('Account reference given', 'account_ref', '', 'text', { hint: 'If it matches an invoice number, it is matched automatically.' })),
       '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Save payment</button>');
+    var msel = $('[name=method]', m), pnote = $('[data-pnote]', m);
+    var pchk = function () { var v = msel.value; pnote.hidden = !(v === 'mpesa_bank' || v === 'cheque' || ((v === 'bank' || /^\d{4}$/.test(v) && v !== '1000' && v !== '1010') && !K.can('reports'))); };
+    msel.addEventListener('change', pchk); pchk();
     $('[data-go]', m).onclick = function () {
       var f = K.read(m); if (doc) f.doc_id = doc.id;
-      var save = function () { return K.api('payments', { body: f }).then(function (r) { K.closeModal(); K.toast(r.message); if (doc) K.openDoc(doc.id); K.refreshBadges(); if (K.mod === 'payments') K.route(); }); };
+      var save = function () { return K.api('payments', { body: f }).then(function (r) { K.closeModal(); if (r.pending && r.wa) { var mw = K.modal('Waiting for the bank', '<p>' + esc(r.message) + '</p><p class="tiny">You can also let the customer know on WhatsApp.</p>', '<button class="btn" data-mx>Close</button><a class="btn sun" target="_blank" rel="noopener" href="' + esc(r.wa) + '">' + ic(I.wa) + 'Send on WhatsApp</a>'); } else K.toast(r.message); if (doc) K.openDoc(doc.id); K.refreshBadges(); if (K.mod === 'payments') K.route(); }); };
       save().catch(function (e) {
         if (e && e.code === 'soko_over') { K.confirm(esc(e.message) + ' Record the full amount anyway?', 'Record anyway').then(function (y) { if (y) { f.allow_over = 1; save().catch(K.fail); } }); return; }
         K.fail(e);
@@ -238,8 +244,8 @@
   K.products = function (force) { if (productsCache && !force) return Promise.resolve(productsCache); return K.api('products').then(function (p) { productsCache = p; return p; }); };
   K.editDoc = function (type, doc, forCust, onSaved) {
     var isEdit = !!(doc && doc.id);
-    Promise.all([K.products(), K.api('customers')]).then(function (res) {
-      var prods = res[0], custs = res[1];
+    Promise.all([K.products(), K.api('customers'), K.docPeople ? Promise.resolve(K.docPeople) : K.api('team/doc-people').catch(function () { return []; })]).then(function (res) {
+      var prods = res[0], custs = res[1]; K.docPeople = res[2];
       if (!doc && forCust) forCust = custs.filter(function (x) { return +x.id === +forCust.id; })[0] || forCust;
       var lines = doc ? doc.lines.map(function (l) { return { product_id: l.product_id, description: l.description, qty: l.qty, price: l.price }; }) : [];
       var cust = doc && doc.customer ? doc.customer : (forCust || null);
@@ -248,9 +254,22 @@
         '<div class="grid2">' + K.field('Email', 'email', cust ? cust.email : '', 'email') + K.field('KRA PIN', 'kra', cust ? cust.kra : '', 'text') + '</div><div class="grid2">' + K.field(type === 'quote' ? 'Quotation date' : 'Invoice date', 'date', doc && doc.date ? doc.date : K.today(), 'date') + K.field(type === 'quote' ? 'Valid until' : 'Due date', 'due', doc ? doc.due : K.add(K.today(), +(type === 'quote' ? K.me.settings.quote_valid : K.me.settings.invoice_due)), 'date') + '</div>' +
         '<div class="scroll"><table class="lines"><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th><th></th></tr></thead><tbody data-ls></tbody></table></div>' +
         '<div class="pickrow"><div class="custpick"><input placeholder="Add a product: type to search" data-ps autocomplete="off"><div class="dd" hidden data-pd></div></div><button class="btn" data-addc>' + ic(I.plus) + 'Custom line</button><button class="btn" data-addi>' + ic(I.plus) + 'Installation</button></div>' +
-        K.field('Notes on the ' + (type === 'quote' ? 'quotation' : 'invoice'), 'notes', doc ? doc.notes : '', 'textarea', { ph: 'Scope, delivery terms, warranty notes' }) +
+        (function () {
+          var pm = (doc && doc.meta) || {}, st = K.me.settings || {}, off = K.can('reports'), adv = pm.advance || {};
+          var open = pm.project_type || pm.requirements || pm.site_condition || adv.value || pm.terms || pm.warranty;
+          var people = (K.docPeople || []).map(function (p) { return [p.id, p.name]; });
+          var pb = pm.prepared_by || (doc && doc.created_by) || K.me.id;
+          return '<details class="projbox"' + (open ? ' open' : '') + '><summary>Project, advance and terms</summary><div class="grid3">' +
+            K.field('Project type', 'project_type', pm.project_type || '', 'text', { ph: 'e.g. Solar backup, CCTV, Starlink' }) + K.field('Requirements', 'requirements', pm.requirements || '', 'text', { ph: 'e.g. 5 kW backup for the whole house' }) + K.field('Site condition', 'site_condition', pm.site_condition || '', 'text', { ph: 'e.g. New site, iron sheet roof' }) + '</div>' +
+            '<div class="grid3">' + K.field('Advance', 'advance_type', adv.type || '', 'select', { options: [['', 'No advance'], ['percent', 'Percentage of total'], ['amount', 'Fixed amount']] }) + K.field('Advance %/amount', 'advance', adv.value || '', 'number') +
+            (people.length ? K.field('Prepared by', 'prepared_by', people.some(function (p) { return +p[0] === +pb; }) ? pb : '', 'select', { options: [['', 'Company only (no name)']].concat(people) }) : '<div class="f"><label>Prepared by</label><p class="tiny">Set names for documents in Team and access to show who prepared it.</p></div>') + '</div>' +
+            '<div class="grid2">' + K.field('Payment terms', 'terms', pm.terms || '', 'text', { ph: st.payment_terms || 'COD', hint: off ? '' : 'Only the owner, manager or accountant can give terms other than cash on delivery.' }) +
+            (off ? K.field('Warranty (leave empty to build it from the items)', 'warranty', pm.warranty || '', 'text', { ph: 'Built from the items on the document' }) : '<div class="f"><label>Warranty</label><p class="tiny">Built from the items on the document. The owner, manager or accountant can change it.</p></div>') + '</div></details>';
+        })() +
+        K.field('Notes on the ' + (type === 'quote' ? 'quotation' : 'invoice'), 'notes', doc ? doc.notes : '', 'textarea', { ph: 'Scope, delivery terms' }) +
         '<div class="totbar"><span class="tiny" data-vat></span><span>Total <b data-tot>' + money(0) + '</b></span></div>';
       var m = K.modal(title, body, '<button class="btn" data-mx>Cancel</button><button class="btn" data-save="0">' + (type === 'quote' && !isEdit ? 'Save as draft' : 'Save') + '</button><button class="btn sun" data-save="1">Save and email</button>', true);
+      if (type === 'invoice' && !K.can('reports')) { var ddue = $('[name=due]', m); if (ddue) { ddue.readOnly = true; ddue.title = 'The owner, manager or accountant sets due dates.'; } }
       var ls = $('[data-ls]', m);
       var draw = function () {
         ls.innerHTML = lines.length ? lines.map(function (l, i) { return '<tr><td class="d"><input value="' + esc(l.description) + '" data-ld="' + i + '" placeholder="Item description" aria-label="Item"></td><td class="q"><input type="number" min="0" step="any" value="' + l.qty + '" data-lq="' + i + '" aria-label="Quantity" placeholder="Qty"></td><td class="p"><input type="number" min="0" step="any" value="' + l.price + '" data-lp="' + i + '" aria-label="Unit price" placeholder="Price"></td><td class="a" data-la="' + i + '">' + K.moneyx(l.qty * l.price, 1) + '</td><td><button class="btn ghost sm" data-lx="' + i + '" aria-label="Remove">' + ic(I.x) + '</button></td></tr>'; }).join('') : '<tr><td colspan="5" class="tiny" style="padding:16px">Add products below. Prices fill in from your catalogue and can be changed.</td></tr>';
@@ -309,7 +328,9 @@
           var f = K.read(m), lns = lines.filter(function (l) { return l.description && l.qty > 0; });
           if (!cs.value.trim()) { K.toast('Choose or type a customer.', true); cs.focus(); return; }
           if (!lns.length) { K.toast('Add at least one item.', true); return; }
-          var payload = { type: type, lines: lns, date: f.date, due: f.due, notes: f.notes, send: +b.dataset.save };
+          var payload = { type: type, lines: lns, date: f.date, due: f.due, notes: f.notes, send: +b.dataset.save, project: { project_type: f.project_type || '', requirements: f.requirements || '', site_condition: f.site_condition || '', terms: f.terms || '', advance_type: f.advance_type || '', advance: f.advance || '' } };
+          if (K.can('reports')) payload.project.warranty = f.warranty || '';
+          if (f.prepared_by !== undefined) payload.project.prepared_by = f.prepared_by || 0;
             if (isEdit && doc.updated) payload.updated = doc.updated;
             if (f.due && f.date && f.due < f.date) { K.toast((type === 'quote' ? 'The valid-until date' : 'The due date') + ' cannot be before the ' + (type === 'quote' ? 'quotation' : 'invoice') + ' date.', true); return; } if (type === 'quote' && !isEdit && !+b.dataset.save) payload.status = 'draft';
           if (cust && +cust.id && cs.value.trim() === String(cust.name || '').trim()) { payload.customer_id = +cust.id; }
@@ -339,6 +360,18 @@
         '<div class="kpi link" data-go="#payments" data-set=\'{"pay": {"f": "matched", "q": ""}}\'><small>Matched automatically</small><b>' + (rows.length ? Math.round(rows.filter(function (p) { return p.status === 'matched'; }).length / rows.length * 100) : 0) + '%</b><i class="mut">by invoice number</i></div>' +
         '<div class="kpi link" data-go="#payments" data-set=\'{"pay": {"f": "unmatched", "q": ""}}\'><small>Waiting to match</small><b>' + un.length + '</b><i class="' + (un.length ? 'down' : 'up') + '">' + (un.length ? money(un.reduce(function (a, p) { return a + p.amount; }, 0)) : 'all matched') + '</i></div>' +
         '<div class="kpi link" data-go="#settings/payments"><small>' + (mp.type === 'till' ? 'Till number' : 'Paybill') + '</small><b>' + esc((mp.type === 'till' ? mp.till : mp.shortcode) || 'Not set') + '</b><i class="mut">Account number = invoice number</i></div></div>' +
+        (function () {
+          var wt = rows.filter(function (p) { return p.status === 'pending'; }), off = K.can('reports');
+          var w = wt.length ? '<div class="box"><h3>Waiting for bank</h3><p class="sub">Paid into the bank by M-Pesa Paybill, cheque or transfer. Each counts once it shows on the bank statement' + (off ? '. Import the statement below, or confirm here.' : '. The office confirms them.') + '</p>' + K.table([
+            { k: 'received', label: 'Recorded', f: function (p) { return K.ds(p.received); } },
+            { k: 'code', label: 'Code / cheque', f: function (p) { return '<b class="mono">' + esc(p.code) + '</b><div class="tiny">' + esc(K.method(p.method)) + '</div>'; } },
+            { k: 'payer', label: 'From', f: function (p) { return esc(p.payer || '—') + (p.invoice ? '<div class="tiny">for ' + esc(p.invoice) + '</div>' : ''); } },
+            { k: 'amount', label: 'Amount', n: 1, f: function (p) { return money(p.amount); } },
+            { k: 'id', label: '', f: function (p) { return off ? '<div class="acts"><button class="btn sm pri" data-wc="' + p.id + '">Confirm</button><button class="btn sm" data-wb="' + p.id + '">Not received</button></div>' : '<span class="st">Waiting</span>'; } }
+          ], wt, { stack: false }) + '</div>' : '';
+          var bk = off ? '<div class="box" data-bankbox2><h3>Bank statement</h3><p class="sub">Upload the statement CSV from internet banking. Each line is matched to what is already recorded; you confirm with one click.</p><div class="toolbar"><select data-bacc style="max-width:220px">' + K.withBanks([['1020', 'Bank']]).filter(function (o, i, a) { return a.map(function (x) { return String(x[0]); }).indexOf(String(o[0])) === i; }).map(function (o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join('') + '</select><label class="btn">' + ic(I.up || I.plus) + 'Upload statement<input type="file" accept=".csv,text/csv" hidden data-bfile></label></div><div data-blines><p class="tiny">Loading…</p></div></div>' : '';
+          return w + bk;
+        })() +
         '<div class="box"><div class="toolbar"><input type="search" placeholder="Search code, name or phone" data-q value="' + esc(payState.q) + '"><div class="chips"><button class="chip' + (!payState.f ? ' on' : '') + '" data-f="">All</button><button class="chip' + (payState.f === 'unmatched' ? ' on' : '') + '" data-f="unmatched">Unmatched</button><button class="chip' + (payState.f === 'matched' ? ' on' : '') + '" data-f="matched">Matched</button></div></div><div data-t></div></div>';
       var draw = function () {
         var list = rows.filter(function (p) { return (!payState.f || (payState.f === 'matched' ? p.status === 'matched' : p.status === 'unmatched')) && K.qmatch(payState.q, p.code + ' ' + p.payer + ' ' + p.phone + ' ' + p.account_ref, p.phone); });
@@ -349,7 +382,7 @@
           { k: 'method', label: 'Method', f: function (p) { return esc(K.method(p.method)); } },
           { k: 'account_ref', label: 'Reference given', f: function (p) { return '<span class="mono">' + esc(p.account_ref) + '</span>'; } },
           { k: 'amount', label: 'Amount', n: 1, f: function (p) { return money(p.amount); } },
-          { k: 'status', label: 'Matched to', f: function (p) { if (p.status === 'void') return K.badge('void', 'Cancelled'); return p.status === 'matched' ? K.badge('matched', esc(p.invoice)) + (p.receipt ? '<div class="tiny">' + esc(p.receipt) + '</div>' : '') : '<div style="display:flex;gap:6px;align-items:center">' + K.badge('unmatched') + '<select data-m="' + p.id + '" style="width:auto;min-height:32px;font-size:13px"><option value="">Match to…</option>' + open.map(function (o) { return '<option value="' + o.id + '">' + esc(o.number) + ' · ' + esc(o.customer_name) + ' · ' + money(o.balance) + '</option>'; }).join('') + '</select></div>'; } }
+          { k: 'status', label: 'Matched to', f: function (p) { if (p.status === 'void') return K.badge('void', 'Cancelled'); if (p.status === 'pending') return '<span class="st">Waiting for bank</span>' + (p.invoice ? '<div class="tiny">' + esc(p.invoice) + '</div>' : ''); return p.status === 'matched' ? K.badge('matched', esc(p.invoice)) + (p.receipt ? '<div class="tiny">' + esc(p.receipt) + '</div>' : '') : '<div style="display:flex;gap:6px;align-items:center">' + K.badge('unmatched') + '<select data-m="' + p.id + '" style="width:auto;min-height:32px;font-size:13px"><option value="">Match to…</option>' + open.map(function (o) { return '<option value="' + o.id + '">' + esc(o.number) + ' · ' + esc(o.customer_name) + ' · ' + money(o.balance) + '</option>'; }).join('') + '</select></div>'; } }
         ], list, { empty: 'No payments yet', emptySub: 'Confirmed and recorded payments appear here.' });
         $$('[data-m]', v).forEach(function (s) { s.onchange = function () { if (!s.value) return; var lab = s.options[s.selectedIndex].text; var pr = rows.filter(function (x) { return x.id == s.dataset.m; })[0]; K.confirm('Match ' + (pr ? '<b>' + money(pr.amount) + '</b> (' + esc(pr.code) + ')' : 'this payment') + ' to <b>' + esc(lab) + '</b>? A receipt will be issued to the customer.', 'Match and issue receipt').then(function (y) { if (!y) { s.value = ''; return; } var doMatch = function (over) { K.api('payments/' + s.dataset.m + '/match', { body: { doc_id: +s.value, allow_over: over ? 1 : 0 } }).then(function (r) { K.toast(r.message); K.refreshBadges(); K.route(); }).catch(function (e) { if (e.code === 'soko_over') { K.confirm(esc(e.message), 'Match and keep as credit').then(function (y2) { if (y2) doMatch(1); else s.value = ''; }); return; } s.value = ''; K.fail(e); }); }; doMatch(0); }); }; });
       };
@@ -358,11 +391,57 @@
       $$('[data-f]', v).forEach(function (b) { b.onclick = function () { payState.f = b.dataset.f; $$('[data-f]', v).forEach(function (x) { x.classList.toggle('on', x === b); }); draw(); }; });
       var st = $('[data-stmt]', v); if (st) st.onchange = function () { var f = st.files[0]; if (!f) return; var fd = new FormData(); fd.append('file', f); K.toast('Reading statement…'); fetch(DESK.api + 'payments/statement', { method: 'POST', body: fd, headers: { 'X-WP-Nonce': DESK.nonce }, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (r) { K.toast(r.message, !r.ok); if (r.ok) K.V.payments(v); K.refreshBadges(); }).catch(K.fail); };
       $('[data-rec]', v).onclick = function () { K.recordPayment(null); };
+      $$('[data-wc]', v).forEach(function (b) { b.onclick = function () {
+        var p = rows.filter(function (x) { return x.id == b.dataset.wc; })[0];
+        var mc = K.modal('Confirm ' + esc(p.code), '<p>' + money(p.amount) + (p.invoice ? ' for ' + esc(p.invoice) : '') + ' has reached the bank. The receipt goes to the customer.</p>' + K.field(p.method === 'cheque' ? 'Date the cheque cleared' : 'Date it reached the bank', 'date', K.today(), 'date'), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Confirm</button>');
+        $('[data-go]', mc).onclick = function () { K.api('payments/' + p.id + '/confirm', { body: K.read(mc) }).then(function (r) { K.closeModal(); K.toast(r.message); K.refreshBadges(); K.route(); }).catch(K.fail); };
+      }; });
+      $$('[data-wb]', v).forEach(function (b) { b.onclick = function () {
+        var p = rows.filter(function (x) { return x.id == b.dataset.wb; })[0];
+        var mb = K.modal('Not received: ' + esc(p.code), '<p>' + money(p.amount) + ' comes off the record. The invoice balance stays open.</p>' + K.field('Reason', 'reason', '', 'text', { ph: 'e.g. Cheque bounced, or not on the statement after 5 days' }), '<button class="btn" data-mx>Cancel</button><button class="btn danger" data-go>Mark not received</button>');
+        $('[data-go]', mb).onclick = function () { K.api('payments/' + p.id + '/bounce', { body: K.read(mb) }).then(function (r) { K.closeModal(); K.toast(r.message); K.route(); }).catch(K.fail); };
+      }; });
+      var bbox = $('[data-bankbox2]', v);
+      if (bbox) {
+        var bacc = $('[data-bacc]', bbox), bl = $('[data-blines]', bbox);
+        var loadB = function () {
+          K.api('bank/lines?account=' + encodeURIComponent(bacc.value)).then(function (ls) {
+            if (!ls.length) { bl.innerHTML = '<p class="tiny">No statement lines waiting.</p>'; return; }
+            bl.innerHTML = K.table([
+              { k: 'date', label: 'Date', f: function (l) { return K.ds(l.date); } },
+              { k: 'description', label: 'Statement says', f: function (l) { return esc(l.description); } },
+              { k: 'amount', label: 'Amount', n: 1, f: function (l) { return '<span class="' + (l.amount < 0 ? 'down' : 'up') + '">' + money(l.amount) + '</span>'; } },
+              { k: 'id', label: 'What it is', f: function (l) { return '<div style="display:flex;gap:6px;align-items:center"><select data-bo="' + l.id + '" style="min-width:200px">' + l.options.map(function (o, i) { return '<option value="' + i + '">' + esc(o.label) + '</option>'; }).join('') + '<option value="ignore">Leave it out</option></select><button class="btn sm pri" data-bgo="' + l.id + '">Apply</button></div>'; } }
+            ], ls, { stack: false });
+            $$('[data-bgo]', bl).forEach(function (b) { b.onclick = function () {
+              var l = ls.filter(function (x) { return x.id == b.dataset.bgo; })[0], sel = $('[data-bo="' + l.id + '"]', bl), o = sel.value === 'ignore' ? { type: 'ignore' } : l.options[+sel.value];
+              b.disabled = true;
+              K.api('bank/lines/' + l.id, { body: { type: o.type, match: o.id || 0, ref: o.ref || '' } }).then(function (r) { K.toast(r.message); K.refreshBadges(); loadB(); }).catch(function (e) { b.disabled = false; K.fail(e); });
+            }; });
+          }).catch(function (e) { bl.innerHTML = ''; K.fail(e); });
+        };
+        bacc.onchange = loadB; loadB();
+        var upload = function (file, map) {
+          var fd = new FormData(); fd.append('file', file); fd.append('account', bacc.value); if (map) fd.append('map', JSON.stringify(map));
+          K.toast('Reading statement…');
+          return fetch(DESK.api + 'bank/import', { method: 'POST', body: fd, headers: { 'X-WP-Nonce': DESK.nonce }, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (r) {
+            if (r.need_map) {
+              var opt = [['-1', '— none —']].concat(r.headers.map(function (h, i) { return [String(i), h || ('Column ' + (i + 1))]; }));
+              var mm = K.modal('Which columns are which?', '<p class="sub">Asked once: the next statements use the same columns.</p><div class="grid2">' + K.field('Date', 'date', String(r.map.date), 'select', { options: opt }) + K.field('Description', 'desc', String(r.map.desc), 'select', { options: opt }) + '</div><div class="grid3">' + K.field('Amount (one column, minus for money out)', 'amount', String(r.map.amount), 'select', { options: opt }) + K.field('Money in', 'in', String(r.map['in']), 'select', { options: opt }) + K.field('Money out', 'out', String(r.map.out), 'select', { options: opt }) + '</div>', '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Read statement</button>');
+              $('[data-go]', mm).onclick = function () { var f = K.read(mm); Object.keys(f).forEach(function (k) { f[k] = +f[k]; }); K.closeModal(); upload(file, f); };
+              return;
+            }
+            if (r.code) { K.toast(r.message, true); return; }
+            K.toast(r.message); loadB();
+          }).catch(K.fail);
+        };
+        $('[data-bfile]', bbox).onchange = function (e) { var f = e.target.files[0]; if (f) upload(f); e.target.value = ''; };
+      }
     }).catch(K.fail);
   };
 
   /* ================================================================ CRM */
-  var crmState = { tab: 'pipe', q: '' };
+  var crmState = { tab: 'pipe', q: '', kind: '' };
   K.V.crm = function (v, arg) {
     if (arg && arg[0] === 'c') { crmState.tab = 'cust'; setTimeout(function () { K.openCustomer(+arg.slice(1)); }, 50); }
     var stages = K.me.settings.lead_stages || ['New', 'Contacted', 'Survey booked', 'Quoted', 'Won', 'Lost'];
@@ -376,10 +455,12 @@
       $('[data-nl]', v).onclick = function () { K.editLead(null, stages); };
       $('[data-nc]', v).onclick = function () { K.editCustomer(null); };
       if (crmState.tab === 'pipe') {
-        body.innerHTML = '<div class="board">' + stages.map(function (s) {
-          var ls = leads.filter(function (l) { return l.stage === s; });
+        var kinds = [['', 'All'], ['Solar', 'Solar'], ['IT', 'IT'], ['Transport', 'Transport']];
+        body.innerHTML = '<div class="chips" style="margin-bottom:10px">' + kinds.map(function (k) { return '<button class="chip' + (crmState.kind === k[0] ? ' on' : '') + '" data-kind="' + k[0] + '">' + k[1] + ' <span class="tiny">' + leads.filter(function (l) { return !k[0] || (l.kind || 'Solar') === k[0]; }).filter(function (l) { return l.stage !== 'Won' && l.stage !== 'Lost'; }).length + '</span></button>'; }).join('') + '</div><div class="board">' + stages.map(function (s) {
+          var ls = leads.filter(function (l) { return l.stage === s && (!crmState.kind || (l.kind || 'Solar') === crmState.kind); });
           return '<div class="lane" data-lane="' + esc(s) + '"><h4>' + esc(s) + '<span>' + ls.length + (ls.length ? ' · ' + money(ls.reduce(function (a, l) { return a + +l.value; }, 0)) : '') + '</span></h4>' + ls.map(function (l) { return '<div class="ticket" draggable="true" data-lead="' + l.id + '"><b>' + esc(l.name) + '</b><small>' + esc(l.interest || '') + '</small><div class="row"><span class="st">' + esc(l.source || 'Direct') + '</span><small>' + (+l.value ? money(l.value) : '') + '</small></div></div>'; }).join('') + '</div>';
         }).join('') + '</div>';
+        $$('[data-kind]', body).forEach(function (b) { b.onclick = function () { crmState.kind = b.dataset.kind; K.V.crm(v); }; });
         $$('[data-lead]', body).forEach(function (t) {
           t.onclick = function () { K.editLead(leads.filter(function (l) { return l.id == t.dataset.lead; })[0], stages); };
           t.ondragstart = function (e) { e.dataTransfer.setData('text', t.dataset.lead); t.classList.add('drag'); };
@@ -410,7 +491,7 @@
     l = l || { stage: 'New', source: 'Phone call' };
     var data = l.data && l.data.picks ? '<p class="tiny">Includes a solar calculator result.</p>' : '';
     var m = K.modal(l.id ? esc(l.name) : 'New lead', '<div class="grid2">' + K.field('Name', 'name', l.name, 'text') + K.field('Phone', 'phone', K.phone(l.phone), 'tel') + '</div><div class="grid2">' + K.field('Email', 'email', l.email, 'email') + K.field('County or area', 'county', l.county, 'text') + '</div>' +
-      K.field('Interested in', 'interest', l.interest, 'text', { ph: 'e.g. 5 kW hybrid for a 4-bedroom house' }) + '<div class="grid3">' + K.field('Stage', 'stage', l.stage, 'select', { options: opts(stages) }) + K.field('Estimated value', 'value', l.value || '', 'number') + K.field('Source', 'source', l.source, 'select', { options: opts(['Website quote form', 'Solar calculator', 'Call-me-back request', 'Phone call', 'WhatsApp', 'Walk-in', 'Referral', 'Social media', 'Other']) }) + '</div>' +
+      K.field('Interested in', 'interest', l.interest, 'text', { ph: 'e.g. 5 kW hybrid for a 4-bedroom house' }) + '<div class="grid3">' + K.field('Stage', 'stage', l.stage, 'select', { options: opts(stages) }) + K.field('Estimated value', 'value', l.value || '', 'number') + K.field('Source', 'source', l.source, 'select', { options: opts(['Website quote form', 'Solar calculator', 'Call-me-back request', 'IT enquiry', 'Transport request', 'Phone call', 'WhatsApp', 'Walk-in', 'Referral', 'Social media', 'Other']) }) + '</div>' + K.field('Type', 'kind', l.kind || 'Solar', 'select', { options: opts(['Solar', 'IT', 'Transport']) }) +
       K.field('Next follow-up', 'next_action', l.next_action || '', 'date') + K.field('Notes', 'notes', l.notes, 'textarea') + data,
       '<button class="btn" data-mx>Cancel</button>' + (l.id ? '<button class="btn danger" data-del>Delete</button>' : '') + (l.phone ? '<a class="btn" href="https://wa.me/' + K.waNum(l.phone) + '" target="_blank" rel="noopener">' + ic(I.wa) + 'WhatsApp</a>' : '') + (l.id && K.can('sales') ? '<button class="btn" data-q>Create quotation</button>' : '') + '<button class="btn pri" data-s>Save</button>');
     $('[data-s]', m).onclick = function () { var f = K.read(m); K.api('leads' + (l.id ? '/' + l.id : ''), { body: f }).then(function () { K.closeModal(); K.toast(f.stage === 'Won' && l.stage !== 'Won' ? 'Saved. ' + (f.name || 'The lead') + ' is now a customer.' : 'Saved'); if (/^#crm\/l/.test(location.hash)) history.replaceState(null, '', '#crm'); K.route(); K.refreshBadges(); }).catch(K.fail); };
@@ -489,8 +570,14 @@
         '<div class="grid3">' + K.field('Stage', 'stage', j.stage, 'select', { options: opts(stages) }) + K.field('Date', 'date', j.date || '', 'date') + K.field('System size', 'size', j.size, 'text', { ph: 'e.g. 5 kW · 10 kWh' }) + '</div>' +
         '<div class="grid2">' + K.field('Team', 'techs', j.techs, 'text', { list: 'teamlist', ph: 'Who is going' }) + K.field('Location', 'location', j.location, 'text') + '</div><datalist id="teamlist">' + team.map(function (t) { return '<option value="' + esc(t.name) + '">'; }).join('') + '</datalist>' +
         '<div class="flabel">Checklist</div><div data-cl>' + checklist.map(function (c) { return '<label class="tog"><span>' + esc(c) + '</span><input type="checkbox" class="sw" data-ck="' + esc(c) + '"' + (done.indexOf(c) > -1 ? ' checked' : '') + '></label>'; }).join('') + '</div>' +
-        K.field('Notes', 'notes', j.notes, 'textarea') + (j.doc_number ? '<p class="tiny">Linked invoice: <a href="#" data-jdoc="' + j.doc_id + '">' + esc(j.doc_number) + '</a></p>' : ''),
+        K.field('Notes', 'notes', j.notes, 'textarea') + (j.doc_number ? '<p class="tiny">Linked invoice: <a href="#" data-jdoc="' + j.doc_id + '">' + esc(j.doc_number) + '</a></p>' : '') + (j.id ? '<div data-jtr></div>' : ''),
         (j.id && (K.can('reports') || K.can('settings')) ? '<button class="btn danger" data-del>Delete</button>' : '') + (j.phone ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(j.phone) + '">' + ic(I.wa) + 'WhatsApp customer</a>' : '') + '<button class="btn" data-mx>Cancel</button><button class="btn" data-sch>Save and add to schedule</button><button class="btn pri" data-s>Save</button>', true);
+      var jtr = $('[data-jtr]', m);
+      if (jtr) K.api('jobs/' + j.id + '/trainees').then(function (tr) {
+        if (!tr.length) return;
+        jtr.innerHTML = '<div class="flabel">Trainees on this job</div>' + tr.map(function (t) { return '<label class="tog"><span>' + esc(t.name) + '</span><input type="checkbox" class="sw" data-att="' + t.id + '"' + (t.attended ? ' checked' : '') + ' aria-label="' + esc(t.name) + ' attended"></label>'; }).join('') + '<p class="tiny">Tick those who came on site.</p>';
+        $$('[data-att]', jtr).forEach(function (c) { c.onchange = function () { K.api('jobs/' + j.id + '/trainees', { body: { trainee: +c.dataset.att, attended: c.checked ? 1 : 0 } }).then(function () { K.toast('Saved'); }).catch(function (e) { c.checked = !c.checked; K.fail(e); }); }; });
+      }).catch(function () {});
       var save = function (thenSchedule) {
         var f = K.read(m); f.checklist = $$('[data-ck]', m).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.ck; });
         if (!f.customer_id && !f.title) { K.toast('Choose a customer or describe the work.', true); return; }
@@ -842,7 +929,7 @@
       var edit = function (u) {
         u = u || { role: 'soko_sales' };
         if (u.role === 'administrator') { K.toast('This is the web team support account and cannot be changed here.', true); return; }
-        var m = K.modal(u.id ? esc(u.name) : 'Add team member', '<div class="grid2">' + K.field('Full name', 'name', u.name, 'text') + K.field('Email' + (u.id ? '' : ' (optional)'), 'email', u.email, 'email') + '</div>' + (u.id ? K.field('Username', 'username', u.login || '', 'text', { hint: 'What they type to sign in' }) : K.field('Username (when there is no email yet)', 'username', '', 'text')) + '<div class="grid2">' + K.field('Role', 'role', u.role, 'select', { options: r.roles.map(function (x) { return [x.id, x.label]; }) }) + K.field('Phone', 'phone', u.phone, 'tel') + '</div>' + (u.id ? K.field('Switch off this account', 'disabled', u.disabled ? 1 : 0, 'toggle', { hint: 'They can no longer sign in. Their records stay.' }) + K.field('New password', 'password', '', 'text', { hint: 'Type a password for them (at least 8 characters), save, then share it with them. Leave blank to keep their current one.' }) + K.field('Email them a password reset link', 'reset', 0, 'toggle') : K.field('Password (optional)', 'password', '', 'text', { hint: 'Leave blank to create one. It is emailed to them and shown once here.' })), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-s>' + (u.id ? 'Save' : 'Create account') + '</button>');
+        var m = K.modal(u.id ? esc(u.name) : 'Add team member', '<div class="grid2">' + K.field('Full name', 'name', u.name, 'text') + K.field('Email' + (u.id ? '' : ' (optional)'), 'email', u.email, 'email') + '</div>' + (u.id ? K.field('Username', 'username', u.login || '', 'text', { hint: 'What they type to sign in' }) : K.field('Username (when there is no email yet)', 'username', '', 'text')) + '<div class="grid2">' + K.field('Role', 'role', u.role, 'select', { options: r.roles.map(function (x) { return [x.id, x.label]; }) }) + K.field('Phone', 'phone', u.phone, 'tel') + '</div>' + '<div class="grid2">' + K.field('Name on documents', 'doc_name', u.doc_name || '', 'text', { ph: 'e.g. Jane W., Sales', hint: 'Printed as "Prepared by" on quotations and invoices. Leave blank to print company details only.' }) + K.field('Mobile on documents (optional)', 'doc_mobile', u.doc_mobile || '', 'tel', { hint: 'Only if they want customers to call them directly.' }) + '</div>' + (u.id ? K.field('Switch off this account', 'disabled', u.disabled ? 1 : 0, 'toggle', { hint: 'They can no longer sign in. Their records stay.' }) + K.field('New password', 'password', '', 'text', { hint: 'Type a password for them (at least 8 characters), save, then share it with them. Leave blank to keep their current one.' }) + K.field('Email them a password reset link', 'reset', 0, 'toggle') : K.field('Password (optional)', 'password', '', 'text', { hint: 'Leave blank to create one. It is emailed to them and shown once here.' })), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-s>' + (u.id ? 'Save' : 'Create account') + '</button>');
         $('[data-s]', m).onclick = function () { var fm = K.read(m); K.api('users' + (u.id ? '/' + u.id : ''), { body: fm }).then(function (res) { K.closeModal(); if (res.password) K.modal('Account created', '<p>Share these details with ' + esc(K.read(m).name || 'them') + ' if the email does not arrive.</p><div class="codebox">Sign in: ' + esc(D.site) + 'desk/<br>Username: ' + esc(res.login) + '<br>Password: ' + esc(res.password) + '</div>', '<button class="btn pri" data-mx>Done</button>'); else K.toast(res.message); K.route(); }).catch(K.fail); };
       };
       $('[data-nu]', v).onclick = function () { edit(null); };
@@ -864,7 +951,7 @@
       var mp = s.mpesa || {}, cb = K.me.callbacks || {};
       b.innerHTML = '<h3>How customers pay you</h3><p class="sub">Printed on every invoice and shown at checkout. The invoice number is the account number, so each payment finds its invoice.</p>' +
         '<div class="grid3">' + K.field('Customers pay to', 'type', mp.type, 'select', { options: [['paybill', 'Paybill'], ['till', 'Buy Goods Till']] }) + K.field('Paybill number', 'shortcode', mp.shortcode, 'text', { hint: 'For a Till, the head office number' }) + K.field('Till number', 'till', mp.till, 'text', { hint: 'Only if customers pay to a Till' }) + '</div>' +
-        '<div class="box" data-bankbox style="margin-top:18px"><h3>Bank transfer</h3><p class="sub">Shown on invoices and at checkout so customers can also pay into your bank account.</p><div class="grid2">' + K.field('Bank', 'name', (s.bank || {}).name, 'text', { ph: 'e.g. Equity Bank' }) + K.field('Branch', 'branch', (s.bank || {}).branch, 'text') + '</div><div class="grid2">' + K.field('Account name', 'account_name', (s.bank || {}).account_name, 'text') + K.field('Account number', 'account', (s.bank || {}).account, 'text') + '</div><button class="btn pri" data-sbank>Save bank details</button></div>' +
+        '<div class="box" data-bankbox style="margin-top:18px"><h3>Bank transfer</h3><p class="sub">Shown on invoices and at checkout so customers can also pay into your bank account.</p><div class="grid2">' + K.field('Bank', 'name', (s.bank || {}).name, 'text', { ph: 'e.g. Equity Bank' }) + K.field('Branch', 'branch', (s.bank || {}).branch, 'text') + '</div><div class="grid2">' + K.field('Account name', 'account_name', (s.bank || {}).account_name, 'text') + K.field('Account number', 'account', (s.bank || {}).account, 'text') + '</div><div class="grid2">' + K.field('Bank Paybill (optional)', 'paybill', (s.bank || {}).paybill, 'text', { ph: 'e.g. 542542', hint: 'For customers paying into the bank from M-Pesa.' }) + K.field('Bank Paybill account number', 'paybill_account', (s.bank || {}).paybill_account, 'text') + '</div><button class="btn pri" data-sbank>Save bank details</button></div>' +
         '<h3 style="margin-top:22px">Payments match to invoices on their own</h3><p class="sub">Two free ways. Use either or both.</p>' +
         '<div class="box"><b>1. Forward M-Pesa messages from the business phone</b><ol class="sub" style="margin:8px 0 10px;padding-left:18px"><li>On the Android phone that receives the M-Pesa messages, install a free SMS forwarding app, such as "SMS Forwarder".</li><li>Set it to forward messages from <b>MPESA</b> to the address below.</li><li>Send a small test payment. It shows in Payments within seconds.</li></ol><div class="codebox" data-smsurl>Loading…</div><p class="tiny" data-smslast></p><button class="btn sm" data-copysms>Copy address</button></div>' +
         '<div class="box"><b>2. Upload your M-Pesa statement</b><p class="sub" style="margin-top:6px">Download your statement from the M-Pesa business portal as an Excel (CSV) file, then choose <b>Import M-Pesa statement</b> on the Payments page. Every payment is matched in one go, and none is counted twice.</p></div>' +
@@ -889,6 +976,9 @@
         '<div class="grid3">' + K.field('Quotation prefix', 'prefix_quote', s.prefix_quote) + K.field('Invoice prefix', 'prefix_invoice', s.prefix_invoice) + K.field('Receipt prefix', 'prefix_receipt', s.prefix_receipt) + '</div>' +
         '<div class="grid3">' + K.field('Next quotation number', 'next_quote', s.next_quote, 'number') + K.field('Next invoice number', 'next_invoice', s.next_invoice, 'number') + K.field('Next receipt number', 'next_receipt', s.next_receipt, 'number') + '</div>' +
         '<div class="grid3">' + K.field('Quotations valid for (days)', 'quote_valid', s.quote_valid, 'number') + K.field('Invoices due in (days)', 'invoice_due', s.invoice_due, 'number') + K.field('Deposit to start work %', 'deposit_percent', s.deposit_percent, 'number') + '</div>' + K.field('Books closed up to (optional)', 'lock_date', s.lock_date || '', 'date', { hint: 'After filing VAT or closing a month, set this so nothing on or before the date can be added, changed or deleted.' }) +
+        '<div class="grid2">' + K.field('Payment terms', 'payment_terms', s.payment_terms || '', 'text', { hint: 'Printed on quotations and invoices. Each document can use its own.' }) + K.field('Cheques payable to', 'cheques_to', s.cheques_to || '', 'text') + '</div>' +
+        '<div class="grid2">' + K.field('Registered name on documents', 'legal_name', s.legal_name || '', 'text', { ph: 'e.g. Dynamic Smart Systems Ltd' }) + K.field('Website on documents', 'website', s.website || '', 'text', { ph: 'dynamicsmartsystems.com' }) + '</div>' +
+        K.field('Certifications (one per line: standard | what it covers)', 'certifications', s.certifications || '', 'textarea', { hint: 'Shown along the bottom of every quotation, invoice and receipt.' }) +
         K.field('Footer note on documents', 'invoice_note', s.invoice_note, 'textarea') + K.field('Bank details (printed on invoices)', 'bank_details', s.bank_details, 'textarea', { ph: 'Bank, branch, account name and number' }) +
         '<h3 style="margin-top:10px">KRA eTIMS</h3><div class="grid3">' + K.field('Mode', 'et_mode', et.mode, 'select', { options: [['off', 'Type eTIMS numbers myself'], ['oscu', 'Send to KRA automatically (after KRA approval)']] }) + K.field('Branch ID', 'et_branch', et.branch) + K.field('Device serial', 'et_serial', et.serial) + '</div><button class="btn pri" data-s>Save</button>';
       $('[data-s]', b).onclick = function () { var f = K.read(b); f.etims = { mode: f.et_mode, branch: f.et_branch, serial: f.et_serial, env: et.env, pin: et.pin, cmc: et.cmc }; delete f.et_mode; delete f.et_branch; delete f.et_serial; save(f); };
@@ -969,5 +1059,44 @@
     $('[data-new]', v).onclick = function () { edit(); };
     v.addEventListener('click', function (e) { var b = e.target.closest('[data-ed]'); if (b) K.api('blog/' + b.dataset.ed).then(edit).catch(K.fail); });
     load();
+  };
+
+  /* ================================================================ TRAINING */
+  var $$ = K.$$, money = K.money, I = K.ICONS, ic = K.ic, D = window.DESK;
+  var opts = function (l) { return l.map(function (x) { return [x, x]; }); };
+  var trState = { q: '' };
+  K.V.training = function (v) {
+    K.api('training').then(function (r) {
+      var list = r.trainees, stages = r.stages;
+      v.innerHTML = K.head('Training', 'Applications for the hands-on technical training. Only the owner and managers see these details.', '') +
+        '<div class="board">' + stages.map(function (s) {
+          var ls = list.filter(function (t) { return t.stage === s; });
+          return '<div class="lane" data-tlane="' + esc(s) + '"><h4>' + esc(s) + '<span>' + ls.length + '</span></h4>' + ls.map(function (t) { return '<div class="ticket" draggable="true" data-tr="' + t.id + '"><b>' + esc(t.name) + '</b><small>' + esc([t.course, t.school].filter(Boolean).join(' · ')) + '</small><div class="row"><span class="st">' + esc(t.interest || 'Both') + '</span><small>' + K.ds(t.created) + '</small></div></div>'; }).join('') + '</div>';
+        }).join('') + '</div>' + (list.length ? '' : '<div class="box"><p class="sub">No applications yet. They arrive from the Apply form on the Training page.</p></div>');
+      $$('[data-tr]', v).forEach(function (t) {
+        t.onclick = function () { K.editTrainee(list.filter(function (x) { return x.id == t.dataset.tr; })[0], r); };
+        t.ondragstart = function (e) { e.dataTransfer.setData('text', t.dataset.tr); t.classList.add('drag'); };
+        t.ondragend = function () { t.classList.remove('drag'); };
+      });
+      $$('[data-tlane]', v).forEach(function (l) {
+        l.ondragover = function (e) { e.preventDefault(); l.classList.add('over'); };
+        l.ondragleave = function () { l.classList.remove('over'); };
+        l.ondrop = function (e) { e.preventDefault(); l.classList.remove('over'); K.api('training/' + e.dataTransfer.getData('text'), { body: { stage: l.dataset.tlane } }).then(function () { K.toast('Moved to ' + l.dataset.tlane); K.V.training(v); }).catch(K.fail); };
+      });
+    }).catch(K.fail);
+  };
+  K.editTrainee = function (t, r) {
+    var jobs = (t.jobs || []);
+    var body = '<dl class="kv"><dt>Phone</dt><dd>' + esc(K.phone(t.phone)) + '</dd>' + (t.email ? '<dt>Email</dt><dd>' + esc(t.email) + '</dd>' : '') + '<dt>School or college</dt><dd>' + esc(t.school) + '</dd>' + (t.course ? '<dt>Course</dt><dd>' + esc(t.course) + '</dd>' : '') + '<dt>Interested in</dt><dd>' + esc(t.interest) + '</dd>' + (t.start_when ? '<dt>Can start</dt><dd>' + esc(t.start_when) + '</dd>' : '') + '<dt>Applied</dt><dd>' + K.d(t.created) + '</dd>' + (t.cert_no ? '<dt>Certificate</dt><dd class="mono">' + esc(t.cert_no) + '</dd>' : '') + '</dl>' +
+      '<div class="grid3">' + K.field('Stage', 'stage', t.stage, 'select', { options: opts(r.stages) }) + K.field('Started', 'started', t.started || '', 'date') + K.field('Finished', 'finished', t.finished || '', 'date') + '</div>' +
+      K.field('Progress notes', 'notes', t.notes || '', 'textarea') +
+      '<div class="flabel">Jobs attended</div>' + (jobs.length ? '<ul class="list">' + jobs.map(function (j) { return '<li><span>' + esc(j.title || ('Job ' + j.job_id)) + (j.date ? ' · ' + K.d(j.date) : '') + ' · ' + (+j.attended ? 'attended' : 'not yet ticked') + '</span><button class="btn ghost sm" data-rj="' + j.job_id + '" aria-label="Remove">' + ic(I.x) + '</button></li>'; }).join('') + '</ul>' : '<p class="tiny">None yet.</p>') +
+      (t.stage === 'In training' ? '<div class="toolbar"><select data-aj style="max-width:320px"><option value="">Add to a job…</option>' + r.jobs.map(function (j) { return '<option value="' + j.id + '">' + esc((j.title || 'Job ' + j.id) + (j.date ? ' · ' + j.date : '')) + '</option>'; }).join('') + '</select></div>' : '');
+    var m = K.modal(esc(t.name), body, '<button class="btn danger" data-del>Delete</button>' + (t.phone ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(t.phone) + '">' + ic(I.wa) + 'WhatsApp</a>' : '') + (t.stage === 'Completed' ? '<button class="btn" data-cert>' + ic(I.dl) + 'Certificate</button>' : '') + '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-s>Save</button>');
+    $('[data-s]', m).onclick = function () { K.api('training/' + t.id, { body: K.read(m) }).then(function () { K.closeModal(); K.toast('Saved'); K.route(); }).catch(K.fail); };
+    var aj = $('[data-aj]', m); if (aj) aj.onchange = function () { if (!aj.value) return; K.api('training/' + t.id, { body: { add_job: +aj.value } }).then(function (nt) { K.closeModal(); K.toast('Added to the job. The technicians can tick attendance.'); K.editTrainee(nt, r); }).catch(K.fail); };
+    $$('[data-rj]', m).forEach(function (b) { b.onclick = function () { K.api('training/' + t.id, { body: { remove_job: +b.dataset.rj } }).then(function (nt) { K.closeModal(); K.editTrainee(nt, r); }).catch(K.fail); }; });
+    var cb = $('[data-cert]', m); if (cb) cb.onclick = function () { K.open('training/' + t.id + '/certificate'); };
+    $('[data-del]', m).onclick = function () { K.confirm('Delete ' + esc(t.name) + '\'s application and record? This cannot be undone.', 'Delete', true).then(function (y) { if (y) K.api('training/' + t.id, { method: 'DELETE' }).then(function () { K.closeModal(); K.toast('Deleted'); K.route(); }).catch(K.fail); }); };
   };
 })();

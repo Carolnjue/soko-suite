@@ -41,6 +41,15 @@
       $('[data-pp]', v).onchange = function (e) { st.p = e.target.value; $('[data-pcd]', v).hidden = st.p !== 'custom'; };
       $('[data-pf]', v).onchange = function (e) { st.pf = e.target.value; };
       $('[data-pt]', v).onchange = function (e) { st.pt = e.target.value; };
+      v.querySelector('.kpis').insertAdjacentHTML('afterend', '<p class="tiny" style="margin:-6px 0 12px"><a href="#" data-imap>Which income account each product category goes to</a></p>');
+      $('[data-imap]', v).onclick = function (e) {
+        e.preventDefault();
+        K.api('accounts/income-map').then(function (im) {
+          var opts = Object.keys(im.accounts).map(function (k) { return [k, k + ' ' + im.accounts[k]]; });
+          var mm = K.modal('Income by category', '<p class="sub">Sales of each category post to this account, so the profit and loss shows each line of business. New invoice lines only; issued ones keep theirs (change a single line on the invoice itself).</p>' + im.cats.map(function (c) { return K.field(esc(c.name), 'c_' + c.id, c.income, 'select', { options: opts }); }).join(''), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Save</button>');
+          $('[data-go]', mm).onclick = function () { var f = K.read(mm), map = {}; Object.keys(f).forEach(function (k) { map[k.slice(2)] = f[k]; }); K.api('accounts/income-map', { body: { map: map } }).then(function (r) { K.closeModal(); K.toast(r.message); }).catch(K.fail); };
+        }).catch(K.fail);
+      };
       $$('[data-pack]', v).forEach(function (b) { b.onclick = function () { var p = period(st.p); K.open('reports/pack?format=' + b.dataset.pack + '&from=' + p[0] + '&to=' + p[1]); K.toast('Preparing the accounts pack…'); }; });
       $$('[data-tabs] button', v).forEach(function (b) { b.onclick = function () { st.tab = b.dataset.t; K.V.accounts(v); }; });
       $$('[data-acc-tab]', v).forEach(function (b) { b.onclick = function () { st.tab = b.dataset.accTab; K.V.accounts(v); }; });

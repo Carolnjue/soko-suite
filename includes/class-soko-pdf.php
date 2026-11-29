@@ -13,6 +13,19 @@ final class Soko_PDF_Doc extends FPDF {
 	public $foot = '';
 	public $certs = array();
 	public $nofoot = false;
+	/** A filled circle (for the certificate seal). */
+	public function Circle( $x, $y, $r, $style = 'F' ) {
+		$k  = $this->k;
+		$hp = $this->h;
+		$l  = 4 / 3 * ( M_SQRT2 - 1 ) * $r;
+		$op = 'F' === $style ? 'f' : ( 'FD' === $style || 'DF' === $style ? 'B' : 'S' );
+		$f  = function ( $a, $b ) use ( $k, $hp ) { return sprintf( '%.2F %.2F', $a * $k, ( $hp - $b ) * $k ); };
+		$this->_out( $f( $x + $r, $y ) . ' m' );
+		$this->_out( $f( $x + $r, $y - $l ) . ' ' . $f( $x + $l, $y - $r ) . ' ' . $f( $x, $y - $r ) . ' c' );
+		$this->_out( $f( $x - $l, $y - $r ) . ' ' . $f( $x - $r, $y - $l ) . ' ' . $f( $x - $r, $y ) . ' c' );
+		$this->_out( $f( $x - $r, $y + $l ) . ' ' . $f( $x - $l, $y + $r ) . ' ' . $f( $x, $y + $r ) . ' c' );
+		$this->_out( $f( $x + $l, $y + $r ) . ' ' . $f( $x + $r, $y + $l ) . ' ' . $f( $x + $r, $y ) . ' c ' . $op );
+	}
 	public function Footer() {
 		if ( $this->nofoot ) {
 			return;
@@ -95,7 +108,7 @@ final class Soko_PDF {
 			$pdf->SetFont( 'Helvetica', '', 8.5 );
 			self::color( $pdf, self::SOFT );
 		}
-		$pdf->MultiCell( 90, 4.2, self::t( $s['address'] . "\n" . $s['phone'] . ( $s['phone2'] ? ' / ' . $s['phone2'] : '' ) . "\n" . $s['email'] . ( ! empty( $pr['website'] ) ? '  ·  ' . $pr['website'] : '' ) . ( $s['kra_pin'] ? "\nKRA PIN " . $s['kra_pin'] : '' ) ) );
+		$pdf->MultiCell( 90, 4.2, self::t( $s['address'] . "\n" . $s['phone'] . ( $s['phone2'] ? ' / ' . $s['phone2'] : '' ) . "\n" . $s['email'] . ( ! empty( $pr['website'] ) ? "\n" . $pr['website'] : '' ) . ( $s['kra_pin'] ? "\nKRA PIN " . $s['kra_pin'] : '' ) ) );
 		$y = max( $pdf->GetY(), 52 ) + 3;
 		self::color( $pdf, self::BLUE, 'draw' );
 		$pdf->SetLineWidth( 0.8 );
@@ -132,7 +145,10 @@ final class Soko_PDF {
 			$right[] = 'Valid until: ' . date_i18n( 'j M Y', strtotime( $d['due'] ) );
 		}
 		if ( 'invoice' === $d['type'] && empty( $pending ) ) {
-			if ( $cod ) {
+			$adv_hd = Soko_Ledger::advance( $d );
+			if ( $cod && $adv_hd > 0 && (float) $d['paid'] < $adv_hd - 0.5 ) {
+				$right[] = ( empty( $d['meta']['advance'] ) ? 'Deposit' : 'Advance' ) . ' due now; balance on ' . ( $d['due'] ? 'delivery (' . date_i18n( 'j M Y', strtotime( $d['due'] ) ) . ')' : 'delivery or completion' );
+			} elseif ( $cod ) {
 				$right[] = $d['due'] ? 'Due: on delivery (' . date_i18n( 'j M Y', strtotime( $d['due'] ) ) . ')' : 'Due on delivery or completion';
 			} elseif ( $d['due'] ) {
 				$right[] = 'Due: ' . date_i18n( 'j M Y', strtotime( $d['due'] ) );
@@ -143,6 +159,10 @@ final class Soko_PDF {
 		}
 		$terms = $sale && isset( $pr['terms'] ) ? trim( (string) $pr['terms'] ) : '';
 		if ( $terms && empty( $pending ) ) {
+			$am = isset( $d['meta']['advance'] ) && is_array( $d['meta']['advance'] ) ? $d['meta']['advance'] : array();
+			if ( $sale && Soko_Ledger::is_cod( $terms ) && ! empty( $am['value'] ) ) {
+				$terms = ( 'percent' === $am['type'] ? rtrim( rtrim( number_format( (float) $am['value'], 1 ), '0' ), '.' ) . '%' : soko_money( $am['value'] ) ) . ' advance, balance COD';
+			}
 			$right[] = 'Payment terms: ' . $terms;
 		}
 		self::head( $pdf, ( 'void' === ( isset( $d['state'] ) ? $d['state'] : '' ) ? 'CANCELLED · ' : '' ) . $titles[ $d['type'] ], $right, $pr );
@@ -258,13 +278,20 @@ final class Soko_PDF {
 				$pdf->Cell( 34, $h, soko_money_exact( $l['qty'] * $l['price'], false ) . '  ', 0, 1, 'R', $fill );
 				$fill = ! $fill;
 			}
+			$incl = $s['vat_registered'] && (int) soko_setting( 'prices_incl_vat', 1 ) && (float) $d['vat'] > 0;
+			if ( $incl ) {
+				$pdf->SetFont( 'Helvetica', '', 8 );
+				self::color( $pdf, self::SOFT );
+				$pdf->Cell( 0, 5, '  Prices and amounts include VAT.', 0, 1 );
+				self::color( $pdf, self::INK );
+			}
 			$pdf->Ln( 3 );
 			$tot = array();
 			if ( $s['vat_registered'] ) {
-				$tot[] = array( 'Subtotal excl. VAT', soko_money( $d['subtotal'] ) );
+				$tot[] = array( $incl ? 'Total excl. VAT' : 'Subtotal excl. VAT', soko_money( $d['subtotal'] ) );
 				$tot[] = array( 'VAT ' . (float) $s['vat_rate'] . '%', soko_money( $d['vat'] ) );
 			}
-			$tot[] = array( 'Total', soko_money( $d['total'] ) );
+			$tot[] = array( $incl ? 'Total incl. VAT' : 'Total', soko_money( $d['total'] ) );
 			if ( 'invoice' === $d['type'] && $d['paid'] > 0 ) {
 				$cn = isset( $d['credited'] ) ? (float) $d['credited'] : 0;
 				if ( $cn > 0 ) {
@@ -301,17 +328,22 @@ final class Soko_PDF {
 			$adv = $sale ? Soko_Ledger::advance( $d ) : 0;
 			if ( $adv > 0 && ( 'quote' === $d['type'] || $d['paid'] < $adv - 0.5 ) && 'void' !== $d['status'] ) {
 				if ( ! empty( $pm['advance'] ) ) {
-					$tot[] = array( 'Advance due on confirmation', soko_money( max( 0, $adv - ( 'invoice' === $d['type'] ? $d['paid'] : 0 ) ) ) );
-					$tot[] = array( 'Balance due on completion', soko_money( $d['total'] - $adv ) );
+					$tot[] = array( 'Balance due on delivery or completion', soko_money( $d['total'] - $adv ) );
+					$tot[] = array( 'invoice' === $d['type'] ? 'Advance due now' : 'Advance due on confirmation', soko_money( max( 0, $adv - ( 'invoice' === $d['type'] ? $d['paid'] : 0 ) ) ) );
 				} else {
-					$tot[] = array( 'Deposit to start (' . (int) $pm['deposit'] . '%)', soko_money( $adv ) );
+					$tot[] = array( 'invoice' === $d['type'] ? 'Deposit due now (' . (int) $pm['deposit'] . '%)' : 'Deposit to start (' . (int) $pm['deposit'] . '%)', soko_money( max( 0, $adv - ( 'invoice' === $d['type'] ? $d['paid'] : 0 ) ) ) );
 				}
 			}
 			foreach ( $tot as $i => $t ) {
 				$last = $i === count( $tot ) - 1;
-				$pdf->SetX( 110 );
 				$pdf->SetFont( 'Helvetica', $last ? 'B' : '', $last ? 12 : 9.5 );
-				$pdf->Cell( 50, $last ? 9 : 6, self::t( $t[0] ), $last ? 'T' : 0, 0, 'L' );
+				$lw = 50;
+				if ( $pdf->GetStringWidth( self::t( $t[0] ) ) > 48 ) {
+					$lw = min( 90, (int) ceil( $pdf->GetStringWidth( self::t( $t[0] ) ) ) + 3 ); // a long label gets room to the left
+				}
+				$pdf->SetX( 160 - $lw );
+				$pdf->Cell( $lw, $last ? 9 : 6, self::t( $t[0] ), $last ? 'T' : 0, 0, 'L' );
+				$pdf->SetFont( 'Helvetica', $last ? 'B' : '', $last ? 12 : 9.5 );
 				$pdf->Cell( 35, $last ? 9 : 6, self::t( $t[1] ), $last ? 'T' : 0, 1, 'R' );
 			}
 		}
@@ -347,11 +379,13 @@ final class Soko_PDF {
 			}
 			$pdf->SetXY( 108, $y + 3 );
 			$pdf->SetFont( 'Helvetica', 'B', 9.5 );
-			$pdf->Cell( 82, 5, self::t( 'web' === $d['source'] ? 'Track this order online' : ( Soko_Mpesa::ready() ? 'View and pay this invoice online' : 'View this invoice and how to pay online' ) ), 0, 2 );
+			$pdf->Cell( 82, 5, self::t( 'web' === $d['source'] ? 'Track this order online' : ( Soko_Mpesa::ready() ? 'View and pay this invoice online' : 'View this invoice and how to pay online' ) ), 0, 2, 'L', false, $d['pay_url'] );
 			$pdf->SetFont( 'Helvetica', '', 8 );
 			self::color( $pdf, self::BLUE );
 			$pdf->SetX( 108 );
+			$ly = $pdf->GetY();
 			$pdf->MultiCell( 82, 4, self::t( $d['pay_url'] ), 0, 'L' );
+			$pdf->Link( 108, $ly, 82, $pdf->GetY() - $ly, $d['pay_url'] );
 			self::color( $pdf, self::INK );
 			$pdf->SetY( $y + $h + 4 );
 		}
@@ -430,33 +464,72 @@ final class Soko_PDF {
 		$pdf->SetLineWidth( 0.4 );
 		self::color( $pdf, self::SUN, 'draw' );
 		$pdf->Rect( 14, 14, 269, 182 );
-		$pdf->Image( self::logo(), 118, 22, 60 );
-		$pdf->SetY( 62 );
-		$pdf->SetFont( 'Helvetica', 'B', 30 );
-		self::color( $pdf, self::BLUE );
-		$pdf->Cell( 0, 14, 'Certificate of completion', 0, 1, 'C' );
+		$pdf->Image( self::logo(), 123.5, 22, 50 );
+		$pdf->SetY( 56 );
+		$pdf->SetFont( 'Helvetica', 'B', 11 );
+		self::color( $pdf, self::SUN );
+		$pdf->Cell( 0, 8, 'C E R T I F I C A T E   O F   C O M P L E T I O N', 0, 1, 'C' );
 		$pdf->SetFont( 'Helvetica', '', 12 );
 		self::color( $pdf, self::SOFT );
-		$pdf->Cell( 0, 10, 'This is to certify that', 0, 1, 'C' );
-		$pdf->SetFont( 'Helvetica', 'B', 26 );
+		$pdf->Cell( 0, 9, 'This is to certify that', 0, 1, 'C' );
+		$nfs = 28;
+		$pdf->SetFont( 'Helvetica', 'B', $nfs );
+		while ( $nfs > 12 && $pdf->GetStringWidth( self::t( $r['name'] ) ) > 245 ) {
+			$nfs -= 1;
+			$pdf->SetFont( 'Helvetica', 'B', $nfs );
+		}
 		self::color( $pdf, self::INK );
 		$pdf->Cell( 0, 16, self::t( $r['name'] ), 0, 1, 'C' );
-		$pdf->SetFont( 'Helvetica', '', 12.5 );
+		self::color( $pdf, array( 201, 210, 226 ), 'draw' );
+		$pdf->SetLineWidth( 0.4 );
+		$pdf->Line( 88, $pdf->GetY() + 1, 209, $pdf->GetY() + 1 );
+		$pdf->Ln( 5 );
+		$pdf->SetFont( 'Helvetica', '', 12 );
+		self::color( $pdf, self::SOFT );
+		$pdf->Cell( 0, 8, 'has completed three months of', 0, 1, 'C' );
+		$pdf->SetFont( 'Helvetica', 'B', 24 );
+		self::color( $pdf, self::BLUE );
+		$pdf->Cell( 0, 13, 'Hands-on technical training', 0, 1, 'C' );
+		$pdf->SetFont( 'Helvetica', '', 11.5 );
 		self::color( $pdf, self::INK );
-		$when = $r['started'] && $r['finished'] ? ' from ' . date_i18n( 'j F Y', strtotime( $r['started'] ) ) . ' to ' . date_i18n( 'j F Y', strtotime( $r['finished'] ) ) : '';
-		$pdf->SetX( 40 );
-		$pdf->MultiCell( 217, 7, self::t( 'has completed three months of hands-on technical training in solar and IT work with ' . ( ! empty( $s['legal_name'] ) ? $s['legal_name'] : $s['business'] ) . $when . '.' ), 0, 'C' );
-		$y = 160;
+		$when = $r['started'] && $r['finished'] ? ', ' . date_i18n( 'j F Y', strtotime( $r['started'] ) ) . ' to ' . date_i18n( 'j F Y', strtotime( $r['finished'] ) ) : '';
+		$area = array( 'Solar' => 'solar', 'IT' => 'IT' );
+		$area = isset( $area[ $r['interest'] ] ) ? $area[ $r['interest'] ] : 'solar and IT';
+		$pdf->Cell( 0, 7, self::t( 'in ' . $area . ' work with ' . ( ! empty( $s['legal_name'] ) ? $s['legal_name'] : $s['business'] ) . $when . '.' ), 0, 1, 'C' );
+		$y = 165;
 		self::color( $pdf, self::SOFT, 'draw' );
 		$pdf->SetLineWidth( 0.3 );
-		$pdf->Line( 45, $y, 125, $y );
-		$pdf->Line( 172, $y, 252, $y );
+		$pdf->Line( 45, $y, 120, $y );
+		$pdf->Line( 177, $y, 252, $y );
 		$pdf->SetFont( 'Helvetica', '', 10 );
 		self::color( $pdf, self::SOFT );
 		$pdf->SetXY( 45, $y + 2 );
-		$pdf->Cell( 80, 6, 'Director', 0, 0, 'C' );
-		$pdf->SetXY( 172, $y + 2 );
-		$pdf->Cell( 80, 6, self::t( 'Date: ' . date_i18n( 'j F Y', strtotime( $r['finished'] ? $r['finished'] : soko_today() ) ) ), 0, 0, 'C' );
+		$pdf->Cell( 75, 6, 'Director', 0, 0, 'C' );
+		$pdf->SetXY( 177, $y + 2 );
+		$pdf->Cell( 75, 6, self::t( 'Date: ' . date_i18n( 'j F Y', strtotime( $r['finished'] ? $r['finished'] : soko_today() ) ) ), 0, 0, 'C' );
+		// Seal.
+		self::color( $pdf, array( 217, 122, 8 ), 'fill' );
+		$pdf->Circle( 148.5, $y - 2, 13.5 );
+		self::color( $pdf, self::SUN, 'fill' );
+		$pdf->Circle( 148.5, $y - 2, 12 );
+		self::color( $pdf, array( 255, 255, 255 ), 'draw' );
+		$pdf->SetLineWidth( 0.5 );
+		$pdf->Circle( 148.5, $y - 2, 10, 'D' );
+		$words = preg_split( '/\s+/', strtoupper( trim( (string) $s['business'] ) ) );
+		$half  = (int) ceil( count( $words ) / 2 );
+		$seal  = array_filter( array( implode( ' ', array_slice( $words, 0, $half ) ), implode( ' ', array_slice( $words, $half ) ) ) );
+		self::color( $pdf, array( 27, 17, 0 ) );
+		$fs = 6.5;
+		$pdf->SetFont( 'Helvetica', 'B', $fs );
+		while ( $fs > 4.5 && max( array_map( array( $pdf, 'GetStringWidth' ), array_map( array( __CLASS__, 't' ), $seal ) ) ) > 17 ) {
+			$fs -= 0.25;
+			$pdf->SetFont( 'Helvetica', 'B', $fs );
+		}
+		$pdf->SetXY( 136.5, $y - 2 - 2 * count( $seal ) );
+		foreach ( $seal as $ln ) {
+			$pdf->Cell( 24, 4, self::t( $ln ), 0, 2, 'C' );
+		}
+		self::color( $pdf, self::SOFT );
 		$pdf->SetXY( 14, 184 );
 		$pdf->SetFont( 'Helvetica', '', 8.5 );
 		$pdf->Cell( 269, 5, self::t( 'Certificate no. ' . $r['cert_no'] . '  ·  ' . $s['address'] . '  ·  ' . $s['phone'] ), 0, 0, 'C' );

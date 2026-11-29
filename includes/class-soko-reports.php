@@ -118,7 +118,27 @@ final class Soko_Reports {
 				foreach ( $q['expenses'] as $x ) {
 					$qx[ $x['category'] ] = $x['net'];
 				}
-				$rows = array( array( 'Sales (excluding VAT)', $n['gross_sales'], $q['gross_sales'] ) );
+				$ql = array();
+				foreach ( $q['sales_lines'] as $x ) {
+					$ql[ $x['code'] ] = $x;
+				}
+				$nl = array();
+				foreach ( $n['sales_lines'] as $x ) {
+					$nl[ $x['code'] ] = $x;
+				}
+				$codes = array_unique( array_merge( array_keys( $nl ), array_keys( $ql ) ) );
+				sort( $codes );
+				if ( count( $codes ) > 1 ) {
+					// One line per income account (sales, IT services, transport, training), then the total.
+					$rows = array();
+					foreach ( $codes as $c ) {
+						$nm     = isset( $nl[ $c ] ) ? $nl[ $c ]['name'] : $ql[ $c ]['name'];
+						$rows[] = array( $nm . ( '4000' === (string) $c ? ' (products and installation)' : '' ), isset( $nl[ $c ] ) ? $nl[ $c ]['net'] : 0, isset( $ql[ $c ] ) ? $ql[ $c ]['net'] : 0 );
+					}
+					$rows[] = array( 'Total sales (excluding VAT)', $n['gross_sales'], $q['gross_sales'], '_b' => 1 );
+				} else {
+					$rows = array( array( 'Sales (excluding VAT)', $n['gross_sales'], $q['gross_sales'] ) );
+				}
 				if ( $n['returns'] || $q['returns'] ) {
 					$rows[] = array( 'Less credit notes and returns', -$n['returns'], -$q['returns'] );
 					$rows[] = array( 'Net sales', $n['sales'], $q['sales'], '_b' => 1 );

@@ -22,7 +22,11 @@ final class Soko_Sitemap extends WP_Sitemaps_Provider {
 				$urls[] = array( 'loc' => home_url( '/' . $slug . '/' ) );
 			}
 		}
+		$used = array_count_values( wp_list_pluck( Soko_Ledger::products( array( 'visible' => 1 ) ), 'cat' ) );
 		foreach ( soko_categories() as $c ) {
+			if ( ! empty( $c['desk_only'] ) && empty( $used[ $c['id'] ] ) ) {
+				continue;
+			}
 			$urls[] = array( 'loc' => home_url( '/shop/' . $c['id'] . '/' ) );
 		}
 		foreach ( Soko_Ledger::products( array( 'visible' => 1 ) ) as $p ) {

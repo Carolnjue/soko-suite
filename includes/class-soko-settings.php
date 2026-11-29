@@ -17,7 +17,7 @@ final class Soko_Settings {
 			'phone'           => '0712 936 685',
 			'phone2'          => '0790 787 533',
 			'whatsapp'        => '254712936685',
-			'address'         => 'Genesis House, 1st Floor, Eastern Bypass, Utawala. P.O. Box 51225 – 00100, Nairobi',
+			'address'         => 'Genesis House, 1st Floor, Eastern Bypass, Utawala, P.O. Box 51225 – 00100, Nairobi, Kenya',
 			'pickup_address'  => '',
 			'hours'           => 'Monday to Saturday, 8:00 to 18:00',
 			'kra_pin'         => '',

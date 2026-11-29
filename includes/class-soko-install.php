@@ -150,11 +150,124 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '18', '<' ) ) {
 				self::upgrade_18();
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '19', '<' ) ) {
+				self::upgrade_19();
+			}
 			self::activate();
 		}
 		if ( get_option( 'soko_flush' ) ) {
 			delete_option( 'soko_flush' );
 			add_action( 'init', 'flush_rewrite_rules', 99 );
+		}
+	}
+
+	/**
+	 * 1.9.9: the IT, training and transport sections take the site's picture-led look.
+	 * A section is replaced only while it is exactly as 1.9.8 added it, so her edits stay.
+	 */
+	public static function upgrade_19() {
+		$site = get_option( 'soko_site' );
+		if ( ! is_array( $site ) || empty( $site['pages'] ) ) {
+			return;
+		}
+		$was = array(
+			'it-hero' => '9d7d25f20cbbe5f730b8d6dd96bbe35f',
+			'it-services' => '946c1205b6d4eecda9a8eb2de1c4aa43',
+			'it-steps' => '87bbc36f97745985a9931397d0ba5554',
+			'it-brands' => '9e3c19cf8091f09582a98c9b909cb8a2',
+			'it-form' => '58884fdecbb3127c74a3497159385408',
+			'training-hero' => '32740601596db310d43aea242a217c74',
+			'training-who' => 'ba060a9845642f7fcbd6e94e9e700602',
+			'training-learn' => '787d30fcf77c892ef433617665cbd766',
+			'training-steps' => 'ee95567ca342d5178ebbb522c48ffab9',
+			'training-end' => '1cfe244edcc63f1b2ea01e20239c03fd',
+			'training-faq' => '35de6b2ff54c64f900e4cb345383d2ab',
+			'training-form' => '89d159ad0236a4cd6dd35692e20a6bab',
+			'home-training' => 'b8511eec6046cd5216f5d6aa09acb003',
+			'about-training' => 'b8511eec6046cd5216f5d6aa09acb003',
+			'services-transport' => 'a67ca6ea6d9d0c9c537457f96754aa27',
+		);
+		$now = array();
+		foreach ( array( Soko_Sections::it_page(), Soko_Sections::training_page() ) as $pg ) {
+			foreach ( $pg['sections'] as $x ) {
+				$now[ $x['id'] ] = $x;
+			}
+		}
+		$now['home-training']      = Soko_Sections::training_band( 'home-training' );
+		$now['about-training']     = Soko_Sections::training_band( 'about-training' );
+		$now['services-transport'] = Soko_Sections::transport_section();
+		// The address as it is printed on the company's own documents, where 1.9.8 filled it in and it hasn't been changed.
+		$st = get_option( 'soko_settings' );
+		if ( is_array( $st ) && isset( $st['address'] ) && 'Genesis House, 1st Floor, Eastern Bypass, Utawala. P.O. Box 51225 – 00100, Nairobi' === $st['address'] ) {
+			$st['address'] = 'Genesis House, 1st Floor, Eastern Bypass, Utawala, P.O. Box 51225 – 00100, Nairobi, Kenya';
+			update_option( 'soko_settings', $st, false );
+		}
+		$cats = get_option( 'soko_categories' );
+		if ( is_array( $cats ) ) {
+			$ids = wp_list_pluck( $cats, 'id' );
+			foreach ( self::it_categories() as $c ) {
+				if ( ! in_array( $c['id'], $ids, true ) && ! in_array( strtolower( $c['name'] ), array_map( 'strtolower', wp_list_pluck( $cats, 'name' ) ), true ) ) {
+					$cats[] = $c;
+				}
+			}
+			update_option( 'soko_categories', $cats, false );
+		}
+		$orig    = $site;
+		$changed = false;
+		// Two drawing-led sections on the IT page, after the service cards, if the page has neither.
+		if ( isset( $site['pages']['it-solutions']['sections'] ) ) {
+			$ids = wp_list_pluck( $site['pages']['it-solutions']['sections'], 'id' );
+			if ( ! in_array( 'it-security', $ids, true ) && ! in_array( 'it-cloud', $ids, true ) ) {
+				$at = array_search( 'it-services', $ids, true );
+				$add = array();
+				foreach ( Soko_Sections::it_page()['sections'] as $x ) {
+					if ( in_array( $x['id'], array( 'it-security', 'it-cloud' ), true ) ) {
+						$add[] = $x;
+					}
+				}
+				array_splice( $site['pages']['it-solutions']['sections'], false === $at ? count( $ids ) : $at + 1, 0, $add );
+				$changed = true;
+			}
+		}
+		// 1.9.8 said deliveries go "with our own truck"; most go by courier, so the strip goes back to what it said before.
+		$json = wp_json_encode( $site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		$fix  = str_replace( '"title":"Countrywide delivery","text":"and installation, with our own truck"', '"title":"Countrywide delivery","text":"and installation"', $json );
+		if ( $fix !== $json && is_array( json_decode( $fix, true ) ) ) {
+			$site    = json_decode( $fix, true );
+			$changed = true;
+		}
+		// The logistics card says what it does.
+		foreach ( $site['pages'] as $slug => $pg ) {
+			foreach ( (array) ( isset( $pg['sections'] ) ? $pg['sections'] : array() ) as $i => $x ) {
+				if ( 'services' !== ( isset( $x['type'] ) ? $x['type'] : '' ) || empty( $x['props']['items'] ) ) {
+					continue;
+				}
+				foreach ( $x['props']['items'] as $j => $it ) {
+					if ( isset( $it['link'], $it['title'] ) && '/services/#transport' === $it['link'] && 'Logistics' === $it['title'] && empty( $it['cta'] ) ) {
+						$site['pages'][ $slug ]['sections'][ $i ]['props']['items'][ $j ]['cta'] = 'Request transport';
+						$changed = true;
+					}
+				}
+			}
+		}
+		foreach ( $site['pages'] as $slug => $pg ) {
+			foreach ( (array) ( isset( $pg['sections'] ) ? $pg['sections'] : array() ) as $i => $x ) {
+				$id = isset( $x['id'] ) ? $x['id'] : '';
+				if ( ! isset( $was[ $id ], $now[ $id ] ) || md5( wp_json_encode( isset( $x['props'] ) ? $x['props'] : array() ) ) !== $was[ $id ] ) {
+					continue;
+				}
+				$new       = $now[ $id ];
+				$new['on'] = isset( $x['on'] ) ? $x['on'] : $new['on'];
+				$site['pages'][ $slug ]['sections'][ $i ] = $new;
+				$changed = true;
+			}
+		}
+		if ( $changed ) {
+			if ( method_exists( 'Soko_Sections', 'remember' ) ) {
+				Soko_Sections::remember( $orig, 'Before the IT, training and transport design update' );
+			}
+			update_option( 'soko_site', $site, false );
+			update_option( 'soko_site_ver', (string) microtime( true ), false );
 		}
 	}
 
@@ -177,7 +290,7 @@ final class Soko_Install {
 					$st[ $k ] = $new;
 				}
 			};
-			$fill( 'address', array( 'P.O. Box 51225 – 00100, Nairobi' ), 'Genesis House, 1st Floor, Eastern Bypass, Utawala. P.O. Box 51225 – 00100, Nairobi' );
+			$fill( 'address', array( 'P.O. Box 51225 – 00100, Nairobi' ), 'Genesis House, 1st Floor, Eastern Bypass, Utawala, P.O. Box 51225 – 00100, Nairobi, Kenya' );
 			$fill( 'email', array( 'dynamicsmartsystems@gmail.com' ), 'support@dynamicsmartsystems.com' );
 			$fill( 'website', array(), 'dynamicsmartsystems.com' );
 			$fill( 'legal_name', array(), 'Dynamic Smart Systems Ltd' );
@@ -317,7 +430,6 @@ final class Soko_Install {
 			}
 			// Wording that is still exactly as first written.
 			$map  = array(
-				'"title":"Countrywide delivery","text":"and installation"' => '"title":"Countrywide delivery","text":"and installation, with our own truck"',
 				'Once we confirm your order, pay by mobile money, bank transfer, card or cash, using your order or invoice number as the reference. You get an official receipt as soon as the payment is confirmed. For larger projects we take a deposit to start and the balance on handover.' => 'Once we confirm your order, pay by M-Pesa, bank transfer, cash or cheque. For bank transfers, use your order or invoice number as the reference. You get an official receipt as soon as the payment is confirmed. For larger projects we ask for an advance to start and the balance on completion.',
 			);
 			$json = wp_json_encode( $site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
@@ -686,6 +798,10 @@ final class Soko_Install {
 
 	/** Default categories used by the storefront mega menu and the Desk. */
 	public static function default_categories() {
+		return array_merge( self::base_categories(), self::it_categories() );
+	}
+
+	private static function base_categories() {
 		return array(
 			array( 'id' => 'kits', 'gallery' => array( 'soko:seed/proj-hoho.jpg', 'soko:seed/proj-bunyore.jpg', 'soko:seed/proj-karen.jpg' ), 'image' => 'soko:seed/proj-hoho.jpg', 'name' => 'Solar kits', 'icon' => 'kit', 'group' => 'Complete systems' ),
 			array( 'id' => 'panels', 'gallery' => array( 'soko:stock/cat-panels.jpg', 'soko:stock/panel-2.jpg', 'soko:stock/panel-3.jpg' ), 'image' => 'soko:stock/cat-panels.jpg', 'name' => 'Solar panels', 'icon' => 'panel', 'group' => 'Generate' ),
@@ -702,6 +818,14 @@ final class Soko_Install {
 			array( 'id' => 'car', 'image' => 'soko:stock/cat-car.jpg', 'name' => 'Car batteries', 'icon' => 'carbat', 'group' => 'More' ),
 			array( 'id' => 'acc', 'image' => 'soko:seed/prod-accessories.jpg', 'name' => 'Accessories', 'icon' => 'cable', 'group' => 'More' ),
 			array( 'id' => 'services', 'gallery' => array( 'soko:seed/team-roof.jpg', 'soko:seed/team-crew.jpg' ), 'image' => 'soko:seed/team-roof.jpg', 'name' => 'Services', 'icon' => 'tools', 'group' => 'More' ),
+		);
+	}
+
+	/** IT products and licences: sold through the Desk and booked to IT services income. Shown on the site only once they have products. */
+	public static function it_categories() {
+		return array(
+			array( 'id' => 'it-hardware', 'name' => 'IT hardware', 'icon' => 'laptop', 'group' => 'More', 'income' => '4010', 'desk_only' => 1 ),
+			array( 'id' => 'software', 'name' => 'Software and licences', 'icon' => 'apps', 'group' => 'More', 'income' => '4010', 'desk_only' => 1 ),
 		);
 	}
 

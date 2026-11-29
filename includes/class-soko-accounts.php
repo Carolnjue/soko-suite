@@ -386,12 +386,16 @@ class Soko_Accounts {
 
 		// Stock on hand that has no movement history (loaded before movements were recorded) is opening stock.
 		$MV = soko_t( 'moves' );
-		foreach ( $wpdb->get_results( "SELECT p.id, p.name, p.stock, p.cost, p.created, (SELECT COALESCE(SUM(m.qty), 0) FROM $MV m WHERE m.product_id = p.id) AS moved, (SELECT MIN(m2.created) FROM $MV m2 WHERE m2.product_id = p.id) AS first FROM $P p WHERE p.kind = 'product'", ARRAY_A ) as $u ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( "SELECT p.id, p.name, p.stock, p.cost, p.created, (SELECT COALESCE(SUM(m.qty), 0) FROM $MV m WHERE m.product_id = p.id) AS moved, (SELECT MIN(m2.created) FROM $MV m2 WHERE m2.product_id = p.id) AS first, (SELECT MIN(d3.date) FROM " . soko_t( 'lines' ) . ' l3 JOIN ' . soko_t( 'docs' ) . " d3 ON d3.id = l3.doc_id WHERE l3.product_id = p.id AND d3.type = 'invoice') AS first_sale FROM $P p WHERE p.kind = 'product'", ARRAY_A ) as $u ) { // phpcs:ignore
 			$gap = round( (float) $u['stock'] - (float) $u['moved'], 2 );
 			if ( abs( $gap ) < 0.005 || (float) $u['cost'] <= 0 ) {
 				continue;
 			}
 			$when = $u['first'] ? $u['first'] : ( $u['created'] ? $u['created'] : soko_now() );
+			// Opening stock comes before anything that used it, including back-dated sales.
+			if ( $u['first_sale'] && substr( $u['first_sale'], 0, 10 ) < substr( $when, 0, 10 ) ) {
+				$when = gmdate( 'Y-m-d', strtotime( substr( $u['first_sale'], 0, 10 ) . ' -1 day' ) ) . ' 00:00:00';
+			}
 			$val  = round( $gap * (float) $u['cost'], 2 );
 			self::add( $out, substr( $when, 0, 10 ) < '2000-01-01' ? soko_today() : $when, 'Opening stock (no earlier record), ' . $u['name'], '', 'stock_open', $u['id'], array( array( '1200', $val ), array( '3050', -$val ) ) );
 		}

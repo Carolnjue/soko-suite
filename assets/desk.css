@@ -423,3 +423,10 @@ html[data-theme=dark] .drawer a:not(.btn),html[data-theme=dark] .notice a,html[d
 /* Phone: list search uses the full width of its card */
 @media(max-width:640px){.toolbar input[type=search],.toolbar [data-q]{width:100%;max-width:none;flex:1 1 100%}}
 .list li .st.void{margin-left:6px}
+
+@media(min-width:1100px){.board.b5{grid-auto-flow:row;grid-template-columns:repeat(5,minmax(0,1fr));overflow-x:visible}.board.b5 .ticket small{overflow-wrap:anywhere}}
+@media(max-width:600px){.df>.btn,.df>a.btn{flex:1 1 auto;justify-content:center;white-space:normal}}
+
+@media(max-width:640px){.grid2,.grid3{row-gap:0}}
+
+.ticket[data-tr] .row{flex-wrap:wrap;gap:4px 8px}.ticket[data-tr] .row .st{flex:none;white-space:nowrap}.ticket[data-tr] .row small{white-space:nowrap;margin-left:auto}

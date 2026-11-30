@@ -153,6 +153,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '19', '<' ) ) {
 				self::upgrade_19();
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '20', '<' ) ) {
+				self::upgrade_20();
+			}
 			self::activate();
 		}
 		if ( get_option( 'soko_flush' ) ) {
@@ -165,6 +168,111 @@ final class Soko_Install {
 	 * 1.9.9: the IT, training and transport sections take the site's picture-led look.
 	 * A section is replaced only while it is exactly as 1.9.8 added it, so her edits stay.
 	 */
+	/**
+	 * 1.10 (DB 20): wording from the 29 Nov call, new site sections, bank details and roles.
+	 * Only exact old sentences are replaced and sections are added only when missing, so her own edits stay.
+	 */
+	public static function upgrade_20() {
+		$site = get_option( 'soko_site' );
+		if ( is_array( $site ) && ! empty( $site['pages'] ) ) {
+			$orig = $site;
+			$json = wp_json_encode( $site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+			$swap = array(
+				'For students and graduates of technical schools and colleges, aged 18 and over.' => 'For technicians from school and technical colleges, aged 18 and over.',
+				'For students and graduates of technical schools and colleges.' => 'For technicians from school and technical colleges.',
+				'You learn on real solar and IT jobs, alongside the technicians who do them every day.' => 'You learn hands-on how every job is done, with our trainers.',
+				'for students and graduates of technical schools and colleges.' => 'for technicians from school and technical colleges.',
+				'"title":"Logistics","text":"We transport solar products with our own truck.","link":"/services/#transport","cta":"Request transport"' => '"title":"Logistics for solar products","text":"Delivery to site for our projects. Logistics and moving companies: ask us about partnering.","link":"/contact/","cta":"Ask about partnering"',
+			);
+			$fix = str_replace( array_keys( $swap ), array_values( $swap ), $json );
+			$changed = false;
+			if ( $fix !== $json && is_array( json_decode( $fix, true ) ) ) {
+				$site    = json_decode( $fix, true );
+				$changed = true;
+			}
+			$has = function ( $id ) use ( &$site ) {
+				foreach ( $site['pages'] as $pg ) {
+					foreach ( (array) ( isset( $pg['sections'] ) ? $pg['sections'] : array() ) as $x ) {
+						if ( isset( $x['id'] ) && $id === $x['id'] ) {
+							return true;
+						}
+					}
+				}
+				return false;
+			};
+			// Put a section after the first section with one of these ids (or of this type), or at the end before the last band.
+			$add = function ( $slug, $sec, $after_ids, $after_type = '' ) use ( &$site, &$changed, $has ) {
+				if ( $has( $sec['id'] ) || ! isset( $site['pages'][ $slug ]['sections'] ) ) {
+					return;
+				}
+				$list = $site['pages'][ $slug ]['sections'];
+				$at   = -1;
+				foreach ( $list as $i => $x ) {
+					if ( ( isset( $x['id'] ) && in_array( $x['id'], (array) $after_ids, true ) ) || ( $after_type && $after_type === ( isset( $x['type'] ) ? $x['type'] : '' ) && $at < 0 ) ) {
+						$at = $i;
+						if ( isset( $x['id'] ) && in_array( $x['id'], (array) $after_ids, true ) ) {
+							break;
+						}
+					}
+				}
+				if ( $at < 0 ) {
+					$at = max( 0, count( $list ) - 2 );
+				}
+				array_splice( $site['pages'][ $slug ]['sections'], $at + 1, 0, array( $sec ) );
+				$changed = true;
+			};
+			$add( 'training', Soko_Sections::training_programmes(), array( 'training-hero' ) );
+			foreach ( Soko_Sections::training_page()['sections'] as $x ) {
+				if ( 'training-live' === $x['id'] ) {
+					$add( 'training', $x, array( 'training-programmes' ) );
+				}
+			}
+			$add( 'home', Soko_Sections::support_band( 'home-support' ), array(), 'services' );
+			$add( 'home', Soko_Sections::certs_band( 'home-certs' ), array( 'home-training' ) );
+			$add( 'about', Soko_Sections::certs_band( 'about-certs' ), array( 'about-training' ) );
+			$add( 'contact', Soko_Sections::paycard( 'contact-pay' ), array(), 'contact' );
+			// The public transport request form is switched off (not deleted), so Site Studio can bring it back.
+			foreach ( $site['pages'] as $slug => $pg ) {
+				foreach ( (array) ( isset( $pg['sections'] ) ? $pg['sections'] : array() ) as $i => $x ) {
+					if ( isset( $x['id'] ) && 'services-transport' === $x['id'] && ! empty( $x['on'] ) ) {
+						$site['pages'][ $slug ]['sections'][ $i ]['on'] = 0;
+						$changed = true;
+					}
+				}
+			}
+			if ( isset( $site['pages']['training']['desc'] ) && 'Three months of hands-on technical training in solar and IT work for students and graduates of technical schools and colleges.' === $site['pages']['training']['desc'] ) {
+				$site['pages']['training']['desc'] = 'Three months of hands-on technical training in solar and IT work for technicians from school and technical colleges.';
+				$changed = true;
+			}
+			if ( $changed ) {
+				if ( method_exists( 'Soko_Sections', 'remember' ) ) {
+					Soko_Sections::remember( $orig, 'Before the 30 November update' );
+				}
+				update_option( 'soko_site', $site, false );
+				update_option( 'soko_site_ver', (string) microtime( true ), false );
+			}
+		}
+		// Bank details from the account details she sent; only empty fields are filled.
+		$st = get_option( 'soko_settings' );
+		if ( is_array( $st ) ) {
+			$bank = isset( $st['bank'] ) && is_array( $st['bank'] ) ? $st['bank'] : array();
+			foreach ( array( 'name' => 'I&M Bank', 'account_name' => 'Dynamic Smart Systems Ltd', 'account' => '00905909586350', 'branch' => 'Panari', 'bank_code' => '57', 'branch_code' => '009', 'swift' => 'IMBLKENA' ) as $k => $v ) {
+				if ( empty( $bank[ $k ] ) ) {
+					$bank[ $k ] = $v;
+				}
+			}
+			$st['bank'] = $bank;
+			$usd = isset( $st['bank_usd'] ) && is_array( $st['bank_usd'] ) ? $st['bank_usd'] : array();
+			foreach ( array( 'name' => 'I&M Bank', 'account_name' => 'Dynamic Smart Systems Limited (USD)', 'account' => '00905909581250', 'branch' => 'Panari', 'bank_code' => '57', 'branch_code' => '009', 'swift' => 'IMBLKENA' ) as $k => $v ) {
+				if ( empty( $usd[ $k ] ) ) {
+					$usd[ $k ] = $v;
+				}
+			}
+			$st['bank_usd'] = $usd;
+			update_option( 'soko_settings', $st, false );
+		}
+	}
+
 	public static function upgrade_19() {
 		$site = get_option( 'soko_site' );
 		if ( ! is_array( $site ) || empty( $site['pages'] ) ) {

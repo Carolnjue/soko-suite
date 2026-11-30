@@ -47,6 +47,7 @@ final class Soko_Settings {
 			'website'         => 'dynamicsmartsystems.com',
 			'acct_transport'  => '4020',
 			'cheques_to'      => 'Dynamic Smart Systems Ltd',
+			'cert_line'       => 'Dynamic Smart Systems Ltd operates under ISO-certified quality, environmental and occupational health & safety management systems.',
 			'certifications'  => "ISO 9001:2015|Quality management\nISO 14001:2015|Environmental management\nISO 45001:2018|Occupational health and safety",
 			'delivery'        => array(
 				array( 'label' => 'Pick up in Nairobi', 'note' => 'Ready in 2 hours', 'fee' => 0 ),
@@ -58,7 +59,19 @@ final class Soko_Settings {
 			'lead_stages'     => array( 'New', 'Contacted', 'Survey booked', 'Quoted', 'Won', 'Lost' ),
 			'job_stages'      => array( 'Survey', 'Scheduled', 'Installing', 'Commissioned', 'Maintenance' ),
 			'checklist'       => array( 'Site survey done', 'Materials picked from store', 'Panels mounted', 'Wiring and protection', 'Inverter and battery set up', 'System tested', 'Customer trained', 'Handover signed' ),
-			'bank'            => array( 'name' => '', 'account_name' => '', 'account' => '', 'branch' => '', 'paybill' => '', 'paybill_account' => '' ),
+			'bank'            => array( 'name' => '', 'account_name' => '', 'account' => '', 'branch' => '', 'paybill' => '', 'paybill_account' => '', 'bank_code' => '', 'branch_code' => '', 'swift' => '' ),
+			'bank_usd'        => array( 'name' => '', 'account_name' => '', 'account' => '', 'branch' => '', 'bank_code' => '', 'branch_code' => '', 'swift' => '' ),
+			'usd_rate'        => 0,
+			'warranty_tiers'  => array(
+				array( 'upto' => 1, 'label' => '1 month' ),
+				array( 'upto' => 5, 'label' => '3 months' ),
+				array( 'upto' => 10, 'label' => '1 year' ),
+				array( 'upto' => 0, 'label' => '2 years' ),
+			),
+			'training_intake' => array( 'text' => 'Next group starts January', 'until' => '2027-01-31' ),
+			'live_channel'    => '',
+			'margin_alert'    => 15,
+			'acct_codes'      => array(),
 			'mpesa'           => array(
 				'env'       => 'sandbox',
 				'type'      => 'paybill',
@@ -149,11 +162,11 @@ final class Soko_Settings {
 		if ( ! $full ) {
 			unset( $s['mpesa']['secret'], $s['mpesa']['passkey'], $s['mpesa']['key'], $s['smtp'] );
 			// Staff without Settings access get only what their screens use.
-			$keep = array( 'business', 'kra_pin', 'payment_terms', 'legal_name', 'website', 'cheques_to', 'certifications', 'tagline', 'phone', 'email', 'currency', 'vat_registered', 'vat_rate', 'prices_incl_vat', 'quote_valid', 'invoice_due', 'deposit_percent', 'expense_cats', 'lead_stages', 'job_stages', 'checklist', 'etims', 'mpesa', 'delivery', 'pickup_address', 'bank', 'lock_date', 'notify_email', 'reports', 'prefix_quote', 'prefix_invoice', 'prefix_receipt' );
+			$keep = array( 'business', 'kra_pin', 'payment_terms', 'legal_name', 'website', 'cheques_to', 'certifications', 'tagline', 'phone', 'email', 'currency', 'vat_registered', 'vat_rate', 'prices_incl_vat', 'quote_valid', 'invoice_due', 'deposit_percent', 'expense_cats', 'lead_stages', 'job_stages', 'checklist', 'etims', 'mpesa', 'delivery', 'pickup_address', 'bank', 'bank_usd', 'usd_rate', 'warranty_tiers', 'margin_alert', 'lock_date', 'notify_email', 'reports', 'prefix_quote', 'prefix_invoice', 'prefix_receipt' );
 			$s    = array_intersect_key( $s, array_flip( $keep ) );
 			// Payment, tax and report settings only for the office roles that use them.
 			if ( ! soko_can( 'soko_sales' ) && ! soko_can( 'soko_payments' ) && ! soko_can( 'soko_reports' ) ) {
-				unset( $s['bank'], $s['etims'], $s['mpesa'], $s['notify_email'], $s['reports'] );
+				unset( $s['bank'], $s['bank_usd'], $s['usd_rate'], $s['etims'], $s['mpesa'], $s['notify_email'], $s['reports'], $s['margin_alert'] );
 			}
 			if ( isset( $s['mpesa'] ) && is_array( $s['mpesa'] ) ) {
 				$s['mpesa'] = array_intersect_key( $s['mpesa'], array_flip( array( 'env', 'type', 'shortcode', 'till', 'stk' ) ) );

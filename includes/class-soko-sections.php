@@ -199,6 +199,16 @@ final class Soko_Sections {
 					array( 'k' => 'items', 'label' => 'Points beside the form', 'type' => 'items', 'fields' => array( array( 'k' => 'title', 'label' => 'Bold line', 'type' => 'text' ), array( 'k' => 'text', 'label' => 'Text', 'type' => 'text' ) ) ),
 				) ),
 			),
+			'certs'         => array(
+				'label'  => 'Certifications',
+				'desc'   => 'The ISO certifications from Settings, as a banner.',
+				'fields' => array( array( 'k' => 'title', 'label' => 'Heading', 'type' => 'text' ) ),
+			),
+			'paycard'       => array(
+				'label'  => 'How to pay',
+				'desc'   => 'M-Pesa Paybill and bank accounts from Settings.',
+				'fields' => array_merge( array( array( 'k' => 'kicker', 'label' => 'Small line above heading', 'type' => 'text' ) ), $head ),
+			),
 			'video'         => array(
 				'label'  => 'Video',
 				'desc'   => 'A YouTube video.',
@@ -268,10 +278,12 @@ final class Soko_Sections {
 		return array(
 			'title'    => 'Training',
 			'seo'      => 'Hands-on technical training in solar and IT | Dynamic Smart Systems',
-			'desc'     => 'Three months of hands-on technical training in solar and IT work for students and graduates of technical schools and colleges.',
+			'desc'     => 'Three months of hands-on technical training in solar and IT work for technicians from school and technical colleges.',
 			'sections' => array(
 				self::fixed( 'training-hero', 'page_hero', array( 'kicker' => 'Training', 'title' => 'Hands-on technical training', 'text' => 'Three months learning how everything is done, alongside our solar and IT teams.', 'style' => 'figure', 'fact' => '3 months', 'track' => array( array( 'icon' => 'tools', 'title' => 'Month 1', 'text' => 'Tools and safety' ), array( 'icon' => 'panel', 'title' => 'Month 2', 'text' => 'On site' ), array( 'icon' => 'shield', 'title' => 'Month 3', 'text' => 'Supervised work' ), array( 'icon' => 'cap', 'title' => 'Finish', 'text' => 'Certificate' ) ), 'cta_label' => 'Apply now', 'cta_link' => '#training' ) ),
-				self::fixed( 'training-who', 'text_image', array( 'kicker' => 'Who it is for', 'title' => 'Learn the work by doing it', 'text' => '<p>For students and graduates of technical schools and colleges, aged 18 and over.</p><p>You learn on real solar and IT jobs, alongside the technicians who do them every day.</p>', 'image' => 'soko:seed/team-roof.jpg', 'side' => 'right', 'cta_label' => 'Apply now', 'cta_link' => '#training' ) ),
+				self::fixed( 'training-who', 'text_image', array( 'kicker' => 'Who it is for', 'title' => 'Learn the work by doing it', 'text' => '<p>For technicians from school and technical colleges, aged 18 and over.</p><p>You learn hands-on how every job is done, with our trainers.</p>', 'image' => 'soko:seed/team-roof.jpg', 'side' => 'right', 'cta_label' => 'Apply now', 'cta_link' => '#training' ) ),
+				self::training_programmes(),
+				self::fixed( 'training-live', 'video', array( 'kicker' => 'Live sessions', 'title' => 'Watch our latest session', 'text' => 'Live talks on solar and IT, such as what a server does and how to look after a solar system.', 'url' => '' ) ),
 				self::fixed( 'training-learn', 'columns', array( 'kicker' => 'The programme', 'title' => 'What you learn', 'text' => 'How everything is done across our solar and IT work.', 'items' => $learn ) ),
 				self::fixed( 'training-steps', 'steps', array( 'title' => 'How the three months run', 'text' => '', 'items' => array(
 					array( 'icon' => 'tools', 'title' => 'Month 1: tools and safety', 'text' => 'Tools, equipment and safe working, before going on site.' ),
@@ -285,12 +297,45 @@ final class Soko_Sections {
 		);
 	}
 
+	/** The four programmes on the Training page. Fees are never shown; people ask and are told. */
+	public static function training_programmes() {
+		$wa = function ( $what ) {
+			$n = preg_replace( '/\D/', '', (string) soko_setting( 'whatsapp', '254712936685' ) );
+			return 'https://wa.me/' . $n . '?text=' . rawurlencode( 'Hello, I would like to know more about ' . $what . '.' );
+		};
+		return self::fixed( 'training-programmes', 'services', array( 'kicker' => 'Training and community', 'title' => 'Our programmes', 'text' => 'Call, WhatsApp or email us to learn more about any of them.', 'items' => array(
+			array( 'icon' => 'tools', 'title' => 'Hands-on technical training', 'text' => 'Learn hands-on how every job is done, with our solar trainers. Safety gear and a certificate of completion are provided.', 'link' => '#training', 'cta' => 'Apply now' ),
+			array( 'icon' => 'support', 'title' => 'Training of trainers', 'text' => 'For people who will train others in solar and IT work.', 'link' => $wa( 'training of trainers' ), 'cta' => 'Ask about this' ),
+			array( 'icon' => 'chip', 'title' => 'Digital and AI skills for community groups', 'text' => 'Practical sessions for groups such as women\'s groups on using phones and simple AI tools.', 'link' => $wa( 'digital and AI skills for community groups' ), 'cta' => 'Ask about this' ),
+			array( 'icon' => 'bulb', 'title' => 'Live sessions and podcast', 'text' => 'Live talks and conversations on solar and IT, open to everyone.', 'link' => '#live', 'cta' => 'Watch', 'needs' => 'live_channel' ),
+		) ) );
+	}
+
+	/** After-sales support: what the company is known for. */
+	public static function support_band( $id ) {
+		return self::fixed( $id, 'columns', array( 'kicker' => 'Aftercare', 'title' => "Support that doesn't disappear", 'text' => "We don't just sell parts, we deliver working systems: designed, supplied, installed and then looked after.", 'items' => array(
+			array( 'icon' => 'support', 'title' => 'Calls answered 24/7', 'text' => 'Our support line is answered day and night.' ),
+			array( 'icon' => 'tools', 'title' => 'Back on site when needed', 'text' => 'When something goes wrong, our technicians come back and fix it.' ),
+			array( 'icon' => 'shield', 'title' => 'One team throughout', 'text' => 'The team that installs your system is the team that supports it.' ),
+		) ) );
+	}
+
+	/** Certification banner, from the certifications in Settings. */
+	public static function certs_band( $id ) {
+		return self::fixed( $id, 'certs', array( 'title' => 'Certified management systems' ) );
+	}
+
+	/** How to pay: Paybill and bank accounts, from Settings. */
+	public static function paycard( $id ) {
+		return self::fixed( $id, 'paycard', array( 'kicker' => 'Paying us', 'title' => 'How to pay', 'text' => 'Use your invoice number as the reference.' ) );
+	}
+
 	public static function training_band( $id ) {
-		return self::fixed( $id, 'text_image', array( 'kicker' => 'Training', 'title' => 'Hands-on technical training', 'text' => '<p>Three months learning how everything is done, alongside our solar and IT teams. For students and graduates of technical schools and colleges.</p>', 'cta_label' => 'See the training', 'cta_link' => '/training/', 'art' => 'certificate', 'side' => 'left' ) );
+		return self::fixed( $id, 'text_image', array( 'kicker' => 'Training', 'title' => 'Hands-on technical training', 'text' => '<p>Three months learning how everything is done, alongside our solar and IT teams. For technicians from school and technical colleges.</p>', 'cta_label' => 'See the training', 'cta_link' => '/training/', 'art' => 'certificate', 'side' => 'left' ) );
 	}
 
 	public static function logistics_item() {
-		return array( 'icon' => 'truck', 'title' => 'Logistics', 'text' => 'We transport solar products with our own truck.', 'link' => '/services/#transport', 'cta' => 'Request transport' );
+		return array( 'icon' => 'truck', 'title' => 'Logistics for solar products', 'text' => 'Delivery to site for our projects. Logistics and moving companies: ask us about partnering.', 'link' => '/contact/', 'cta' => 'Ask about partnering' );
 	}
 
 	public static function transport_section() {
@@ -382,7 +427,9 @@ final class Soko_Sections {
 						$sec( 'services', array( 'title' => 'Solar solutions and IT consultancy', 'text' => 'Designed, supplied, installed and maintained by one team of EPRA-licensed technicians and engineers.', 'items' => $services ) ),
 						$sec( 'projects', array( 'title' => 'Recent projects', 'text' => 'From a 10 kW bakery in Voi to a 70 kW hotel in Kisumu.', 'limit' => 4 ) ),
 						$sec( 'steps', array( 'title' => 'How we work', 'text' => 'Clear steps, one point of contact, no surprises on price.', 'items' => $steps ) ),
+						self::support_band( 'home-support' ),
 						self::training_band( 'home-training' ),
+						self::certs_band( 'home-certs' ),
 						$sec( 'logos', array( 'title' => 'Trusted by', 'left' => array( array( 'name' => 'Radbone Clark' ), array( 'name' => 'Printpak' ), array( 'name' => 'Lindberg Holidays' ), array( 'name' => 'The Hydeout Hotel' ), array( 'name' => 'Karen Oasis Hotel' ), array( 'name' => 'Bunyore Girls High School' ) ), 'title2' => 'Brands we install', 'right' => array( array( 'name' => 'JA Solar' ), array( 'name' => 'Victron Energy' ), array( 'name' => 'Lithium Valley' ), array( 'name' => 'Chloride Exide' ) ) ) ),
 						$sec( 'cta_band', array_merge( $cta, array( 'image' => $img . 'team-street.jpg', 'callback' => 1 ) ) ),
 					),
@@ -424,6 +471,7 @@ final class Soko_Sections {
 							array( 'title' => 'Our approach', 'text' => 'Customised, high-quality solar solutions with advanced technology and expert support for sustainable energy.' ),
 						) ) ),
 						self::training_band( 'about-training' ),
+						self::certs_band( 'about-certs' ),
 						$sec( 'gallery', array( 'title' => 'Our team in action', 'text' => '', 'images' => array(
 							array( 'image' => $img . 'team-heater.jpg', 'caption' => 'Rooftop solar water heater testing' ),
 							array( 'image' => $img . 'team-roof.jpg', 'caption' => 'Arranging panels on a roof' ),
@@ -440,6 +488,7 @@ final class Soko_Sections {
 					'sections' => array(
 						$sec( 'page_hero', array( 'title' => 'Get a quote or book a site survey', 'text' => 'Tell us what you need powered or installed, and an engineer will get back to you with advice and a quote.', 'style' => 'actions' ) ),
 						$sec( 'contact', array( 'title' => '', 'text' => '' ) ),
+						self::paycard( 'contact-pay' ),
 						$sec( 'faq', array( 'title' => 'Common questions', 'text' => '', 'items' => array(
 							array( 'q' => 'Do you install outside Nairobi?', 'a' => 'Yes. We have installed in Kisumu, Vihiga, Voi, Machakos and beyond. Delivery and installation costs depend on distance.' ),
 							array( 'q' => 'How do I pay?', 'a' => 'Once we confirm your order, pay by mobile money, bank transfer, card or cash, using your order or invoice number as the reference. You get an official receipt as soon as the payment is confirmed. For larger projects we take a deposit to start and the balance on handover.' ),
@@ -622,6 +671,22 @@ final class Soko_Sections {
 	public static function render( $s ) {
 		$p = isset( $s['props'] ) ? (array) $s['props'] : array();
 		$p['_type'] = isset( $s['type'] ) ? $s['type'] : '';
+		$sid = isset( $s['id'] ) ? (string) $s['id'] : '';
+		if ( 'training-live' === $sid && empty( $p['url'] ) ) {
+			$p['url'] = (string) soko_setting( 'live_channel', '' );
+			if ( '' === $p['url'] ) {
+				return ''; // no channel yet, so no empty video box
+			}
+		}
+		if ( ! empty( $p['items'] ) && is_array( $p['items'] ) ) {
+			$p['items'] = array_values( array_filter( $p['items'], function ( $it ) { return empty( $it['needs'] ) || '' !== trim( (string) soko_setting( $it['needs'], '' ) ); } ) );
+		}
+		if ( 'training-hero' === $sid ) {
+			$in = (array) soko_setting( 'training_intake', array() );
+			if ( ! empty( $in['text'] ) && ( empty( $in['until'] ) || soko_today() <= $in['until'] ) ) {
+				$p['kicker'] = ( ! empty( $p['kicker'] ) ? $p['kicker'] . ' · ' : '' ) . $in['text'];
+			}
+		}
 		$m = 'r_' . $s['type'];
 		if ( ! method_exists( __CLASS__, $m ) ) {
 			return '';
@@ -791,6 +856,48 @@ final class Soko_Sections {
 		}
 		$scene = ! empty( $p['scene'] ) && 'sky' === $style ? self::scene( $p['scene'], 'p' ) : '';
 		return '<section class="phero ' . esc_attr( $style ) . ( $scene ? ' has-scene' : '' ) . '">' . $scene . '<div class="wrap"><div class="pcopy">' . $copy . '</div></div></section>';
+	}
+
+	private static function r_certs( $p ) {
+		$items = array();
+		foreach ( preg_split( '/\r?\n/', (string) soko_setting( 'certifications', '' ) ) as $cl ) {
+			$cp = array_map( 'trim', explode( '|', $cl, 2 ) );
+			if ( '' !== $cp[0] ) {
+				$items[] = $cp;
+			}
+		}
+		if ( ! $items ) {
+			return '';
+		}
+		$h = '<section class="certs"><div class="wrap"><h2 class="certs-h"><span>' . self::e( isset( $p['title'] ) && $p['title'] ? $p['title'] : 'Certified management systems' ) . '</span></h2><div class="certs-g">';
+		foreach ( $items as $c ) {
+			preg_match( '/(\d{4,5})/', $c[0], $num );
+			$h .= '<div class="cert"><i aria-hidden="true"><b>ISO</b><small>' . self::e( isset( $num[1] ) ? $num[1] : '' ) . '</small></i><span><b>' . self::e( $c[0] ) . '</b>' . self::e( ucfirst( isset( $c[1] ) ? $c[1] : '' ) ) . '</span></div>';
+		}
+		$line = (string) soko_setting( 'cert_line', '' );
+		return $h . '</div>' . ( $line ? '<p class="certs-l">' . self::e( $line ) . '</p>' : '' ) . '</div></section>';
+	}
+
+	private static function r_paycard( $p ) {
+		$s   = Soko_Settings::all();
+		$b   = (array) $s['bank'];
+		$u   = (array) ( isset( $s['bank_usd'] ) ? $s['bank_usd'] : array() );
+		$row = function ( $k, $v ) { return '' !== trim( (string) $v ) ? '<div><dt>' . esc_html( $k ) . '</dt><dd>' . esc_html( $v ) . '</dd></div>' : ''; };
+		$cards = '';
+		if ( ! empty( $b['paybill'] ) ) {
+			$cards .= '<div class="pcard"><h3>' . soko_icon( 'battery', 26 ) . 'M-Pesa</h3><dl>' . $row( 'Paybill', $b['paybill'] ) . $row( 'Account', ! empty( $b['paybill_account'] ) ? $b['paybill_account'] : 'Your invoice number' ) . '</dl><p class="tiny">On your phone: M-Pesa, Lipa na M-Pesa, Pay Bill.</p></div>';
+		}
+		foreach ( array( array( $b, 'KES account' ), array( $u, 'USD account' ) ) as $x ) {
+			list( $a, $label ) = $x;
+			if ( empty( $a['account'] ) ) {
+				continue;
+			}
+			$cards .= '<div class="pcard"><h3>' . soko_icon( 'shield', 26 ) . esc_html( ( ! empty( $a['name'] ) ? $a['name'] . ' · ' : '' ) . $label ) . '</h3><dl>' . $row( 'Account name', $a['account_name'] ) . $row( 'Account number', $a['account'] ) . $row( 'Branch', $a['branch'] ) . $row( 'Bank code', isset( $a['bank_code'] ) ? $a['bank_code'] : '' ) . $row( 'Branch code', isset( $a['branch_code'] ) ? $a['branch_code'] : '' ) . $row( 'SWIFT', isset( $a['swift'] ) ? $a['swift'] : '' ) . '</dl></div>';
+		}
+		if ( ! $cards ) {
+			return '';
+		}
+		return '<section class="band"><div class="wrap">' . self::head( $p ) . '<div class="paycards">' . $cards . '</div><p class="tiny">Cheques payable to ' . esc_html( $s['cheques_to'] ) . '. Cash: always ask for an official receipt.</p></div></section>';
 	}
 
 	private static function r_trust_strip( $p ) {

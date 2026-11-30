@@ -256,11 +256,12 @@
         '<div class="pickrow"><div class="custpick"><input placeholder="Add a product: type to search" data-ps autocomplete="off"><div class="dd" hidden data-pd></div></div><button class="btn" data-addc>' + ic(I.plus) + 'Custom line</button><button class="btn" data-addi>' + ic(I.plus) + 'Installation</button></div>' +
         (function () {
           var pm = (doc && doc.meta) || {}, st = K.me.settings || {}, off = K.can('reports'), adv = pm.advance || {};
-          var open = pm.project_type || pm.requirements || pm.site_condition || adv.value || pm.terms || pm.warranty;
+          var open = pm.project_type || pm.requirements || pm.site_condition || adv.value || pm.terms || pm.warranty || pm.kva;
           var people = (K.docPeople || []).map(function (p) { return [p.id, p.name]; });
           var pb = pm.prepared_by || (doc && doc.created_by) || K.me.id;
           return '<details class="projbox"' + (open ? ' open' : '') + '><summary>Project, advance and terms</summary><div class="grid3">' +
             K.field('Project type', 'project_type', pm.project_type || '', 'text', { ph: 'e.g. Solar backup, CCTV, Starlink' }) + K.field('Requirements', 'requirements', pm.requirements || '', 'text', { ph: 'e.g. 5 kW backup for the whole house' }) + K.field('Site condition', 'site_condition', pm.site_condition || '', 'text', { ph: 'e.g. New site, iron sheet roof' }) + '</div>' +
+            '<div class="grid3">' + K.field('System size (kVA)', 'kva', pm.kva || '', 'number', { step: '0.1', min: 0, hint: 'Sets the workmanship warranty on the document' }) + K.field('Needs installation', 'install', pm.install === undefined ? (pm.kva || (pm.advance && pm.advance.value) ? 1 : 0) : pm.install, 'toggle', { hint: 'On: accepting it creates a job and a deposit request' }) + '<div></div></div>' +
             '<div class="grid3">' + K.field('Advance', 'advance_type', adv.type || '', 'select', { options: [['', 'No advance'], ['percent', 'Percentage of total'], ['amount', 'Fixed amount']] }) + K.field('Advance %/amount', 'advance', adv.value || '', 'number') +
             (people.length ? K.field('Prepared by', 'prepared_by', people.some(function (p) { return +p[0] === +pb; }) ? pb : '', 'select', { options: [['', 'Company only (no name)']].concat(people) }) : '<div class="f"><label>Prepared by</label><p class="tiny">Set names for documents in Team and access to show who prepared it.</p></div>') + '</div>' +
             '<div class="grid2">' + K.field('Payment terms', 'terms', pm.terms || '', 'text', { ph: st.payment_terms || 'COD', hint: off ? '' : 'Only the owner, manager or accountant can give terms other than cash on delivery.' }) +
@@ -328,7 +329,7 @@
           var f = K.read(m), lns = lines.filter(function (l) { return l.description && l.qty > 0; });
           if (!cs.value.trim()) { K.toast('Choose or type a customer.', true); cs.focus(); return; }
           if (!lns.length) { K.toast('Add at least one item.', true); return; }
-          var payload = { type: type, lines: lns, date: f.date, due: f.due, notes: f.notes, send: +b.dataset.save, project: { project_type: f.project_type || '', requirements: f.requirements || '', site_condition: f.site_condition || '', terms: f.terms || '', advance_type: f.advance_type || '', advance: f.advance || '' } };
+          var payload = { type: type, lines: lns, date: f.date, due: f.due, notes: f.notes, send: +b.dataset.save, project: { project_type: f.project_type || '', requirements: f.requirements || '', site_condition: f.site_condition || '', terms: f.terms || '', advance_type: f.advance_type || '', advance: f.advance || '', kva: f.kva || 0, install: f.install ? 1 : 0 } };
           if (K.can('reports')) payload.project.warranty = f.warranty || '';
           if (f.prepared_by !== undefined) payload.project.prepared_by = f.prepared_by || 0;
             if (isEdit && doc.updated) payload.updated = doc.updated;

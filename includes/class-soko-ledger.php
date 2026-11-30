@@ -607,7 +607,38 @@ final class Soko_Ledger {
 	}
 
 	/** Warranty wording built from the items on a document. */
-	public static function warranty_text( $lines ) {
+	/** Workmanship warranty for a system size in kVA, from the tiers in Settings ('' when the size is unknown). */
+	public static function workmanship( $kva ) {
+		$kva = (float) $kva;
+		if ( $kva <= 0 ) {
+			return '';
+		}
+		$tiers = (array) soko_setting( 'warranty_tiers', array() );
+		$open  = '';
+		usort( $tiers, function ( $a, $b ) { $x = (float) ( isset( $a['upto'] ) ? $a['upto'] : 0 ); $y = (float) ( isset( $b['upto'] ) ? $b['upto'] : 0 ); return ( $x <= 0 ? INF : $x ) <=> ( $y <= 0 ? INF : $y ); } );
+		foreach ( $tiers as $t ) {
+			$up = (float) ( isset( $t['upto'] ) ? $t['upto'] : 0 );
+			$lb = trim( (string) ( isset( $t['label'] ) ? $t['label'] : '' ) );
+			if ( $up <= 0 ) {
+				$open = $lb;
+				continue;
+			}
+			if ( $kva <= $up ) {
+				return $lb;
+			}
+		}
+		return $open;
+	}
+
+	/** A kVA figure read from free text such as "5 kW · 10 kWh" or "3kVA" (kWh is storage, not size). */
+	public static function kva_from( $text ) {
+		if ( preg_match( '/(\d+(?:\.\d+)?)\s*(kva|kw)(?!h)/i', (string) $text, $m ) ) {
+			return (float) $m[1];
+		}
+		return 0;
+	}
+
+	public static function warranty_text( $lines, $kva = 0 ) {
 		$names = array();
 		foreach ( (array) get_option( 'soko_categories', array() ) as $c ) {
 			if ( isset( $c['id'] ) ) {
@@ -647,8 +678,9 @@ final class Soko_Ledger {
 			$short = count( $ws ) === count( array_filter( $ws, function ( $x ) { return (bool) preg_match( '/^\d+\s*(years?|yrs?|months?)$/i', $x ); } ) );
 			$out[] = $short ? implode( ' or ', $ws ) . ' on ' . strtolower( $cat ) : $cat . ': ' . implode( '; ', $ws );
 		}
-		if ( $install ) {
-			$out[] = '6 months on workmanship';
+		$wk = $install ? self::workmanship( $kva ) : '';
+		if ( $wk ) {
+			$out[] = $wk . ' on workmanship';
 		}
 		return $out ? 'Warranty: ' . implode( ', ', $out ) . '.' : '';
 	}
@@ -658,7 +690,7 @@ final class Soko_Ledger {
 		$s     = Soko_Settings::all();
 		$web   = 'web' === $source;
 		$terms = isset( $meta['terms'] ) && '' !== trim( (string) $meta['terms'] ) ? trim( (string) $meta['terms'] ) : ( $web ? '' : (string) $s['payment_terms'] );
-		$war   = isset( $meta['warranty'] ) && '' !== trim( (string) $meta['warranty'] ) ? trim( (string) $meta['warranty'] ) : self::warranty_text( $lines );
+		$war   = isset( $meta['warranty'] ) && '' !== trim( (string) $meta['warranty'] ) ? trim( (string) $meta['warranty'] ) : self::warranty_text( $lines, isset( $meta['kva'] ) ? (float) $meta['kva'] : 0 );
 		$prep  = array();
 		if ( ! $web ) {
 			$pid = ! empty( $meta['prepared_by'] ) ? (int) $meta['prepared_by'] : (int) $uid;
@@ -673,6 +705,7 @@ final class Soko_Ledger {
 			'prepared' => $prep,
 			'cheques'  => (string) $s['cheques_to'],
 			'certs'    => (string) $s['certifications'],
+			'certline' => (string) ( isset( $s['cert_line'] ) ? $s['cert_line'] : '' ),
 			'footer'   => (string) $s['invoice_note'],
 			'legal'    => (string) ( isset( $s['legal_name'] ) ? $s['legal_name'] : '' ),
 			'website'  => (string) ( isset( $s['website'] ) ? $s['website'] : '' ),
@@ -724,7 +757,7 @@ final class Soko_Ledger {
 				'lines'       => $q['lines'],
 				'notes'       => $q['notes'],
 				'parent_id'   => $q['id'],
-				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit && empty( $q['meta']['advance'] ) ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), self::contact_meta( $q ), array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by' ) ) ), array( 'prepared_by' => ! empty( $q['meta']['prepared_by'] ) ? (int) $q['meta']['prepared_by'] : (int) $q['created_by'] ) ),
+				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit && empty( $q['meta']['advance'] ) ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), self::contact_meta( $q ), array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install' ) ) ), array( 'prepared_by' => ! empty( $q['meta']['prepared_by'] ) ? (int) $q['meta']['prepared_by'] : (int) $q['created_by'] ) ),
 			)
 		);
 		global $wpdb;

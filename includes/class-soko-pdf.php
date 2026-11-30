@@ -26,26 +26,74 @@ final class Soko_PDF_Doc extends FPDF {
 		$this->_out( $f( $x - $r, $y + $l ) . ' ' . $f( $x - $l, $y + $r ) . ' ' . $f( $x, $y + $r ) . ' c' );
 		$this->_out( $f( $x + $l, $y + $r ) . ' ' . $f( $x + $r, $y + $l ) . ' ' . $f( $x + $r, $y ) . ' c ' . $op );
 	}
+	public $certline = '';
+	/** The certification banner: a navy heading with gold rules, one card per standard, and the closing line. */
+	public function iso_banner( $y ) {
+		$n   = count( $this->certs );
+		$gap = 4;
+		$w   = ( 180 - $gap * ( $n - 1 ) ) / $n;
+		$this->SetFont( 'Helvetica', 'B', 8.5 );
+		$this->SetTextColor( 15, 37, 84 );
+		$t  = 'CERTIFIED MANAGEMENT SYSTEMS';
+		$tw = $this->GetStringWidth( $t ) + 8;
+		$this->SetXY( 105 - $tw / 2, $y );
+		$this->Cell( $tw, 5, $t, 0, 0, 'C' );
+		$this->SetDrawColor( 201, 160, 54 );
+		$this->SetLineWidth( 0.4 );
+		$this->Line( 15, $y + 2.5, 105 - $tw / 2 - 2, $y + 2.5 );
+		$this->Line( 105 + $tw / 2 + 2, $y + 2.5, 195, $y + 2.5 );
+		$this->SetFillColor( 201, 160, 54 );
+		$this->Circle( 105 - $tw / 2 - 2, $y + 2.5, 0.7 );
+		$this->Circle( 105 + $tw / 2 + 2, $y + 2.5, 0.7 );
+		$this->SetLineWidth( 0.2 );
+		$cy = $y + 7.5;
+		foreach ( $this->certs as $i => $c ) {
+			$x = 15 + $i * ( $w + $gap );
+			$this->SetFillColor( 244, 247, 252 );
+			$this->SetDrawColor( 205, 214, 230 );
+			$this->Rect( $x, $cy, $w, 15, 'DF' );
+			$this->SetFillColor( 15, 37, 84 );
+			$this->Rect( $x, $cy, 1.2, 15, 'F' );
+			// badge
+			$bx = $x + 8.5;
+			$by = $cy + 7.5;
+			$this->SetFillColor( 15, 37, 84 );
+			$this->Circle( $bx, $by, 5.6 );
+			$this->SetDrawColor( 201, 160, 54 );
+			$this->SetLineWidth( 0.35 );
+			$this->Circle( $bx, $by, 4.7, 'D' );
+			$this->SetLineWidth( 0.2 );
+			preg_match( '/(\d{4,5})/', $c[0], $num );
+			$this->SetTextColor( 255, 255, 255 );
+			$this->SetFont( 'Helvetica', 'B', 6.2 );
+			$this->SetXY( $bx - 5, $by - 3.2 );
+			$this->Cell( 10, 3, 'ISO', 0, 2, 'C' );
+			$this->SetFont( 'Helvetica', '', 5.2 );
+			$this->Cell( 10, 3, isset( $num[1] ) ? $num[1] : '', 0, 0, 'C' );
+			// text
+			$tx = $x + 16;
+			$this->SetXY( $tx, $cy + 2.4 );
+			$this->SetFont( 'Helvetica', 'B', 8 );
+			$this->SetTextColor( 15, 37, 84 );
+			$this->Cell( $w - 17, 3.8, Soko_PDF::t( $c[0] ), 0, 2 );
+			$this->SetFont( 'Helvetica', '', 7 );
+			$this->SetTextColor( 90, 103, 128 );
+			$this->MultiCell( $w - 17, 3.2, Soko_PDF::t( ucfirst( $c[1] ) ), 0, 'L' );
+		}
+		if ( $this->certline ) {
+			$this->SetXY( 15, $cy + 16.5 );
+			$this->SetFont( 'Helvetica', 'I', 7 );
+			$this->SetTextColor( 90, 103, 128 );
+			$this->Cell( 180, 3.5, Soko_PDF::t( $this->certline ), 0, 0, 'C' );
+		}
+	}
+
 	public function Footer() {
 		if ( $this->nofoot ) {
 			return;
 		}
 		if ( $this->certs ) {
-			$this->SetY( -22 );
-			$this->SetDrawColor( 227, 232, 241 );
-			$this->Line( 15, $this->GetY(), 195, $this->GetY() );
-			$this->Ln( 1.5 );
-			$w = 180 / count( $this->certs );
-			foreach ( $this->certs as $c ) {
-				$this->SetFont( 'Helvetica', 'B', 7.5 );
-				$this->SetTextColor( 27, 79, 158 );
-				$x = $this->GetX();
-				$this->Cell( $w, 3.6, Soko_PDF::t( $c[0] ), 0, 2, 'C' );
-				$this->SetFont( 'Helvetica', '', 6.8 );
-				$this->SetTextColor( 120, 130, 150 );
-				$this->Cell( $w, 3.2, Soko_PDF::t( $c[1] ), 0, 0, 'C' );
-				$this->SetXY( $x + $w, $this->GetY() - 3.6 );
-			}
+			$this->iso_banner( $this->GetPageHeight() - 46 );
 		}
 		$this->SetY( -14 );
 		$this->SetFont( 'Helvetica', '', 8 );
@@ -133,8 +181,9 @@ final class Soko_PDF {
 				$certs[] = array( $cp[0], isset( $cp[1] ) ? $cp[1] : '' );
 			}
 		}
-		$pdf->certs = array_slice( $certs, 0, 5 );
-		$pdf->SetAutoPageBreak( true, $pdf->certs ? 26 : 20 );
+		$pdf->certs = array_slice( $certs, 0, 4 );
+		$pdf->certline = $pdf->certs ? (string) ( isset( $pr['certline'] ) ? $pr['certline'] : soko_setting( 'cert_line', '' ) ) : '';
+		$pdf->SetAutoPageBreak( true, $pdf->certs ? 50 : 20 );
 		$pdf->AddPage();
 		$sale  = in_array( $d['type'], array( 'quote', 'invoice' ), true );
 		$cod   = 'invoice' === $d['type'] && ! empty( $pr['terms'] ) && Soko_Ledger::is_cod( $pr['terms'] );

@@ -98,12 +98,15 @@ function soko_modules() {
 		'crm'        => array( 'Customers and leads', 'soko_crm', 'Sell' ),
 		'jobs'       => array( 'Installations', 'soko_jobs', 'Operate' ),
 		'training'   => array( 'Training', 'soko_training', 'Operate' ),
+		'tickets'    => array( 'Support', 'soko_support', 'Operate' ),
+		'equipment'  => array( 'Tools and equipment', 'soko_equipment', 'Operate' ),
 		'schedule'   => array( 'Schedule', 'soko_schedule', 'Operate' ),
 		'stock'      => array( 'Products and stock', 'soko_stock', 'Operate' ),
 		'purchases'  => array( 'Purchases', 'soko_purchases', 'Operate' ),
 		'expenses'   => array( 'Expenses', 'soko_expenses', 'Money' ),
 		'accounts'   => array( 'Accounts', 'soko_reports', 'Money' ),
 		'reports'    => array( 'Reports', 'soko_reports', 'Money' ),
+		'board'      => array( 'Board reports', 'soko_board', 'Money' ),
 		'compliance' => array( 'Tax and compliance', 'soko_compliance', 'Money' ),
 		'studio'     => array( 'Site Studio', 'soko_site', 'Website' ),
 		'blog'       => array( 'Blog', 'soko_site', 'Website' ),
@@ -115,15 +118,41 @@ function soko_modules() {
 /** Roles shipped with the suite: label => capabilities. */
 function soko_roles() {
 	$all = wp_list_pluck( soko_modules(), 1 );
+	$all = array_values( array_unique( array_diff( $all, array( 'soko_board' ) ) ) );
 	return array(
 		'soko_owner'      => array( 'Owner', $all ),
 		'soko_manager'    => array( 'Manager', array_diff( $all, array( 'soko_users', 'soko_settings' ) ) ),
 		'soko_accountant' => array( 'Accountant', array( 'soko_dashboard', 'soko_sales', 'soko_payments', 'soko_purchases', 'soko_expenses', 'soko_reports', 'soko_compliance' ) ),
-		'soko_sales'      => array( 'Sales', array( 'soko_dashboard', 'soko_sales', 'soko_payments', 'soko_crm', 'soko_schedule', 'soko_stock' ) ),
-		'soko_technician' => array( 'Technician', array( 'soko_jobs', 'soko_schedule', 'soko_stock' ) ),
-		'soko_store'      => array( 'Store keeper', array( 'soko_stock', 'soko_purchases', 'soko_schedule', 'soko_sales' ) ),
+		'soko_sales'      => array( 'Sales', array( 'soko_dashboard', 'soko_sales', 'soko_payments', 'soko_crm', 'soko_schedule', 'soko_stock', 'soko_support' ) ),
+		'soko_technician' => array( 'Technician', array( 'soko_jobs', 'soko_schedule', 'soko_support' ) ),
+		'soko_store'      => array( 'Store keeper', array( 'soko_stock', 'soko_purchases', 'soko_schedule', 'soko_sales', 'soko_equipment' ) ),
 		'soko_web'        => array( 'Website editor', array( 'soko_site', 'soko_stock' ) ),
+		'soko_board'      => array( 'Board (view only)', array( 'soko_dashboard', 'soko_board' ) ),
 	);
+}
+
+/** Has the current user one of these Desk roles (administrators count as Owner)? */
+function soko_has_role( $roles ) {
+	if ( current_user_can( 'manage_options' ) ) {
+		return true;
+	}
+	$u = wp_get_current_user();
+	return (bool) array_intersect( (array) $roles, (array) $u->roles );
+}
+
+/** Selling prices: everyone except technicians, store keepers and board-only accounts that have no sales, accounts or website work. */
+function soko_sees_price() {
+	return soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) || soko_can( 'soko_payments' ) || soko_can( 'soko_reports' ) || soko_can( 'soko_site' ) || soko_can( 'soko_board' );
+}
+
+/** Profit, margin, variance, day rates and job profitability. */
+function soko_sees_profit() {
+	return soko_can( 'soko_settings' ) || soko_can( 'soko_reports' ) || soko_can( 'soko_board' );
+}
+
+/** Only the Owner and Manager change selling prices. */
+function soko_sets_price() {
+	return soko_has_role( array( 'soko_owner', 'soko_manager' ) );
 }
 
 /** Can the current user open the Desk at all? */

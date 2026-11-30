@@ -16,7 +16,7 @@ final class Soko_API {
 		return array(
 			'customers' => array( 'customers', 'soko_crm', array( 'name', 'type', 'phone', 'email', 'kra', 'county', 'address', 'notes' ), array( 'name', 'phone', 'email', 'kra' ), array( 'soko_sales', 'soko_jobs', 'soko_payments' ) ),
 			'leads'     => array( 'leads', 'soko_crm', array( 'name', 'phone', 'email', 'source', 'kind', 'stage', 'value', 'interest', 'county', 'notes', 'owner_id', 'customer_id', 'next_action' ), array( 'name', 'phone', 'interest' ), array() ),
-			'jobs'      => array( 'jobs', 'soko_jobs', array( 'title', 'customer_id', 'doc_id', 'stage', 'techs', 'date', 'location', 'size', 'checklist', 'notes' ), array( 'title', 'location', 'techs' ), array( 'soko_schedule' ) ),
+			'jobs'      => array( 'jobs', 'soko_jobs', array( 'title', 'customer_id', 'doc_id', 'stage', 'techs', 'date', 'location', 'size', 'kva', 'checklist', 'notes' ), array( 'title', 'location', 'techs' ), array( 'soko_schedule', 'soko_reports' ) ),
 			'events'    => array( 'events', 'soko_schedule', array( 'title', 'kind', 'start', 'who', 'location', 'job_id', 'remind', 'done' ), array( 'title', 'who', 'location' ), array( 'soko_jobs' ) ),
 			'suppliers' => array( 'suppliers', 'soko_purchases', array( 'name', 'contact', 'phone', 'email', 'kra', 'notes' ), array( 'name', 'phone' ), array( 'soko_expenses' ) ),
 			'expenses'  => array( 'expenses', 'soko_expenses', array( 'date', 'category', 'description', 'amount', 'vat', 'method', 'reference', 'supplier', 'supplier_pin', 'receipt' ), array( 'description', 'category', 'reference', 'supplier' ), array() ),
@@ -125,6 +125,7 @@ final class Soko_API {
 		$map = array(
 			'customers' => array( 'soko_sales' ),
 			'suppliers' => array( 'soko_expenses' ),
+			'jobs'      => array( 'soko_schedule' ),
 		);
 		return isset( $map[ $name ] ) ? $map[ $name ] : $e[4];
 	}
@@ -266,7 +267,7 @@ final class Soko_API {
 		$r( '/customers/(?P<id>\d+)/statement', 'GET', array( __CLASS__, 'statement' ), self::perm( 'soko_sales', array( 'soko_payments', 'soko_reports' ) ) );
 		$r( '/purchases/(?P<id>\d+)/receive', 'POST', array( __CLASS__, 'receive_purchase' ), self::perm( 'soko_purchases' ) );
 
-		$r( '/reports/(?P<type>[a-z]+)', 'GET', array( __CLASS__, 'report' ), self::perm( 'soko_reports' ) );
+		$r( '/reports/(?P<type>[a-z]+)', 'GET', array( __CLASS__, 'report' ), self::perm( 'soko_reports', array( 'soko_board' ) ) );
 		$r( '/accounts', 'GET', array( __CLASS__, 'accounts' ), self::perm( 'soko_reports' ) );
 		$r( '/accounts/opening', 'POST', array( __CLASS__, 'save_opening' ), self::perm( 'soko_reports' ) );
 		$r( '/accounts', 'POST', function ( $req ) { $b = $req->get_json_params(); $c = Soko_Accounts::add_account( isset( $b['code'] ) ? $b['code'] : '', isset( $b['name'] ) ? $b['name'] : '', isset( $b['type'] ) ? $b['type'] : '' ); if ( is_wp_error( $c ) ) { return $c; } soko_log( 'Added account ' . $c, 'accounts', $c ); return array( 'message' => 'Account ' . $c . ' added.' ); }, self::perm( 'soko_reports' ) );
@@ -691,6 +692,13 @@ final class Soko_API {
 		$u    = wp_get_current_user();
 		$mods = array();
 		foreach ( soko_modules() as $k => $m ) {
+			if ( 'board' === $k && soko_can( 'soko_reports' ) ) {
+				continue; // the full Reports screen already covers it
+			}
+			if ( 'sales' === $k && soko_can( 'soko_sales' ) && ! soko_sees_price() ) {
+				$mods[] = array( 'id' => 'packing', 'label' => 'Orders to pack', 'group' => 'Operate' );
+				continue;
+			}
 			if ( soko_can( $m[1] ) ) {
 				$mods[] = array( 'id' => $k, 'label' => $m[0], 'group' => $m[2] );
 			}
@@ -822,6 +830,10 @@ final class Soko_API {
 			// Technicians get customer contact details only for jobs they are on.
 			$all_cust = self::office() || soko_can( 'soko_crm' );
 			$minej    = $all_cust ? array() : self::my_job_ids();
+			if ( ! $all_cust && ! soko_can( 'soko_equipment' ) ) {
+				// Technicians see only the jobs they are on.
+				$rows = array_values( array_filter( $rows, function ( $r ) use ( $minej ) { return isset( $minej[ (int) $r['id'] ] ); } ) );
+			}
 			foreach ( $rows as &$r ) {
 				$c              = $r['customer_id'] ? Soko_Ledger::customer( $r['customer_id'] ) : null;
 				$r['customer']  = $c ? $c['name'] : '';
@@ -1099,9 +1111,13 @@ final class Soko_API {
 
 	public static function products( $req ) {
 		$ps = Soko_Ledger::products( array( 'q' => $req['q'], 'cat' => $req['cat'] ) );
-		if ( ! self::sees_cost() ) {
-			foreach ( $ps as &$p ) {
+		$sp = soko_sees_price();
+		foreach ( $ps as &$p ) {
+			if ( ! self::sees_cost() ) {
 				unset( $p['cost'] );
+			}
+			if ( ! $sp ) {
+				unset( $p['price'], $p['was'], $p['install_fee'] );
 			}
 		}
 		return $ps;
@@ -1163,7 +1179,7 @@ final class Soko_API {
 
 	/** Office roles see every sales document; a technician only those behind jobs they are named on. */
 	public static function office() {
-		return soko_can( 'soko_sales' ) || soko_can( 'soko_payments' ) || soko_can( 'soko_reports' );
+		return soko_can( 'soko_crm' ) || soko_can( 'soko_payments' ) || soko_can( 'soko_reports' );
 	}
 
 	public static function my_job_ids() {
@@ -1209,14 +1225,24 @@ final class Soko_API {
 
 	/** Remove cost figures from every Desk response for people who should not see them. */
 	public static function scrub_cost( $res, $server, $req ) {
-		if ( 0 !== strpos( $req->get_route(), '/' . self::NS ) || self::sees_cost() || ! ( $res instanceof WP_REST_Response ) ) {
+		if ( 0 !== strpos( $req->get_route(), '/' . self::NS ) || ! ( $res instanceof WP_REST_Response ) ) {
 			return $res;
 		}
-		$walk = function ( $v ) use ( &$walk ) {
+		$drop = array();
+		if ( ! self::sees_cost() ) {
+			$drop = array_merge( $drop, array( 'cost', 'lcost', 'pcost', 'mcost', 'margin', 'issue_cost', 'expected_cost', 'actual_cost', 'supplier_price', 'unit_cost', 'last_price', 'best_price', 'value' ) );
+		}
+		if ( ! soko_sees_profit() ) {
+			$drop = array_merge( $drop, array( 'margin', 'profit', 'expected_profit', 'actual_profit', 'variance', 'day_rate', 'margin_pct', 'labour_cost' ) );
+		}
+		if ( ! $drop ) {
+			return $res;
+		}
+		$walk = function ( $v ) use ( &$walk, $drop ) {
 			if ( ! is_array( $v ) ) {
 				return $v;
 			}
-			foreach ( array( 'cost', 'lcost', 'pcost', 'mcost', 'margin' ) as $k ) {
+			foreach ( $drop as $k ) {
 				unset( $v[ $k ] );
 			}
 			foreach ( $v as $k => $x ) {
@@ -1229,7 +1255,7 @@ final class Soko_API {
 	}
 
 	public static function sees_cost() {
-		return soko_can( 'soko_reports' ) || soko_can( 'soko_purchases' );
+		return soko_can( 'soko_reports' ) || soko_can( 'soko_purchases' ) || soko_can( 'soko_board' );
 	}
 
 	public static function save_product( $req ) {
@@ -1248,6 +1274,14 @@ final class Soko_API {
 		}
 		if ( empty( $b['name'] ) && empty( $req['id'] ) ) {
 			return new WP_Error( 'soko', 'Give the product a name.', array( 'status' => 400 ) );
+		}
+		if ( ! soko_sets_price() ) {
+			// Only the Owner and Manager set selling prices; others keep the price as it is.
+			if ( ! empty( $req['id'] ) ) {
+				unset( $b['price'], $b['was'], $b['install_fee'] );
+			} elseif ( ! soko_sees_price() || ! isset( $b['price'] ) ) {
+				return new WP_Error( 'soko', 'Ask the owner or manager to set the selling price of a new product.', array( 'status' => 403 ) );
+			}
 		}
 		if ( isset( $b['price'] ) && (float) $b['price'] <= 0 ) {
 			return new WP_Error( 'soko', 'Enter a selling price above zero.', array( 'status' => 400 ) );
@@ -1431,6 +1465,11 @@ final class Soko_API {
 			$vals[]  = sanitize_text_field( $req['from'] );
 			$vals[]  = sanitize_text_field( $req['to'] );
 		}
+		$packer = ! soko_sees_price();
+		if ( $packer ) {
+			// Store keepers see orders to pack and send, never prices or payments.
+			$where[] = "d.type = 'invoice' AND d.status <> 'void' AND d.fulfil IN ('to_pack','packed','dispatched','delivered')";
+		}
 		$sql  = "SELECT d.*, c.name AS customer_name, c.phone AS customer_phone, c.email AS customer_email FROM $D d LEFT JOIN $C c ON c.id = d.customer_id WHERE " . implode( ' AND ', $where ) . ' ORDER BY d.id DESC LIMIT 500';
 		$rows = $vals ? $wpdb->get_results( $wpdb->prepare( $sql, $vals ), ARRAY_A ) : $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore
 		$out  = array();
@@ -1442,9 +1481,33 @@ final class Soko_API {
 			if ( ! empty( $req['state'] ) && $req['state'] !== $d['state'] ) {
 				continue;
 			}
+			if ( $packer ) {
+				$d = self::packing_view( $d );
+			}
 			$out[] = $d;
 		}
 		return $out;
+	}
+
+	/** What a store keeper needs to pack and send an order: no prices, no payments. */
+	public static function packing_view( $d ) {
+		$c = isset( $d['customer'] ) && is_array( $d['customer'] ) ? $d['customer'] : ( ! empty( $d['customer_id'] ) ? Soko_Ledger::customer( (int) $d['customer_id'] ) : null );
+		$lines = isset( $d['lines'] ) ? $d['lines'] : Soko_Ledger::doc( (int) $d['id'] )['lines'];
+		return array(
+			'id'       => (int) $d['id'],
+			'type'     => 'invoice',
+			'number'   => $d['number'],
+			'date'     => $d['date'],
+			'source'   => $d['source'],
+			'fulfil'   => $d['fulfil'],
+			'notes'    => $d['notes'],
+			'limited'  => 1,
+			'packing'  => 1,
+			'customer_name' => $c ? $c['name'] : '',
+			'customer' => $c ? array_intersect_key( $c, array_flip( array( 'name', 'phone', 'address', 'county' ) ) ) : null,
+			'delivery' => isset( $d['meta']['delivery'] ) ? $d['meta']['delivery'] : ( isset( $d['meta']['ship'] ) ? $d['meta']['ship'] : null ),
+			'lines'    => array_values( array_map( function ( $l ) { return array( 'description' => $l['description'], 'qty' => (float) $l['qty'], 'unit' => isset( $l['unit'] ) ? $l['unit'] : '', 'product_id' => (int) $l['product_id'] ); }, (array) $lines ) ),
+		);
 	}
 
 	public static function get_doc( $req ) {
@@ -1452,6 +1515,12 @@ final class Soko_API {
 		$d = Soko_Ledger::doc( (int) $req['id'] );
 		if ( ! $d ) {
 			return new WP_Error( 'soko', 'Not found', array( 'status' => 404 ) );
+		}
+		if ( ! soko_sees_price() && soko_can( 'soko_sales' ) ) {
+			if ( 'invoice' !== $d['type'] || ! in_array( $d['fulfil'], array( 'to_pack', 'packed', 'dispatched', 'delivered' ), true ) ) {
+				return new WP_Error( 'soko_forbidden', 'You can open orders that are ready to pack or on their way.', array( 'status' => 403 ) );
+			}
+			return self::packing_view( $d );
 		}
 		if ( ! soko_can( 'soko_sales' ) && ! soko_can( 'soko_payments' ) && ! soko_can( 'soko_reports' ) ) {
 			// Technicians see only the orders behind their jobs, and only what they need on site.
@@ -1521,6 +1590,16 @@ final class Soko_API {
 			if ( isset( $pj[ $pk ] ) ) {
 				$m[ $pk ] = sanitize_text_field( mb_substr( (string) $pj[ $pk ], 0, 240 ) );
 			}
+		}
+		if ( isset( $pj['kva'] ) ) {
+			$kv = (float) $pj['kva'];
+			if ( $kv < 0 || $kv > 5000 ) {
+				return new WP_Error( 'soko', 'Enter the system size in kVA, for example 5.', array( 'status' => 400 ) );
+			}
+			$m['kva'] = $kv > 0 ? round( $kv, 2 ) : 0;
+		}
+		if ( isset( $pj['install'] ) ) {
+			$m['install'] = (int) ! empty( $pj['install'] );
 		}
 		// Terms other than cash on delivery, and the warranty, are company commitments: office roles only.
 		foreach ( array( 'terms' => 120, 'warranty' => 400 ) as $pk => $len ) {

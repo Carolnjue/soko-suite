@@ -155,6 +155,15 @@ final class Soko_Portal {
 			return $inv;
 		}
 		$msg = 'Deposit invoice ' . $inv['number'] . ' issued.';
+		if ( ! empty( $q['meta']['install'] ) && ! (int) $q['job_id'] ) {
+			global $wpdb;
+			$jid = self::job_for( $q );
+			if ( empty( $q['meta']['accepted'] ) ) {
+				$wpdb->update( soko_t( 'docs' ), array( 'status' => 'accepted', 'updated' => soko_now() ), array( 'id' => $q['id'] ) );
+			}
+			Soko_Ops::log( $jid, 'accepted', 'Deposit received on quotation ' . $q['number'], $q['number'] );
+			$msg .= ' The installation job is open in Installations to book.';
+		}
 		if ( ! empty( $b['method'] ) ) {
 			$r = new WP_REST_Request( 'POST', '/soko/v1/payments' );
 			$r->set_header( 'content-type', 'application/json' );
@@ -163,6 +172,21 @@ final class Soko_Portal {
 			$msg .= $res->is_error() ? ' The payment could not be recorded: ' . $res->as_error()->get_error_message() : ' Payment recorded against it.';
 		}
 		return array( 'doc' => $inv, 'message' => $msg );
+	}
+
+	/** The installation job for an accepted quotation: opened once, whether accepted online or in the office. */
+	public static function job_for( $q ) {
+		global $wpdb;
+		$jid = (int) $q['job_id'];
+		if ( $jid ) {
+			return $jid;
+		}
+		$meta = $q['meta'];
+		$c    = isset( $q['customer'] ) ? $q['customer'] : Soko_Ledger::customer( (int) $q['customer_id'] );
+		$wpdb->insert( soko_t( 'jobs' ), array( 'title' => 'Installation for ' . ( $c ? $c['name'] : 'customer' ), 'customer_id' => (int) $q['customer_id'], 'stage' => 'Survey', 'location' => $c ? trim( $c['address'] . ' ' . $c['county'] ) : '', 'kva' => ! empty( $meta['kva'] ) ? (float) $meta['kva'] : 0, 'size' => ! empty( $meta['kva'] ) ? soko_num( $meta['kva'] ) . ' kVA' : '', 'checklist' => '[]', 'created' => soko_now(), 'updated' => soko_now() ) );
+		$jid = (int) $wpdb->insert_id;
+		$wpdb->update( soko_t( 'docs' ), array( 'job_id' => $jid ), array( 'id' => $q['id'] ) );
+		return $jid;
 	}
 
 	/* ---------------------------------------------------------------- accepting a quotation online */
@@ -193,13 +217,7 @@ final class Soko_Portal {
 		$out     = array( 'ok' => true, 'install' => $install ? 1 : 0, 'advance' => Soko_Ledger::advance( $q ) );
 		if ( $install ) {
 			// Installation: a job for the office to book, and a deposit request (this quotation) until the deposit arrives.
-			$jid = (int) $q['job_id'];
-			if ( ! $jid ) {
-				$c = $q['customer'];
-				$wpdb->insert( soko_t( 'jobs' ), array( 'title' => 'Installation for ' . ( $c ? $c['name'] : 'customer' ), 'customer_id' => (int) $q['customer_id'], 'stage' => 'Survey', 'location' => $c ? trim( $c['address'] . ' ' . $c['county'] ) : '', 'kva' => ! empty( $meta['kva'] ) ? (float) $meta['kva'] : 0, 'size' => ! empty( $meta['kva'] ) ? soko_num( $meta['kva'] ) . ' kVA' : '', 'checklist' => '[]', 'created' => soko_now(), 'updated' => soko_now() ) );
-				$jid = (int) $wpdb->insert_id;
-				$wpdb->update( soko_t( 'docs' ), array( 'job_id' => $jid ), array( 'id' => $q['id'] ) );
-			}
+			$jid = self::job_for( $q );
 			Soko_Ops::log( $jid, 'accepted', 'Quotation ' . $q['number'] . ' accepted online by ' . $name, $q['number'] );
 			$out['message'] = 'Thank you, ' . strtok( $name, ' ' ) . '. Your quotation is accepted. Our office will call you to book the installation date.';
 		} else {

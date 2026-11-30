@@ -346,7 +346,7 @@ final class Soko_Sections {
 	}
 
 	public static function logistics_item() {
-		return array( 'icon' => 'truck', 'title' => 'Logistics for solar products', 'text' => 'Delivery to site for our projects. Logistics and moving companies: ask us about partnering.', 'link' => '/contact/', 'cta' => 'Ask about partnering' );
+		return array( 'icon' => 'truck', 'title' => 'Delivery and logistics', 'text' => 'We deliver to site for our own projects. Logistics and moving companies can lease our truck.', 'link' => '/contact/', 'cta' => 'Ask about leasing' );
 	}
 
 	public static function transport_section() {
@@ -456,7 +456,6 @@ final class Soko_Sections {
 						$sec( 'text_image', array( 'kicker' => 'Hot water', 'title' => 'Solar water heating', 'text' => '<p>Pressurised flat-plate heaters with stainless steel tanks, from 150 to 300 litres. We install, pressure-test and hand over, with an electric backup for cloudy days.</p>', 'image' => $img . 'team-heater.jpg', 'side' => 'left', 'cta_label' => 'See water heaters', 'cta_link' => '/shop/heaters/' ) ),
 						$sec( 'steps', array( 'title' => 'How we work', 'text' => '', 'items' => $steps ) ),
 						self::transport_section(),
-						self::partner_support(),
 						$sec( 'cta_band', $cta ),
 					),
 				),

@@ -159,6 +159,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '21', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_21' ), 20 ); // after tables exist
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '26', '<' ) ) {
+				add_action( 'init', array( __CLASS__, 'upgrade_26' ), 26 );
+			}
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '23', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_23' ), 25 );
 			}
@@ -189,6 +192,29 @@ final class Soko_Install {
 	 * - Existing documents and payments are in KES at rate 1. Old invoices are never job costed, so closed months keep their figures.
 	 */
 	/** DB 23: the support line for other solar companies has its own section on the Services page (added once, after transport). */
+	/** Truck offered for lease to logistics companies; the support line for other companies is taken off the site for now. */
+	public static function upgrade_26() {
+		$site = get_option( 'soko_site' );
+		if ( ! is_array( $site ) || empty( $site['pages'] ) || get_option( 'soko_up26_done' ) ) {
+			return;
+		}
+		Soko_Sections::remember( $site, 'Before truck wording and support line removal' );
+		$json = wp_json_encode( $site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		$fix  = str_replace(
+			array( '"title":"Logistics for solar products","text":"Delivery to site for our projects. Logistics and moving companies: ask us about partnering.","link":"/contact/","cta":"Ask about partnering"' ),
+			array( '"title":"Delivery and logistics","text":"We deliver to site for our own projects. Logistics and moving companies can lease our truck.","link":"/contact/","cta":"Ask about leasing"' ),
+			$json
+		);
+		if ( $fix !== $json && is_array( json_decode( $fix, true ) ) ) {
+			$site = json_decode( $fix, true );
+		}
+		if ( ! empty( $site['pages']['services']['sections'] ) ) {
+			$site['pages']['services']['sections'] = array_values( array_filter( $site['pages']['services']['sections'], function ( $x ) { return ! ( isset( $x['id'] ) && 'services-partners' === $x['id'] ); } ) );
+		}
+		update_option( 'soko_site', $site, false );
+		update_option( 'soko_up26_done', 1, false );
+	}
+
 	public static function upgrade_23() {
 		$site = get_option( 'soko_site' );
 		if ( ! is_array( $site ) || empty( $site['pages']['services']['sections'] ) || get_option( 'soko_up23_done' ) ) {

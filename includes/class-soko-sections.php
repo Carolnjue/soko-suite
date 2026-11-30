@@ -346,7 +346,7 @@ final class Soko_Sections {
 	}
 
 	public static function logistics_item() {
-		return array( 'icon' => 'truck', 'title' => 'Delivery and truck hire', 'text' => 'Our own truck delivers every system we supply to site. Logistics and moving companies can also hire it on long-term contracts.', 'link' => '/contact/', 'cta' => 'Enquire about truck hire' );
+		return array( 'icon' => 'truck', 'title' => 'Logistics', 'text' => 'Need help moving equipment or goods? Talk to us about transport and logistics.', 'link' => '/contact/', 'cta' => 'Talk to us' );
 	}
 
 	public static function transport_section() {

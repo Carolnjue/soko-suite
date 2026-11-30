@@ -54,6 +54,61 @@ final class Soko_Cron {
 		return $f;
 	}
 
+	/** The Monday one-page summary for the owner (and board): money, jobs, tools and support. */
+	public static function weekly_text( $from, $to ) {
+		global $wpdb;
+		$n    = Soko_Reports::pl_numbers( $from, $to );
+		$d    = Soko_Reports::dashboard();
+		$cash = (float) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(SUM(amount * rate),0) FROM ' . soko_t( 'payments' ) . " WHERE status = 'matched' AND DATE(received) BETWEEN %s AND %s", $from, $to ) ); // phpcs:ignore
+		$jobs = array_values( array_filter( Soko_Ops::costing_list( null ), function ( $r ) use ( $from, $to ) { return $r['completed'] && $r['completed'] >= $from && $r['completed'] <= $to; } ) );
+		$late = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . soko_t( 'equipment' ) . " WHERE holder <> '' AND due < %s", soko_today() ) ); // phpcs:ignore
+		$open = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . soko_t( 'tickets' ) . " WHERE status NOT IN ('Fixed','Closed')" ); // phpcs:ignore
+		$lines = array(
+			'Week ' . date_i18n( 'j M', strtotime( $from ) ) . ' to ' . date_i18n( 'j M Y', strtotime( $to ) ),
+			'',
+			'Sales (excl. VAT): ' . soko_money( $n['sales'] ),
+			'Gross profit: ' . soko_money( $n['gross'] ) . ' (' . $n['margin'] . '%)',
+			'Cash received: ' . soko_money( $cash ),
+			'Owed by customers: ' . soko_money( $d['owed'] ),
+			'',
+			'Jobs completed: ' . count( $jobs ) . ( $jobs ? ', profit ' . soko_money( array_sum( wp_list_pluck( $jobs, 'actual_profit' ) ) ) . ' on ' . soko_money( array_sum( wp_list_pluck( $jobs, 'agreed' ) ) ) : '' ),
+		);
+		foreach ( $jobs as $j ) {
+			$lines[] = '  - ' . $j['title'] . ': ' . $j['margin_pct'] . '% margin';
+		}
+		$lines[] = '';
+		$lines[] = 'Tools overdue: ' . $late;
+		$lines[] = 'Open support tickets: ' . $open;
+		$lines[] = '';
+		$lines[] = 'The sales report is attached. Open Dynamic Desk: ' . home_url( '/desk/' );
+		return implode( "\n", $lines );
+	}
+
+	/**
+	 * Service reminders, only for clients who agreed at handover: an email to the client (if we have one),
+	 * a "Service visit" lead for Sales to call, and the next date moved on.
+	 */
+	public static function service_reminders() {
+		global $wpdb;
+		$T    = soko_t( 'installs' );
+		$soon = gmdate( 'Y-m-d', strtotime( soko_today() . ' +7 days' ) );
+		$biz  = soko_setting( 'business' );
+		$mo   = (int) soko_setting( 'service_months', 6 );
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $T WHERE optin = 1 AND next_service IS NOT NULL AND next_service <= %s", $soon ), ARRAY_A ) as $i ) { // phpcs:ignore
+			if ( $i['reminded'] && $i['reminded'] >= gmdate( 'Y-m-d', strtotime( $i['next_service'] . ' -30 days' ) ) ) {
+				continue;
+			}
+			$c = $i['customer_id'] ? Soko_Ledger::customer( (int) $i['customer_id'] ) : null;
+			$d = soko_json( $i['data'] );
+			if ( $c && $c['email'] ) {
+				soko_mail( $c['email'], $biz . ': your system is due for a service', sprintf( "Hello %s,\n\nYour %s is due for its service around %s. We will call you to book a time, or reply to this email.\n\nYour warranty and service history: %s\n\n%s\n%s", strtok( (string) $c['name'], ' ' ), $d['system'] ? $d['system'] : 'solar system', date_i18n( 'j F', strtotime( $i['next_service'] ) ), home_url( '/installation/?c=' . $i['code'] ), $biz, soko_setting( 'phone' ) ) );
+			}
+			$wpdb->insert( soko_t( 'leads' ), array( 'name' => $c ? $c['name'] : 'Service visit', 'phone' => $c ? $c['phone'] : '', 'email' => $c ? $c['email'] : '', 'source' => 'Service reminder', 'kind' => 'Service', 'stage' => 'New', 'interest' => 'Service visit: ' . ( $d['system'] ? $d['system'] : 'installation JOB-' . $i['job_id'] ), 'customer_id' => (int) $i['customer_id'], 'next_action' => $i['next_service'], 'created' => soko_now(), 'updated' => soko_now() ) );
+			$wpdb->update( $T, array( 'reminded' => soko_today(), 'next_service' => $mo > 0 ? gmdate( 'Y-m-d', strtotime( $i['next_service'] . ' +' . $mo . ' months' ) ) : null ), array( 'id' => $i['id'] ) );
+			Soko_Ops::log( (int) $i['job_id'], 'service', 'Service reminder sent; visit lead created for Sales' );
+		}
+	}
+
 	public static function daily() {
 		global $wpdb;
 		Soko_Training::tidy();
@@ -83,10 +138,11 @@ final class Soko_Cron {
 			$from = gmdate( 'Y-m-d', strtotime( $today . ' -7 days' ) );
 			list( $bin, , $name ) = Soko_Reports::export( 'sales', $from, $yday, 'xlsx' );
 			$f = self::attach( $bin, $name );
-			$n = Soko_Reports::pl_numbers( $from, $yday );
-			soko_mail( self::to( 'weekly' ), $biz . ': weekly sales report', sprintf( "Last week's sales excl. VAT: %s\nGross profit: %s (%d%%)\n\nThe full report is attached as an Excel file.", soko_money( $n['sales'] ), soko_money( $n['gross'] ), $n['margin'] ), array(), array( $f ) );
+			soko_mail( self::to( 'weekly' ), $biz . ': weekly summary', self::weekly_text( $from, $yday ), array(), array( $f ) );
 			wp_delete_file( $f );
 		}
+
+		self::service_reminders();
 
 		if ( self::on( 'monthly' ) && '01' === current_time( 'd' ) ) {
 			$from = gmdate( 'Y-m-01', strtotime( $today . ' -1 month' ) );

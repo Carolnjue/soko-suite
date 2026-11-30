@@ -153,6 +153,7 @@ final class Soko_API {
 	public static function routes() {
 		Soko_Training::routes( self::NS );
 		Soko_Ops::routes( self::NS );
+		Soko_Portal::routes( self::NS );
 		$r = function ( $path, $methods, $cb, $perm ) {
 			register_rest_route( self::NS, $path, array( 'methods' => $methods, 'callback' => $cb, 'permission_callback' => $perm ) );
 		};

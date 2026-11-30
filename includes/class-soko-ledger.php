@@ -376,6 +376,9 @@ final class Soko_Ledger {
 			}
 		}
 		$d['pay_url'] = home_url( '/track/?doc=' . rawurlencode( $d['number'] ) . '&t=' . $d['token'] );
+		if ( 'quote' === $d['type'] && class_exists( 'Soko_Portal' ) ) {
+			$d['quote_url'] = Soko_Portal::quote_url( $d );
+		}
 		if ( 'invoice' === $d['type'] ) {
 			$d['advance'] = self::advance( $d );
 			$d['pending'] = (float) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(SUM(amount),0) FROM ' . soko_t( 'payments' ) . " WHERE doc_id = %d AND status = 'pending'", $d['id'] ) ); // phpcs:ignore
@@ -581,6 +584,10 @@ final class Soko_Ledger {
 	/** Where a line's income goes: kept from before, chosen on the line, the category's account, delivery to transport, else Sales. */
 	public static function line_account( $l, $prod, $desc, $old = '' ) {
 		$ok = self::income_accounts();
+		$adv = Soko_Accounts::code( 'advance' );
+		if ( ( ! empty( $l['income_account'] ) && (string) $l['income_account'] === $adv ) || $old === $adv ) {
+			return $adv; // deposits and "less deposit" lines sit in Income received in advance
+		}
 		if ( ! empty( $l['income_account'] ) && isset( $ok[ (string) $l['income_account'] ] ) ) {
 			return (string) $l['income_account'];
 		}
@@ -769,17 +776,18 @@ final class Soko_Ledger {
 		if ( ! empty( $q['meta']['invoice_id'] ) ) {
 			return self::doc( $q['meta']['invoice_id'] );
 		}
+		$less = ! empty( $q['meta']['install'] ) ? Soko_Portal::less_deposit_lines( $q ) : array();
 		$inv = self::save_doc(
 			array(
 				'type'        => 'invoice',
 				'customer_id' => $q['customer_id'],
 				'date'        => $date ? $date : soko_today(),
-				'lines'       => $q['lines'],
+				'lines'       => array_merge( $q['lines'], $less ),
 				'notes'       => $q['notes'],
 				'parent_id'   => $q['id'],
 				'currency'    => $q['currency'],
 				'rate'        => $q['rate'],
-				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit && empty( $q['meta']['advance'] ) ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), self::contact_meta( $q ), array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install' ) ) ), array( 'prepared_by' => ! empty( $q['meta']['prepared_by'] ) ? (int) $q['meta']['prepared_by'] : (int) $q['created_by'] ) ),
+				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit && ! $less && empty( $q['meta']['advance'] ) ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), $less ? array( 'kind' => 'balance' ) : array(), self::contact_meta( $q ), array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install' ) ) ), array( 'prepared_by' => ! empty( $q['meta']['prepared_by'] ) ? (int) $q['meta']['prepared_by'] : (int) $q['created_by'] ) ),
 			)
 		);
 		global $wpdb;
@@ -1126,7 +1134,7 @@ final class Soko_Ledger {
 					$parts[] = 'See your order ' . $par['number'] . ' online: ' . $par['pay_url'];
 				}
 			} elseif ( 'quote' === $doc['type'] ) {
-				$parts[] = 'To go ahead, reply to this email or call us and we will raise the invoice.';
+				$parts[] = 'See it and accept it online: ' . Soko_Portal::quote_url( $doc );
 			}
 			$parts[] = $name . "\n" . soko_setting( 'phone' );
 			$message = implode( "\n\n", $parts );

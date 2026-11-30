@@ -457,3 +457,4 @@ html[data-theme=dark] .drawer a:not(.btn),html[data-theme=dark] .notice a,html[d
 .pcrow em{font-style:normal;font-size:13px;color:var(--soft)}.pcrow b{font-family:Poppins,Inter,sans-serif}.pcrow small{color:var(--soft);font-size:12px;margin:0}
 @media (max-width:640px){.tline li{grid-template-columns:1fr;gap:0}.jfhead{flex-direction:column;align-items:flex-start}}
 .jfnote{display:flex;gap:8px;margin:6px 0 10px}.jfnote button{flex:none}
+.grid4{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:8px}@media (max-width:560px){.grid4{grid-template-columns:1.7fr .8fr .8fr .8fr;gap:5px}.grid4 input{padding:0 6px;font-size:15px}.grid4.tiny span{font-size:11px;line-height:1.2}}

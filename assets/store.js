@@ -509,6 +509,19 @@
     api('store/find', { method: 'POST', body: formData(findF) }).then(function (r) { if (r.found === false) { msg(findF, r.message); return; } location.href = r.url; }).catch(function (err) { msg(findF, err.message); });
   });
 
+  /* online quotation: accept */
+  var acc = $('[data-accept-form]');
+  if (acc) acc.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!check(acc)) return;
+    var b = formData(acc); b.agree = acc.querySelector('[name=agree]').checked ? 1 : 0;
+    if (!b.agree) { msg(acc, 'Tick that you accept the quotation and its terms.'); return; }
+    var btn = $('button', acc); btn.disabled = true;
+    api('public/quote-accept', { method: 'POST', body: b }).then(function (r) {
+      acc.innerHTML = '<p class="formok">' + esc(r.message) + '</p>' + (r.pay_url ? '<a class="btn b-sun" href="' + esc(r.pay_url) + '">See and pay the invoice</a>' : '');
+    }).catch(function (err) { btn.disabled = false; msg(acc, err.message); });
+  });
+
   /* installation page: report a problem, rate our work */
   [['[data-problem-form]', 'public/problem'], ['[data-review-form]', 'public/review']].forEach(function (x) {
     var f = $(x[0]);

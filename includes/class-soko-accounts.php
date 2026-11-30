@@ -278,7 +278,7 @@ class Soko_Accounts {
 			$v   = $l['vatable'] ? ( $incl ? $amt * $rate / ( 100 + $rate ) : $amt * $rate / 100 ) : 0;
 			$net = $incl ? $amt - $v : $amt;
 			$a   = (string) $l['income_account'];
-			$a   = $a && isset( $chart[ $a ] ) && 'income' === $chart[ $a ]['type'] ? $a : '4000';
+			$a   = $a && isset( $chart[ $a ] ) && ( 'income' === $chart[ $a ]['type'] || self::code( 'advance' ) === $a ) ? $a : '4000';
 			$inv[ $k ]['net']  += $net;
 			$inv[ $k ]['vat']  += $v;
 			$inv[ $k ]['acc'][ $a ] = ( isset( $inv[ $k ]['acc'][ $a ] ) ? $inv[ $k ]['acc'][ $a ] : 0 ) + $net;

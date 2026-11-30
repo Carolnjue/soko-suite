@@ -1274,3 +1274,8 @@ html[data-theme=dark] .netart .nn.hub{fill:#2c6fd1;stroke:#f7941d}html[data-them
 .chk{display:flex;gap:8px;align-items:flex-start;margin:4px 0 12px;font-size:14px}
 .formok{background:#ecf8f0;border:1px solid #bfe3cb;color:#155c30;border-radius:12px;padding:12px 14px}
 @media (max-width:760px){.ins-t{font-size:14px}.ins-t th:nth-child(3),.ins-t td:nth-child(3){white-space:nowrap}}
+.acct{display:grid;gap:18px;max-width:980px}
+.acct-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.acct-tabs a{padding:8px 14px;border:1px solid var(--line,#dbe3ef);border-radius:999px;text-decoration:none;font-weight:600;font-size:14px;color:var(--head,#0f2554);background:var(--card,#fff)}
+.acct-tabs a:hover{border-color:var(--head,#0f2554)}
+.acct .panel{scroll-margin-top:110px}

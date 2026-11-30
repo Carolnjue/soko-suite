@@ -42,7 +42,7 @@ final class Soko_Store {
 		add_rewrite_rule( '^shop/?$', $q . 'shop', 'top' );
 		add_rewrite_rule( '^shop/([^/]+)/?$', $q . 'shop&soko_arg=$matches[1]', 'top' );
 		add_rewrite_rule( '^product/([^/]+)/?$', $q . 'product&soko_arg=$matches[1]', 'top' );
-		foreach ( array( 'planner', 'cart', 'checkout', 'track', 'installation' ) as $r ) {
+		foreach ( array( 'planner', 'cart', 'checkout', 'track', 'installation', 'quote', 'account' ) as $r ) {
 			add_rewrite_rule( '^' . $r . '/?$', $q . $r, 'top' );
 		}
 		add_rewrite_rule( '^blog/?$', $q . 'blog', 'top' );
@@ -163,6 +163,18 @@ final class Soko_Store {
 			case 'track':
 				self::$title = 'Track your order | ' . soko_setting( 'business' );
 				self::track();
+				break;
+			case 'quote':
+				self::$title   = 'Your quotation | ' . soko_setting( 'business' );
+				self::$noindex = true;
+				header( 'X-Robots-Tag: noindex, nofollow' );
+				Soko_Portal::quote_page();
+				break;
+			case 'account':
+				self::$title   = 'Your account | ' . soko_setting( 'business' );
+				self::$noindex = true;
+				header( 'X-Robots-Tag: noindex, nofollow' );
+				Soko_Portal::account_page();
 				break;
 			case 'installation':
 				self::$title   = 'Your installation | ' . soko_setting( 'business' );

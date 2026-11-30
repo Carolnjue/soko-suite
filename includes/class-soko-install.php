@@ -162,6 +162,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '29', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_27' ), 27 );
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '30', '<' ) ) {
+				add_action( 'init', array( __CLASS__, 'upgrade_30' ), 28 );
+			}
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '26', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_26' ), 26 );
 			}
@@ -238,6 +241,20 @@ final class Soko_Install {
 		);
 		if ( $fix !== $json && is_array( json_decode( $fix, true ) ) ) {
 			Soko_Sections::remember( $site, 'Before truck card rewording' );
+			update_option( 'soko_site', json_decode( $fix, true ), false );
+		}
+	}
+
+	/** DB 30: no promise of round-the-clock support until the business confirms it. */
+	public static function upgrade_30() {
+		$site = get_option( 'soko_site' );
+		if ( ! is_array( $site ) || empty( $site['pages'] ) ) {
+			return;
+		}
+		$json = wp_json_encode( $site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		$fix  = str_replace( '"title":"Calls answered 24/7","text":"Our support line is answered day and night."', '"title":"Support after installation","text":"Call or WhatsApp us and we fix it by phone or with a visit."', $json );
+		if ( $fix !== $json && is_array( json_decode( $fix, true ) ) ) {
+			Soko_Sections::remember( $site, 'Before support card rewording' );
 			update_option( 'soko_site', json_decode( $fix, true ), false );
 		}
 	}

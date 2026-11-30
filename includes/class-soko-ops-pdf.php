@@ -459,7 +459,7 @@ final class Soko_Ops_PDF {
 		$pdf->SetX( 44 );
 		$pdf->SetFont( 'Helvetica', '', 8 );
 		self::rgb( $pdf, Soko_PDF::SOFT );
-		$pdf->MultiCell( 53, 4, self::t( 'The same code is on the label on your inverter. Support is answered 24/7.' ), 0, 'L' );
+		$pdf->MultiCell( 53, 4, self::t( 'The same code is on the label on your inverter.' ), 0, 'L' );
 		self::rgb( $pdf, self::NAVY, 'fill' );
 		$pdf->Rect( 0, 141, 105, 7, 'F' );
 		$pdf->SetXY( 0, 142.3 );
@@ -491,7 +491,7 @@ final class Soko_Ops_PDF {
 		$pdf->Cell( 21.5, 3, 'JOB-' . $j['id'], 0, 2 );
 		$pdf->SetFont( 'Helvetica', 'B', 5.6 );
 		$pdf->SetXY( 27, 17.5 );
-		$pdf->MultiCell( 21.5, 2.7, self::t( 'Support 24/7' . "\n" . $s['phone'] ), 0, 'L' );
+		$pdf->MultiCell( 21.5, 2.7, self::t( 'Support' . "\n" . $s['phone'] ), 0, 'L' );
 		self::rgb( $pdf, Soko_PDF::SUN, 'fill' );
 		$pdf->Rect( 0, 27, 50, 3, 'F' );
 		self::rgb( $pdf, self::NAVY );

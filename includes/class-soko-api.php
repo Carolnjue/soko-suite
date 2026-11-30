@@ -253,9 +253,9 @@ final class Soko_API {
 		}, self::perm( 'soko_reports' ) );
 		$r( '/team/doc-people', 'GET', function () {
 			$out = array();
-			foreach ( get_users( array( 'meta_key' => 'soko_doc_name', 'meta_compare' => '!=', 'meta_value' => '' ) ) as $u ) { // phpcs:ignore
-				if ( soko_is_staff( $u ) ) {
-					$out[] = array( 'id' => $u->ID, 'name' => get_user_meta( $u->ID, 'soko_doc_name', true ) );
+			foreach ( array_values( (array) soko_setting( 'preparers', array() ) ) as $i => $p ) {
+				if ( ! empty( $p['name'] ) ) {
+					$out[] = array( 'id' => -( $i + 1 ), 'name' => $p['name'] . ( ! empty( $p['mobile'] ) ? ', ' . $p['mobile'] : '' ) );
 				}
 			}
 			return $out;
@@ -1662,9 +1662,10 @@ final class Soko_API {
 			}
 		}
 		if ( isset( $pj['prepared_by'] ) ) {
-			$pb = (int) $pj['prepared_by'];
-			if ( $pb && ( ! soko_is_staff( get_userdata( $pb ) ) || '' === trim( (string) get_user_meta( $pb, 'soko_doc_name', true ) ) ) ) {
-				return new WP_Error( 'soko', 'Choose a team member who has a name for documents set in Team and access.', array( 'status' => 400 ) );
+			$pb   = (int) $pj['prepared_by'];
+			$preps = array_values( (array) soko_setting( 'preparers', array() ) );
+			if ( $pb && ( $pb > 0 || empty( $preps[ -$pb - 1 ]['name'] ) ) ) {
+				return new WP_Error( 'soko', 'Prepared by can only be one of the names set for documents.', array( 'status' => 400 ) );
 			}
 			$m['prepared_by'] = $pb;
 		}

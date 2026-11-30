@@ -1,6 +1,6 @@
 <?php
 /**
- * Operations: the job file, materials to jobs, job costing, job sheets, installations,
+ * Operations: the job file, materials to jobs, job costing, job cards, installations,
  * tools and equipment, damage and shortage reports, support tickets, supplier prices,
  * reviews and staff expense claims.
  *
@@ -584,9 +584,9 @@ final class Soko_Ops {
 		return array( 'message' => 'Saved.' );
 	}
 
-	/* ================================================================ job sheet and completion */
+	/* ================================================================ job card and completion */
 
-	/** The technician's job sheet: arrival, serial numbers, readings, photos, comment and signatures. */
+	/** The technician's job card: arrival, serial numbers, readings, photos, comment and signatures. */
 	public static function save_sheet( $req ) {
 		global $wpdb;
 		$id = (int) $req['id'];
@@ -600,7 +600,7 @@ final class Soko_Ops {
 		$b  = (array) $req->get_json_params();
 		$sh = is_array( $j['sheet'] ) ? $j['sheet'] : array();
 		$txt = function ( $v, $len = 500 ) { return sanitize_textarea_field( mb_substr( (string) $v, 0, $len ) ); };
-		foreach ( array( 'work' => 2000, 'comment' => 1000, 'client_name' => 120, 'tech_name' => 120 ) as $k => $len ) {
+		foreach ( array( 'work' => 2000, 'comment' => 1000, 'client_name' => 120, 'tech_name' => 120, 'requested_by' => 120 ) as $k => $len ) {
 			if ( isset( $b[ $k ] ) ) {
 				$sh[ $k ] = $txt( $b[ $k ], $len );
 			}
@@ -646,14 +646,14 @@ final class Soko_Ops {
 			}
 			if ( empty( $sh['signed_at'] ) ) {
 				$sh['signed_at'] = soko_now();
-				self::log( $id, 'signed', 'Job sheet signed by ' . $sh['client_name'] );
+				self::log( $id, 'signed', 'Job card signed by ' . $sh['client_name'] );
 			}
 		}
 		if ( ! empty( $b['paper'] ) && is_string( $b['paper'] ) ) {
-			$sh['paper'] = soko_rel( esc_url_raw( $b['paper'] ) ); // a photo of a signed paper sheet
+			$sh['paper'] = soko_rel( esc_url_raw( $b['paper'] ) ); // a photo of a signed paper job card
 			if ( empty( $sh['signed_at'] ) ) {
 				$sh['signed_at'] = soko_now();
-				self::log( $id, 'signed', 'Signed paper job sheet added' );
+				self::log( $id, 'signed', 'Signed paper job card added' );
 			}
 		}
 		$wpdb->update( soko_t( 'jobs' ), array( 'sheet' => wp_json_encode( $sh ), 'updated' => soko_now() ), array( 'id' => $id ) );
@@ -714,7 +714,7 @@ final class Soko_Ops {
 		}
 		$sh = is_array( $j['sheet'] ) ? $j['sheet'] : array();
 		if ( empty( $sh['signed_at'] ) && ! $req->get_param( 'without_sheet' ) ) {
-			return self::err( 'Get the job sheet signed by the client first (or add a photo of the signed paper sheet).' );
+			return self::err( 'Get the job card signed by the client first (or add a photo of the signed paper job card).' );
 		}
 		// What the quotation or invoice planned but the store never issued is issued on the completion date, so stock stays right.
 		$held = self::held( $id );
@@ -1614,7 +1614,7 @@ final class Soko_Ops {
 
 	/* ================================================================ customer reviews */
 
-	/** The technician records the client's comment and rating from the job sheet. */
+	/** The technician records the client's comment and rating from the job card. */
 	public static function review( $req ) {
 		global $wpdb;
 		$id = (int) $req['id'];
@@ -1760,7 +1760,7 @@ final class Soko_Ops {
 			}
 			self::send_pdf( 'card' === $w ? Soko_Ops_PDF::card( $j, $ins ) : Soko_Ops_PDF::sticker( $j, $ins ), ( 'card' === $w ? 'Warranty card ' : 'System label ' ) . 'JOB-' . $id );
 		}
-		self::send_pdf( 'sheet' === $w ? Soko_Ops_PDF::sheet( $j ) : Soko_Ops_PDF::job_report( $j ), ( 'sheet' === $w ? 'Job sheet ' : 'Job report ' ) . 'JOB-' . $id );
+		self::send_pdf( 'sheet' === $w ? Soko_Ops_PDF::sheet( $j ) : Soko_Ops_PDF::job_report( $j ), ( 'sheet' === $w ? 'Job card ' : 'Job report ' ) . 'JOB-' . $id );
 	}
 
 	public static function delivery_note_pdf( $req ) {

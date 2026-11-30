@@ -114,8 +114,22 @@
   K.toast = function (m, err) {
     var t = $('.toast'); if (!t) return;
     t.textContent = m; t.classList.toggle('err', !!err); t.classList.add('on');
+    t.onclick = function () { clearTimeout(tt); t.classList.remove('on'); };
     clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('on'); }, err ? 5000 : 3200);
   };
+
+  /* ---------------- every notice can be closed; dashboard alerts stay closed until they change ---------------- */
+  K.dismissed = function (key) { try { return (JSON.parse(localStorage.getItem('soko_dismiss') || '[]')).indexOf(key) > -1; } catch (e) { return false; } };
+  var addX = function (n) { if (n.querySelector(':scope > .nx')) return; n.classList.add('has-x'); n.insertAdjacentHTML('beforeend', '<button type="button" class="nx" aria-label="Close" title="Close">×</button>'); };
+  var scanX = function (root) { if (root.nodeType !== 1) return; if (root.matches && root.matches('.notice')) addX(root); $$('.notice', root).forEach(addX); };
+  new MutationObserver(function (ms) { ms.forEach(function (m) { [].forEach.call(m.addedNodes, scanX); }); }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', function (e) {
+    var x = e.target.closest && e.target.closest('.nx'); if (!x) return;
+    e.preventDefault(); e.stopPropagation();
+    var n = x.parentNode, key = n.getAttribute('data-dkey');
+    if (key) { try { var l = JSON.parse(localStorage.getItem('soko_dismiss') || '[]'); l.push(key); localStorage.setItem('soko_dismiss', JSON.stringify(l.slice(-50))); } catch (er) { } }
+    n.remove();
+  }, true);
 
   /* ---------------- drawer + modal ---------------- */
   K.drawer = function (title, body, foot, wide) {

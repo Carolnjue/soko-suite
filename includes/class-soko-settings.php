@@ -69,6 +69,11 @@ final class Soko_Settings {
 				array( 'upto' => 0, 'label' => '2 years' ),
 			),
 			'training_intake' => array( 'text' => 'Next group starts January', 'until' => '2027-01-31' ),
+			// Only these people may be named as "Prepared by" on quotations and invoices.
+			'preparers'       => array(
+				array( 'name' => 'James Gichinga', 'mobile' => '0720429976' ),
+				array( 'name' => 'Ndegwa Jecinter', 'mobile' => '0790787533' ),
+			),
 			'live_channel'    => '',
 			'margin_alert'    => 15,
 			'lock_minutes'    => 10,

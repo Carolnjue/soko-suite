@@ -1,4 +1,4 @@
-/* Dynamic Desk: operations (job file, job sheet, tools and equipment, damage and loss, support, supplier prices, claims, packing, board) */
+/* Dynamic Desk: operations (job file, job card, tools and equipment, damage and loss, support, supplier prices, claims, packing, board) */
 (function () {
   'use strict';
   var K = window.K, $ = K.$, $$ = K.$$, esc = K.esc, money = K.money, I = K.ICONS, ic = K.ic;
@@ -33,7 +33,7 @@
   var dataToFile = function (data, name) { var b = atob(data.split(',')[1]), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new File([a], name, { type: 'image/jpeg' }); };
   var here = function () { return new Promise(function (res) { if (!navigator.geolocation) return res(''); navigator.geolocation.getCurrentPosition(function (p) { res(p.coords.latitude.toFixed(5) + ',' + p.coords.longitude.toFixed(5)); }, function () { res(''); }, { timeout: 6000, maximumAge: 60000 }); }); };
 
-  /* ------------------------------------------------------------ offline queue for job sheets */
+  /* ------------------------------------------------------------ offline queue for job cards */
   var QK = 'soko_sheet_queue';
   var queue = function () { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch (e) { return []; } };
   var setQueue = function (q) { try { localStorage.setItem(QK, JSON.stringify(q)); return true; } catch (e) { K.toast('The phone is out of space for offline photos. Connect to send what is waiting.', true); return false; } };
@@ -48,7 +48,7 @@
       return K.api('jobs/' + item.job + '/sheet', { body: item.body });
     }).then(function () {
       var q2 = queue(); q2.shift(); setQueue(q2); flushing = false;
-      K.toast('Job sheet for JOB-' + item.job + ' sent.');
+      K.toast('Job card for JOB-' + item.job + ' sent.');
       K.flushSheets();
     }).catch(function () { flushing = false; });
   };
@@ -74,11 +74,11 @@
     if (tab) jfState.tab = tab;
     K.api('jobs/' + id + '/file').then(function (f) {
       var j = f.job, c = f.customer || {}, cs = f.costing;
-      var tabs = [['overview', 'Overview'], ['survey', 'Site survey'], ['materials', 'Materials'], ['sheet', 'Job sheet'], ['costs', 'Costs and claims'], ['support', 'Support']];
+      var tabs = [['overview', 'Overview'], ['survey', 'Site survey'], ['materials', 'Materials'], ['sheet', 'Job card'], ['costs', 'Costs and claims'], ['support', 'Support']];
       var dr = K.drawer(esc(j.title) + ' <small class="tiny">JOB-' + j.id + '</small>',
         '<div class="jfhead"><div><b>' + esc(c.name || 'No customer') + '</b><span>' + esc([j.location, j.size || (+j.kva ? K.num(j.kva) + ' kVA' : ''), j.techs].filter(Boolean).join(' · ')) + '</span></div><div>' + (j.completed ? K.badge('paid', 'Completed ' + ds(j.completed)) : K.badge('pending', j.stage)) + '</div></div>' +
         K.tabs('jf', tabs, jfState.tab) + '<div data-jfb></div>',
-        '<button class="btn" data-pdf="sheet">' + ic(I.dl) + 'Job sheet PDF</button>' + (cs ? '<button class="btn" data-pdf="report">' + ic(I.dl) + 'Job report</button>' : '') + (j.completed ? '<button class="btn" data-pdf="card">' + ic(I.dl) + 'Warranty card</button><button class="btn" data-pdf="sticker">' + ic(I.dl) + 'System label</button>' : '') +
+        '<button class="btn" data-pdf="sheet">' + ic(I.dl) + 'Job card PDF</button>' + (cs ? '<button class="btn" data-pdf="report">' + ic(I.dl) + 'Job report</button>' : '') + (j.completed ? '<button class="btn" data-pdf="card">' + ic(I.dl) + 'Warranty card</button><button class="btn" data-pdf="sticker">' + ic(I.dl) + 'System label</button>' : '') +
         (f.can_work && !j.completed ? '<button class="btn sun" data-done>' + ic(I.check) + 'Complete job</button>' : '') + (j.completed && (K.can('reports') || K.can('settings')) ? '<button class="btn" data-reopen>Reopen</button>' : ''), true);
       $$('[data-tabs="jf"] button', dr).forEach(function (b) { b.onclick = function () { jfState.tab = b.dataset.t; K.jobFile(id); }; });
       $$('[data-pdf]', dr).forEach(function (b) { b.onclick = function () { K.open('jobs/' + id + '/' + b.dataset.pdf + '.pdf'); }; });
@@ -86,7 +86,7 @@
       var done = $('[data-done]', dr);
       if (done) done.onclick = function () {
         var signed = j.sheet && j.sheet.signed_at;
-        var m = K.modal('Complete JOB-' + j.id, (signed ? '<p>The job sheet was signed by <b>' + esc(j.sheet.client_name) + '</b>.</p>' : '<div class="notice">The job sheet is not signed yet. Get it signed on the phone, or add a photo of the signed paper sheet on the Job sheet tab.</div>' + (K.can('reports') || K.can('settings') ? K.field('Complete without a signed sheet', 'without_sheet', 0, 'toggle') : '')) +
+        var m = K.modal('Complete JOB-' + j.id, (signed ? '<p>The job card was signed by <b>' + esc(j.sheet.client_name) + '</b>.</p>' : '<div class="notice">The job card is not signed yet. Get it signed on the phone, or add a photo of the signed paper job card on the Job card tab.</div>' + (K.can('reports') || K.can('settings') ? K.field('Complete without a signed job card', 'without_sheet', 0, 'toggle') : '')) +
           K.field('Completion date', 'date', K.today(), 'date', { hint: 'Materials used on the job are booked as cost on this date. Anything invoiced but not issued from the store is issued now.' }),
           '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go>Complete job</button>');
         $('[data-go]', m).onclick = function () { K.api('jobs/' + id + '/complete', { body: K.read(m) }).then(function (r) { K.closeModal(); K.toast(r.message); K.dirty = true; reload('overview'); }).catch(K.fail); };
@@ -137,7 +137,7 @@
         if (brk) brk.onclick = function () { K.reportDamage({ job_id: id, items: rows }); };
       }
 
-      /* ---- job sheet ---- */
+      /* ---- job card ---- */
       if (jfState.tab === 'sheet') sheetTab(body, f, reload);
 
       /* ---- site survey ---- */
@@ -181,7 +181,7 @@
     return '<div class="kpis jfk"><div class="kpi"><small>Agreed price (excl. VAT)</small><b>' + money(cs.agreed) + '</b><span class="tiny">from the ' + esc(cs.agreed_from || 'job') + '</span></div><div class="kpi"><small>Expected profit</small><b>' + money(cs.expected_profit) + '</b><span class="tiny">cost ' + money(cs.expected_cost) + '</span></div><div class="kpi"><small>Profit so far</small><b class="' + (good ? 'up' : 'down') + '">' + money(cs.actual_profit) + '</b><span class="tiny">cost ' + money(cs.actual_cost) + '</span></div><div class="kpi"><small>Margin</small><b class="' + (cs.margin_pct >= (+K.me.settings.margin_alert || 15) ? 'up' : 'down') + '">' + pct(cs.margin_pct) + '</b><span class="tiny">' + (cs.variance ? (cs.variance > 0 ? '+' : '') + money(cs.variance) + ' against expected' : 'as expected') + '</span></div></div>';
   };
 
-  /* ------------------------------------------------------------ job sheet tab: works on the phone, offline too */
+  /* ------------------------------------------------------------ job card tab: works on the phone, offline too */
   var sheetTab = function (body, f, reload) {
     var j = f.job, sh = j.sheet || {}, id = j.id, c = f.customer || {};
     var before = (sh.before || []).slice(), after = (sh.after || []).slice();
@@ -189,11 +189,11 @@
     var waiting = queue().filter(function (q) { return q.job === id; }).length;
     var rowsH = function (list, key, ph) { return '<div data-rows="' + key + '">' + (list.length ? list : [{ item: '', value: '' }]).map(function (r) { return '<div class="grid2 rrow"><input data-ri placeholder="' + ph[0] + '" value="' + esc(r.item) + '"><input data-rv placeholder="' + ph[1] + '" value="' + esc(r.value) + '"></div>'; }).join('') + '</div><button class="btn sm" type="button" data-addr="' + key + '">' + ic(I.plus) + 'Add a line</button>'; };
     var thumbs = function (list) { return list.map(function (p, i) { return '<figure><img src="' + esc(p.data || p.url) + '" alt=""><figcaption>' + (p.at ? ds(p.at) + ' ' + K.t(p.at) : '') + (p.data ? ' · waiting' : '') + '</figcaption>' + (f.can_work && !signed ? '<button type="button" class="btn ghost sm" data-rmph="' + i + '" aria-label="Remove photo">' + ic(I.x) + '</button>' : '') + '</figure>'; }).join(''); };
-    body.innerHTML = (waiting ? '<div class="notice">' + waiting + ' saved sheet' + (waiting > 1 ? 's are' : ' is') + ' waiting on this phone and will send when there is signal.</div>' : '') +
-      (signed ? '<div class="notice ok">Signed by ' + esc(sh.client_name) + ' on ' + d(sh.signed_at) + ' ' + K.t(sh.signed_at) + '.' + (c.phone ? ' <a target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(c.phone) + '?text=' + encodeURIComponent('Hello ' + String(c.name || '').split(' ')[0] + ', thank you. Your job sheet for JOB-' + id + ' is ready; we will also email it.') + '">Tell the client on WhatsApp</a>' : '') + '</div>' : '') +
+    body.innerHTML = (waiting ? '<div class="notice">' + waiting + ' saved job card' + (waiting > 1 ? 's are' : ' is') + ' waiting on this phone and will send when there is signal.</div>' : '') +
+      (signed ? '<div class="notice ok">Signed by ' + esc(sh.client_name) + ' on ' + d(sh.signed_at) + ' ' + K.t(sh.signed_at) + '.' + (c.phone ? ' <a target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(c.phone) + '?text=' + encodeURIComponent('Hello ' + String(c.name || '').split(' ')[0] + ', thank you. Your job card for JOB-' + id + ' is ready; we will also email it.') + '">Tell the client on WhatsApp</a>' : '') + '</div>' : '') +
       '<div class="box"><h3>On arrival</h3>' + (sh.arrived ? '<p>Arrived ' + d(sh.arrived) + ' ' + K.t(sh.arrived) + '</p>' : (f.can_work ? '<button class="btn sun" data-arr>I have arrived on site</button>' : '<p class="sub">Not recorded.</p>')) +
       '<div class="flabel">Before photos</div><div class="phgrid" data-ph="before">' + thumbs(before) + '</div>' + (f.can_work && !signed ? '<label class="btn sm">' + ic(I.plus) + 'Take or add photos<input type="file" accept="image/*" capture="environment" multiple hidden data-up="before"></label>' : '') + '</div>' +
-      '<div class="box"><h3>Work done</h3>' + K.field('Work description', 'work', sh.work || '', 'textarea', { ph: 'What was installed, changed or fixed' }) +
+      '<div class="box"><h3>Work done</h3>' + K.field('Requested by', 'requested_by', sh.requested_by || '', 'text', { ph: 'Who asked for the work, e.g. the facility manager' }) + K.field('Work description', 'work', sh.work || '', 'textarea', { ph: 'What was installed, changed or fixed' }) +
       '<div class="flabel">Serial numbers</div>' + rowsH(sh.serials || [], 'serials', ['Item, e.g. Inverter', 'Serial number']) +
       '<div class="flabel" style="margin-top:12px">Test readings at handover</div>' + rowsH(sh.readings || [], 'readings', ['Check, e.g. Battery charge', 'Reading']) +
       '<div class="flabel" style="margin-top:12px">After photos</div><div class="phgrid" data-ph="after">' + thumbs(after) + '</div>' + (f.can_work && !signed ? '<label class="btn sm">' + ic(I.plus) + 'Take or add photos<input type="file" accept="image/*" capture="environment" multiple hidden data-up="after"></label>' : '') + '</div>' +
@@ -202,7 +202,7 @@
       (signed ? '' : '<div class="flabel">Client signature</div><canvas class="sigpad" data-sig></canvas><button class="btn sm ghost" type="button" data-sigc>Clear</button>') +
       K.field('Client agrees to service reminders', 'optin', sh.optin ? 1 : 0, 'toggle', { hint: 'A reminder when the next service is due. Nothing else.' }) + '</div>' +
       (f.can_work ? '<div class="acts"><button class="btn" data-save>Save</button>' + (signed ? '' : '<button class="btn sun" data-sign>Client signs off</button>') + '</div>' : '') +
-      '<details class="tech"><summary>No phone on site? Use the paper sheet</summary><p class="sub">Print the blank sheet, fill it in by hand and get it signed, then add a photo of it here.</p><div class="acts"><button class="btn" data-paper>Print blank sheet</button>' + (f.can_work ? '<button class="btn" data-ppic>Add photo of signed sheet</button>' : '') + '</div>' + (sh.paper ? '<p class="tiny"><a target="_blank" rel="noopener" href="' + esc(sh.paper) + '">Signed paper sheet</a></p>' : '') + '</details>';
+      '<details class="tech"><summary>No phone on site? Use the paper job card</summary><p class="sub">Print the blank job card, fill it in by hand and get it signed, then add a photo of it here.</p><div class="acts"><button class="btn" data-paper>Print blank job card</button>' + (f.can_work ? '<button class="btn" data-ppic>Add photo of signed job card</button>' : '') + '</div>' + (sh.paper ? '<p class="tiny"><a target="_blank" rel="noopener" href="' + esc(sh.paper) + '">Signed paper job card</a></p>' : '') + '</details>';
     var sig = $('[data-sig]', body) ? pad($('[data-sig]', body)) : null;
     var sc = $('[data-sigc]', body); if (sc) sc.onclick = function () { sig.clear(); };
     $$('[data-addr]', body).forEach(function (b) { b.onclick = function () { $('[data-rows="' + b.dataset.addr + '"]', body).insertAdjacentHTML('beforeend', '<div class="grid2 rrow"><input data-ri><input data-rv></div>'); }; });
@@ -228,7 +228,7 @@
     });
     var collect = function () {
       var x = K.read(body), rows = function (key) { return $$('[data-rows="' + key + '"] .rrow', body).map(function (r) { return { item: $('[data-ri]', r).value.trim(), value: $('[data-rv]', r).value.trim() }; }).filter(function (r) { return r.item || r.value; }); };
-      return { work: x.work, comment: x.comment, client_name: x.client_name, tech_name: x.tech_name, optin: x.optin, serials: rows('serials'), readings: rows('readings'), before: lists.before, after: lists.after };
+      return { work: x.work, requested_by: x.requested_by, comment: x.comment, client_name: x.client_name, tech_name: x.tech_name, optin: x.optin, serials: rows('serials'), readings: rows('readings'), before: lists.before, after: lists.after };
     };
     var send = function (b, msg) {
       var pending = b.before.concat(b.after).some(function (p) { return p.data; });
@@ -246,10 +246,10 @@
       if (!b.client_name) { K.toast('Write the client\'s name.', true); return; }
       if (!sig || !sig.used()) { K.toast('Ask the client to sign in the box.', true); return; }
       b.client_sig = sig.data(); b.signed = 1;
-      send(b, 'Signed. The job sheet is on the job file.');
+      send(b, 'Signed. The job card is on the job file.');
     };
     $('[data-paper]', body).onclick = function () { K.open('jobs/' + id + '/sheet.pdf'); };
-    var pp = $('[data-ppic]', body); if (pp) pp.onclick = function () { K.pickImage().then(function (u) { if (u) K.api('jobs/' + id + '/sheet', { body: { paper: u } }).then(function () { K.toast('Signed paper sheet added.'); reload('sheet'); }).catch(K.fail); }); };
+    var pp = $('[data-ppic]', body); if (pp) pp.onclick = function () { K.pickImage().then(function (u) { if (u) K.api('jobs/' + id + '/sheet', { body: { paper: u } }).then(function () { K.toast('Signed paper job card added.'); reload('sheet'); }).catch(K.fail); }); };
   };
 
   /* ------------------------------------------------------------ site survey: what the technician finds before the quotation */
@@ -543,8 +543,8 @@
   if (baseHome) K.V.home = function (v, arg) {
     baseHome(v, arg);
     var wants = [];
-    if (K.can('equipment')) wants.push(K.api('equipment').then(function (r) { var late = r.filter(function (e) { return +e.overdue; }); return late.length ? '<a class="notice" href="#equipment" style="display:block;text-decoration:none">' + late.length + ' tool' + (late.length > 1 ? 's are' : ' is') + ' overdue: ' + esc(late.slice(0, 3).map(function (e) { return e.name + ' (' + e.holder + ')'; }).join(', ')) + (late.length > 3 ? '…' : '') + '</a>' : ''; }).catch(function () { return ''; }));
-    if (K.can('tickets')) wants.push(K.api('tickets').then(function (r) { var u = r.filter(function (t) { return t.priority === 'Urgent' && ['Fixed', 'Closed'].indexOf(t.status) < 0; }); return u.length ? '<a class="notice" href="#tickets" style="display:block;text-decoration:none">' + u.length + ' urgent support ticket' + (u.length > 1 ? 's' : '') + ' open.</a>' : ''; }).catch(function () { return ''; }));
+    if (K.can('equipment')) wants.push(K.api('equipment').then(function (r) { var late = r.filter(function (e) { return +e.overdue; }); var tx = late.length + ' overdue ' + late.map(function (e) { return e.id; }).join(','); return late.length && !K.dismissed(tx) ? '<a class="notice" data-dkey="' + esc(tx) + '" href="#equipment" style="display:block;text-decoration:none">' + late.length + ' tool' + (late.length > 1 ? 's are' : ' is') + ' overdue: ' + esc(late.slice(0, 3).map(function (e) { return e.name + ' (' + e.holder + ')'; }).join(', ')) + (late.length > 3 ? '…' : '') + '</a>' : ''; }).catch(function () { return ''; }));
+    if (K.can('tickets')) wants.push(K.api('tickets').then(function (r) { var u = r.filter(function (t) { return t.priority === 'Urgent' && ['Fixed', 'Closed'].indexOf(t.status) < 0; }); var tx = 'urgent ' + u.map(function (t) { return t.id; }).join(','); return u.length && !K.dismissed(tx) ? '<a class="notice" data-dkey="' + esc(tx) + '" href="#tickets" style="display:block;text-decoration:none">' + u.length + ' urgent support ticket' + (u.length > 1 ? 's' : '') + ' open.</a>' : ''; }).catch(function () { return ''; }));
     if (!wants.length) return;
     Promise.all(wants).then(function (parts) {
       var html = parts.join(''); if (!html) return;

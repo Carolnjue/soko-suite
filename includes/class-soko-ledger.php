@@ -729,10 +729,12 @@ final class Soko_Ledger {
 		$war   = isset( $meta['warranty'] ) && '' !== trim( (string) $meta['warranty'] ) ? trim( (string) $meta['warranty'] ) : self::warranty_text( $lines, isset( $meta['kva'] ) ? (float) $meta['kva'] : 0, isset( $meta['workmanship'] ) ? $meta['workmanship'] : '' );
 		$prep  = array();
 		if ( ! $web ) {
-			$pid = ! empty( $meta['prepared_by'] ) ? (int) $meta['prepared_by'] : (int) $uid;
-			$nm  = $pid ? trim( (string) get_user_meta( $pid, 'soko_doc_name', true ) ) : '';
-			if ( $nm ) {
-				$prep = array( 'id' => $pid, 'name' => $nm, 'mobile' => trim( (string) get_user_meta( $pid, 'soko_doc_mobile', true ) ) );
+			// Only the people listed in Settings can be named; anyone else leaves the document in the company's name.
+			$pid   = ! empty( $meta['prepared_by'] ) ? (int) $meta['prepared_by'] : 0;
+			$preps = array_values( (array) soko_setting( 'preparers', array() ) );
+			if ( $pid < 0 && ! empty( $preps[ -$pid - 1 ]['name'] ) ) {
+				$p    = $preps[ -$pid - 1 ];
+				$prep = array( 'id' => $pid, 'name' => (string) $p['name'], 'mobile' => isset( $p['mobile'] ) ? (string) $p['mobile'] : '' );
 			}
 		}
 		return array(

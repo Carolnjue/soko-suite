@@ -198,19 +198,19 @@ final class Soko_Ops_PDF {
 		if ( $pdf->GetY() > $pdf->GetPageHeight() - 50 - 41 ) { // heading and boxes stay together above the certification strip
 			$pdf->AddPage();
 		}
-		self::h( $pdf, 'Sign-off' );
+		self::h( $pdf, 'The above has been installed and completed successfully' );
 		$y = $pdf->GetY();
 		foreach ( array( array( 'Client', 'client_sig', 'client_name' ), array( 'Technician', 'tech_sig', 'tech_name' ) ) as $i => $s ) {
 			$x = 15 + $i * 92;
 			self::rgb( $pdf, self::TINT, 'fill' );
 			self::rgb( $pdf, self::LINE, 'draw' );
-			$pdf->Rect( $x, $y, 88, 30, 'DF' );
+			$pdf->Rect( $x, $y, 88, 26, 'DF' );
 			$f = ! empty( $sh[ $s[1] ] ) ? self::local( $sh[ $s[1] ] ) : '';
 			if ( $f ) {
-				self::img( $pdf, $f, $x + 4, $y + 2, 80, 16 );
+				self::img( $pdf, $f, $x + 4, $y + 1.5, 80, 13 );
 			}
-			$pdf->Line( $x + 4, $y + 19.5, $x + 84, $y + 19.5 );
-			$pdf->SetXY( $x + 4, $y + 20.5 );
+			$pdf->Line( $x + 4, $y + 15.5, $x + 84, $y + 15.5 );
+			$pdf->SetXY( $x + 4, $y + 16.5 );
 			$pdf->SetFont( 'Helvetica', 'B', 9 );
 			self::rgb( $pdf, Soko_PDF::INK );
 			$pdf->Cell( 80, 4.5, self::t( $s[0] . ( ! empty( $sh[ $s[2] ] ) ? ': ' . $sh[ $s[2] ] : '' ) ), 0, 2 );
@@ -218,7 +218,7 @@ final class Soko_Ops_PDF {
 			self::rgb( $pdf, Soko_PDF::SOFT );
 			$pdf->Cell( 80, 4, self::t( 0 === $i && ! empty( $sh['signed_at'] ) ? 'Signed ' . date_i18n( 'j M Y H:i', strtotime( $sh['signed_at'] ) ) : 'Name, signature and date' ), 0, 2 );
 		}
-		$pdf->SetY( $y + 33 );
+		$pdf->SetY( $y + 28 );
 	}
 
 	private static function customer( $j ) {
@@ -231,16 +231,17 @@ final class Soko_Ops_PDF {
 	public static function sheet( $j ) {
 		$sh  = is_array( $j['sheet'] ) ? $j['sheet'] : array();
 		$c   = self::customer( $j );
-		$pdf = self::page( 'JOB SHEET', array( 'Job no. JOB-' . $j['id'], 'Date ' . date_i18n( 'j M Y', strtotime( $j['date'] ? $j['date'] : soko_today() ) ) ) );
+		$pdf = self::page( 'JOB CARD', array( 'Job card no. JOB-' . $j['id'], 'Date ' . date_i18n( 'j M Y', strtotime( $j['date'] ? $j['date'] : soko_today() ) ) ) );
 		self::pairs( $pdf, array(
 			array( 'Client', $c ? $c['name'] : '' ),
 			array( 'Phone', $c ? soko_phone_display( $c['phone'] ) : '' ),
 			array( 'Site', $j['location'] ),
 			array( 'System', trim( $j['title'] . ( $j['size'] ? ', ' . $j['size'] : '' ) ) ),
 			array( 'Technicians', $j['techs'] ),
+			array( 'Requested by', ! empty( $sh['requested_by'] ) ? $sh['requested_by'] : ( empty( $sh['signed_at'] ) ? '______________________________' : '' ) ),
 			array( 'Arrived on site', ! empty( $sh['arrived'] ) ? date_i18n( 'j M Y H:i', strtotime( $sh['arrived'] ) ) : '' ),
 		) );
-		self::h( $pdf, 'Work done' );
+		self::h( $pdf, 'Work description' );
 		if ( ! empty( $sh['work'] ) ) {
 			self::para( $pdf, $sh['work'] );
 		} else {
@@ -303,7 +304,36 @@ final class Soko_Ops_PDF {
 			$pdf->Ln( 3 );
 		}
 		self::signatures( $pdf, $sh );
+		self::paylines( $pdf );
 		return $pdf->Output( 'S' );
+	}
+
+	/** Bank and paybill, as on the office's own job card. */
+	private static function paylines( $pdf ) {
+		$b  = (array) soko_setting( 'bank', array() );
+		$ln = array();
+		if ( ! empty( $b['account'] ) ) {
+			$ln[] = 'BANK: ' . $b['name'] . ', A/C Name: ' . $b['account_name'] . ', A/C No. ' . $b['account'];
+		}
+		if ( ! empty( $b['paybill'] ) ) {
+			$ln[] = 'M-PESA PAYBILL NO: ' . $b['paybill'] . ( ! empty( $b['paybill_account'] ) ? '  A/C NO. ' . $b['paybill_account'] : '' );
+		}
+		if ( ! $ln ) {
+			return;
+		}
+		// Sits just above the certification strip, as on the paper card, without starting a new page.
+		$top = $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) - 4.6 * count( $ln ) - 1;
+		if ( $pdf->GetY() > $top ) {
+			$pdf->AddPage();
+		}
+		$pdf->SetAutoPageBreak( false );
+		$pdf->SetY( $top );
+		$pdf->SetFont( 'Helvetica', 'B', 8.5 );
+		self::rgb( $pdf, Soko_PDF::INK );
+		foreach ( $ln as $l ) {
+			$pdf->Cell( 180, 4.6, self::t( $l ), 0, 1, 'C' );
+		}
+		$pdf->SetAutoPageBreak( true, $pdf->certs ? 47 : 20 );
 	}
 
 	/* ------------------------------------------------------------ job report */

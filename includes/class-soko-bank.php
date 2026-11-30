@@ -161,7 +161,20 @@ final class Soko_Bank {
 		}
 		// Already in the books on this account and not yet ticked.
 		$done = Soko_Accounts::reconciled( (string) $l['account'] );
-		foreach ( Soko_Accounts::postings() as $p ) {
+		$usd  = (string) $l['account'] === Soko_Accounts::code( 'bank_usd' );
+		if ( $usd ) {
+			// The USD statement is in dollars: compare with the dollar amounts of payments into this account.
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT p.id, p.amount, p.received, p.code, p.payer FROM ' . soko_t( 'payments' ) . " p WHERE p.currency = 'USD' AND p.method = %s AND p.status = 'matched'", $l['account'] ), ARRAY_A ) as $p ) { // phpcs:ignore
+				$k = 'payment:' . $p['id'] . ':' . $l['account'];
+				if ( isset( $done[ $k ] ) || isset( $used[ 'ledger:' . $k ] ) ) {
+					continue;
+				}
+				if ( abs( (float) $p['amount'] - $amt ) < 0.5 && $near( $p['received'], $l['date'], 10 ) ) {
+					$out[] = array( 'type' => 'ledger', 'id' => 0, 'key' => 'ledger:' . $k, 'ref' => $k, 'score' => 2, 'label' => 'In the books: USD ' . number_format( (float) $p['amount'], 2 ) . ' from ' . $p['payer'] . ' (' . date_i18n( 'j M', strtotime( $p['received'] ) ) . ')' );
+				}
+			}
+		}
+		foreach ( $usd ? array() : Soko_Accounts::postings() as $p ) {
 			if ( (string) $p[1] !== (string) $l['account'] ) {
 				continue;
 			}
@@ -176,7 +189,7 @@ final class Soko_Bank {
 		if ( $amt > 0 ) {
 			$D = soko_t( 'docs' );
 			$C = soko_t( 'customers' );
-			foreach ( (array) $wpdb->get_results( "SELECT d.id, d.number, d.total, d.paid, c.name FROM $D d LEFT JOIN $C c ON c.id = d.customer_id WHERE d.type = 'invoice' AND d.status <> 'void' AND d.paid < d.total - 0.5 ORDER BY d.id DESC LIMIT 500", ARRAY_A ) as $d ) { // phpcs:ignore
+			foreach ( (array) $wpdb->get_results( "SELECT d.id, d.number, d.total, d.paid, c.name FROM $D d LEFT JOIN $C c ON c.id = d.customer_id WHERE d.type = 'invoice' AND d.status <> 'void' AND d.currency = '" . ( $usd ? 'USD' : 'KES' ) . "' AND d.paid < d.total - 0.5 ORDER BY d.id DESC LIMIT 500", ARRAY_A ) as $d ) { // phpcs:ignore
 				$bal = round( $d['total'] - $d['paid'], 2 );
 				$hit = false !== strpos( $desc, strtoupper( $d['number'] ) ) || false !== strpos( $desc, preg_replace( '/\D/', '', $d['number'] ) . ' ' );
 				$nm  = (bool) array_intersect( $dw, self::words( $d['name'] ) );
@@ -221,11 +234,13 @@ final class Soko_Bank {
 			if ( ! $doc || 'invoice' !== $doc['type'] ) {
 				return new WP_Error( 'soko', 'That invoice is not available.', array( 'status' => 400 ) );
 			}
-			$p   = Soko_Ledger::record_payment( array( 'method' => $acc, 'code' => 'BNK-' . $l['id'], 'amount' => (float) $l['amount'], 'payer' => $doc['customer'] ? $doc['customer']['name'] : '', 'account_ref' => $doc['number'], 'doc_id' => $doc['id'], 'received' => $l['date'] . ' 12:00:00' ) );
+			$fx  = 'USD' === $doc['currency'] ? array( 'currency' => 'USD', 'rate' => (float) soko_setting( 'usd_rate', 0 ) > 0 ? (float) soko_setting( 'usd_rate', 0 ) : (float) $doc['rate'] ) : array();
+			$p   = Soko_Ledger::record_payment( $fx + array( 'method' => $acc, 'code' => 'BNK-' . $l['id'], 'amount' => (float) $l['amount'], 'payer' => $doc['customer'] ? $doc['customer']['name'] : '', 'account_ref' => $doc['number'], 'doc_id' => $doc['id'], 'received' => $l['date'] . ' 12:00:00' ) );
 			$key = 'payment:' . (int) $p['id'] . ':' . $acc;
 			$msg = 'Payment recorded on ' . $doc['number'] . ' and receipt issued.';
 		} elseif ( 'charge' === $type ) {
-			$wpdb->insert( soko_t( 'expenses' ), array( 'date' => $l['date'], 'category' => 'Bank and M-Pesa charges', 'description' => mb_substr( $l['description'], 0, 250 ), 'amount' => abs( (float) $l['amount'] ), 'vat' => 0, 'method' => $acc, 'reference' => 'BNK-' . $l['id'], 'user_id' => get_current_user_id(), 'created' => soko_now() ) );
+			$usdc = $acc === Soko_Accounts::code( 'bank_usd' );
+			$wpdb->insert( soko_t( 'expenses' ), array( 'date' => $l['date'], 'category' => 'Bank and M-Pesa charges', 'description' => mb_substr( $l['description'], 0, 250 ), 'amount' => abs( (float) $l['amount'] ), 'vat' => 0, 'method' => $acc, 'reference' => 'BNK-' . $l['id'], 'currency' => $usdc ? 'USD' : 'KES', 'rate' => $usdc ? max( 1, (float) soko_setting( 'usd_rate', 0 ) ) : 1, 'user_id' => get_current_user_id(), 'created' => soko_now() ) );
 			$key = 'expense:' . (int) $wpdb->insert_id . ':' . $acc;
 			$msg = 'Added as a bank charge.';
 		} elseif ( 'ignore' !== $type ) {

@@ -24,6 +24,90 @@ class Soko_Audit {
 		add_action( 'retrieve_password', array( __CLASS__, 'reset_asked' ), 10, 1 );
 		add_filter( 'rest_post_dispatch', array( __CLASS__, 'refused' ), 20, 3 );
 		add_action( 'soko_daily', array( __CLASS__, 'prune' ) );
+		add_action( 'set_logged_in_cookie', array( __CLASS__, 'new_token' ), 10, 6 );
+		add_action( 'init', array( __CLASS__, 'sid' ), 1 );
+		add_filter( 'rest_pre_dispatch', array( __CLASS__, 'guard_locked' ), 5, 3 );
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+	}
+
+	private static $token = null;
+	private static $sid   = null;
+
+	public static function new_token( $cookie, $expire, $expiration, $user_id, $scheme, $token ) {
+		self::$token = $token;
+		self::$sid   = null;
+	}
+
+	/** A short code for this sign-in session: every sign-in gets a new one, so actions can be traced to the sign-in they came from. */
+	public static function sid() {
+		if ( null !== self::$sid && '' !== self::$sid ) {
+			return self::$sid;
+		}
+		$t = self::$token ? self::$token : ( function_exists( 'wp_get_session_token' ) ? wp_get_session_token() : '' );
+		self::$sid = $t ? strtoupper( substr( hash( 'sha256', $t . wp_salt( 'auth' ) ), 0, 8 ) ) : '';
+		return self::$sid;
+	}
+
+	/* ---------------------------------------------------------------- screen lock */
+
+	private static function lock_key() {
+		return 'soko_lock_' . self::sid();
+	}
+
+	public static function is_locked() {
+		return self::sid() && is_user_logged_in() && get_transient( self::lock_key() );
+	}
+
+	public static function routes() {
+		register_rest_route( 'soko/v1', '/me/lock', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'lock' ), 'permission_callback' => 'is_user_logged_in' ) );
+		register_rest_route( 'soko/v1', '/me/unlock', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'unlock' ), 'permission_callback' => 'is_user_logged_in' ) );
+	}
+
+	public static function lock( $req ) {
+		$why = 'idle' === $req['why'] ? 'Locked after no use' : 'Locked by the user';
+		if ( ! self::is_locked() ) {
+			set_transient( self::lock_key(), 1, 2 * DAY_IN_SECONDS );
+			$u = wp_get_current_user();
+			self::add( 'locked', $u->ID, $u->user_login, $why );
+		}
+		return array( 'locked' => true );
+	}
+
+	public static function unlock( $req ) {
+		$u  = wp_get_current_user();
+		$pw = (string) $req['password'];
+		if ( ! self::is_locked() ) {
+			return array( 'ok' => true );
+		}
+		if ( '' === $pw || ! wp_check_password( $pw, $u->user_pass, $u->ID ) ) {
+			$k = 'soko_unlockfail_' . self::sid();
+			$n = (int) get_transient( $k ) + 1;
+			set_transient( $k, $n, HOUR_IN_SECONDS );
+			self::add( 'unlock_failed', $u->ID, $u->user_login, '' );
+			if ( $n >= 5 ) {
+				self::add( 'signout', $u->ID, $u->user_login, 'Signed out after 5 wrong passwords at the lock screen' );
+				delete_transient( self::lock_key() );
+				WP_Session_Tokens::get_instance( $u->ID )->destroy( wp_get_session_token() );
+				return new WP_Error( 'soko_locked_out', 'Signed out. Sign in again with your own password.', array( 'status' => 401 ) );
+			}
+			return new WP_Error( 'soko_unlock', 'That password is not right.', array( 'status' => 400 ) );
+		}
+		delete_transient( self::lock_key() );
+		delete_transient( 'soko_unlockfail_' . self::sid() );
+		self::add( 'unlocked', $u->ID, $u->user_login, 'Unlocked with the password' );
+		return array( 'ok' => true );
+	}
+
+	/** While the Desk is locked, nothing can be read or changed with this sign-in except unlocking it. */
+	public static function guard_locked( $result, $server, $req ) {
+		$r = $req->get_route();
+		if ( null !== $result || 0 !== strpos( $r, '/soko/v1/' ) || in_array( $r, array( '/soko/v1/me/unlock', '/soko/v1/me/lock' ), true ) ) {
+			return $result;
+		}
+		if ( self::is_locked() ) {
+			return new WP_Error( 'soko_locked', 'The Desk is locked. Enter your password to continue.', array( 'status' => 423 ) );
+		}
+		return $result;
 	}
 
 	public static function ip() {
@@ -64,6 +148,7 @@ class Soko_Audit {
 				'ip'      => self::ip(),
 				'agent'   => self::agent(),
 				'detail'  => mb_substr( (string) $detail, 0, 190 ),
+				'sid'     => self::sid(),
 				'created' => soko_now(),
 			)
 		);
@@ -130,16 +215,28 @@ class Soko_Audit {
 
 	/** Someone signed in tried to open or change something their role does not allow. */
 	public static function refused( $res, $server, $req ) {
-		if ( ! ( $res instanceof WP_REST_Response ) || 403 !== $res->get_status() || 0 !== strpos( $req->get_route(), '/soko/v1/' ) || ! is_user_logged_in() ) {
+		if ( ! ( $res instanceof WP_REST_Response ) || ! in_array( $res->get_status(), array( 403, 423 ), true ) || 0 !== strpos( $req->get_route(), '/soko/v1/' ) || ! is_user_logged_in() ) {
 			return $res;
 		}
+		$ev = 423 === $res->get_status() ? 'while_locked' : 'refused';
 		global $wpdb;
-		$what = $req->get_method() . ' ' . substr( $req->get_route(), 8 );
-		$dup  = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . soko_t( 'access' ) . " WHERE event = 'refused' AND user_id = %d AND detail = %s AND created >= %s LIMIT 1", get_current_user_id(), $what, gmdate( 'Y-m-d H:i:s', strtotime( soko_now() ) - 60 ) ) ); // phpcs:ignore
+		$what = self::what( $req );
+		$dup  = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . soko_t( 'access' ) . " WHERE event = %s AND user_id = %d AND detail = %s AND created >= %s LIMIT 1", $ev, get_current_user_id(), $what, gmdate( 'Y-m-d H:i:s', strtotime( soko_now() ) - 60 ) ) ); // phpcs:ignore
 		if ( ! $dup ) {
-			self::add( 'refused', get_current_user_id(), wp_get_current_user()->user_login, $what );
+			self::add( $ev, get_current_user_id(), wp_get_current_user()->user_login, $what );
 		}
 		return $res;
+	}
+
+	/** "Tried to open Expenses" in place of "GET /soko/v1/expenses". */
+	public static function what( $req ) {
+		$seg = explode( '/', trim( substr( $req->get_route(), 9 ), '/' ) );
+		$map = array( 'docs' => 'Sales and invoices', 'customers' => 'Customers', 'leads' => 'Leads', 'payments' => 'Payments', 'bank' => 'Bank', 'expenses' => 'Expenses', 'claims' => 'Staff claims', 'accounts' => 'Accounts', 'journal' => 'Journal', 'reports' => 'Reports', 'users' => 'Team and access', 'team' => 'Team', 'settings' => 'Settings', 'products' => 'Products and stock', 'purchases' => 'Purchases', 'suppliers' => 'Suppliers', 'jobs' => 'Installations', 'equipment' => 'Tools and equipment', 'incidents' => 'Damage and loss', 'tickets' => 'Support', 'partners' => 'Partner companies', 'training' => 'Training', 'site' => 'Site Studio', 'blog' => 'Blog', 'dashboard' => 'Dashboard', 'search' => 'Search', 'costing' => 'Job profit', 'activity' => 'Activity log', 'access-log' => 'Sign-in log', 'licences' => 'Licences', 'events' => 'Schedule', 'sprices' => 'Supplier prices', 'me' => 'Own account' );
+		$name = isset( $map[ $seg[0] ] ) ? $map[ $seg[0] ] : ucfirst( str_replace( '-', ' ', $seg[0] ) );
+		if ( isset( $seg[1] ) && ctype_digit( $seg[1] ) ) {
+			$name .= ' #' . $seg[1];
+		}
+		return ( 'GET' === $req->get_method() ? 'Tried to open ' : 'Tried to change ' ) . $name;
 	}
 
 	public static function prune() {
@@ -163,10 +260,10 @@ class Soko_Audit {
 				$v[] = $uid;
 			}
 			if ( 'problems' === $kind ) {
-				$w[] = "a.event IN ('failed','refused','reset_asked')";
+				$w[] = "a.event IN ('failed','refused','reset_asked','unlock_failed','while_locked')";
 			}
 			foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT a.*, u.display_name AS name FROM ' . soko_t( 'access' ) . " a LEFT JOIN {$wpdb->users} u ON u.ID = a.user_id WHERE " . implode( ' AND ', $w ) . ' ORDER BY a.id DESC LIMIT 1000', $v ), ARRAY_A ) as $r ) { // phpcs:ignore
-				$rows[] = array( 'at' => $r['created'], 'who' => $r['name'] ? $r['name'] : $r['login'], 'login' => $r['login'], 'event' => $r['event'], 'detail' => $r['detail'], 'ip' => $r['ip'], 'device' => self::device( $r['agent'] ) );
+				$rows[] = array( 'at' => $r['created'], 'who' => $r['name'] ? $r['name'] : $r['login'], 'login' => $r['login'], 'event' => $r['event'], 'detail' => $r['detail'], 'ip' => $r['ip'], 'device' => self::device( $r['agent'] ), 'sid' => $r['sid'] );
 			}
 		}
 		if ( 'actions' === $kind || '' === $kind ) {
@@ -177,7 +274,7 @@ class Soko_Audit {
 				$v[] = $uid;
 			}
 			foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT a.*, u.display_name AS name, u.user_login AS login FROM ' . soko_t( 'activity' ) . " a LEFT JOIN {$wpdb->users} u ON u.ID = a.user_id WHERE " . implode( ' AND ', $w ) . ' ORDER BY a.id DESC LIMIT 1000', $v ), ARRAY_A ) as $r ) { // phpcs:ignore
-				$rows[] = array( 'at' => $r['created'], 'who' => $r['name'] ? $r['name'] : 'System', 'login' => (string) $r['login'], 'event' => 'action', 'detail' => trim( $r['action'] . ( $r['ref'] ? ' (' . $r['ref'] . ')' : '' ) ), 'ip' => '', 'device' => '' );
+				$rows[] = array( 'at' => $r['created'], 'who' => $r['name'] ? $r['name'] : 'System', 'login' => (string) $r['login'], 'event' => 'action', 'detail' => trim( $r['action'] . ( $r['ref'] ? ' (' . $r['ref'] . ')' : '' ) ), 'ip' => (string) $r['ip'], 'device' => $r['agent'] ? self::device( $r['agent'] ) : '', 'sid' => (string) $r['sid'] );
 			}
 		}
 		usort( $rows, function ( $a, $b ) { return strcmp( $b['at'], $a['at'] ); } );

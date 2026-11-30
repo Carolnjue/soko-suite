@@ -458,3 +458,14 @@ html[data-theme=dark] .drawer a:not(.btn),html[data-theme=dark] .notice a,html[d
 @media (max-width:640px){.tline li{grid-template-columns:1fr;gap:0}.jfhead{flex-direction:column;align-items:flex-start}}
 .jfnote{display:flex;gap:8px;margin:6px 0 10px}.jfnote button{flex:none}
 .grid4{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:8px}@media (max-width:560px){.grid4{grid-template-columns:1.7fr .8fr .8fr .8fr;gap:5px}.grid4 input{padding:0 6px;font-size:15px}.grid4.tiny span{font-size:11px;line-height:1.2}}
+/* screen lock */
+body.locked{overflow:hidden}
+body.locked #app{filter:blur(14px);pointer-events:none;user-select:none}
+.lockscreen{position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:20px}
+.lockbox{background:var(--card,#fff);color:var(--ink,#14213d);border-radius:16px;padding:28px 26px;width:100%;max-width:360px;box-shadow:0 20px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:12px;text-align:center}
+.lockbox .lklogo{height:44px;object-fit:contain;margin:0 auto 4px}
+.lockbox h2{margin:0;font-size:22px}
+.lockbox p{margin:0;font-size:14px;color:var(--muted,#55627a)}
+.lockbox input{width:100%;padding:12px 14px;border:1px solid var(--line,#cfd8e6);border-radius:10px;font-size:16px;background:var(--bg,#fff);color:inherit}
+.lockbox .lkerr{color:#b3261e;font-weight:600}
+.lockbox .lkout{font-size:13px;color:var(--muted,#55627a)}

@@ -955,6 +955,7 @@ final class Soko_Install {
 			ip varchar(45) NOT NULL DEFAULT '',
 			agent varchar(190) NOT NULL DEFAULT '',
 			detail varchar(190) NOT NULL DEFAULT '',
+			sid varchar(12) NOT NULL DEFAULT '',
 			created datetime NULL,
 			PRIMARY KEY  (id),
 			KEY user_id (user_id),
@@ -966,6 +967,9 @@ final class Soko_Install {
 			action varchar(190) NOT NULL DEFAULT '',
 			object varchar(60) NOT NULL DEFAULT '',
 			ref varchar(60) NOT NULL DEFAULT '',
+			ip varchar(45) NOT NULL DEFAULT '',
+			agent varchar(190) NOT NULL DEFAULT '',
+			sid varchar(12) NOT NULL DEFAULT '',
 			created datetime NULL,
 			PRIMARY KEY  (id)
 		) $c;";

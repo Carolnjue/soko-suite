@@ -43,6 +43,7 @@
       credentials: 'same-origin'
     }).then(function (r) {
       if (r.status === 401) { K.signedOut(); }
+      if (r.status === 423) { K.showLock(); }
       return r.text().then(function (t) {
         var j; try { j = JSON.parse(t); } catch (e) { j = { message: 'Something went wrong. Please try again.' }; }
         if (!r.ok && j && (j.code === 'rest_cookie_invalid_nonce' || j.code === 'rest_not_logged_in')) { K.signedOut(); var se = new Error('You have been signed out.'); se.status = 401; throw se; }
@@ -51,6 +52,38 @@
       });
     });
   };
+  /* ---- screen lock: after a few minutes without use, or by choice; only the person's own password opens it ---- */
+  var LK = 'soko_last_use';
+  K.touch = function () { try { localStorage.setItem(LK, String(Date.now())); } catch (e) {} K._last = Date.now(); };
+  K.lastUse = function () { var t = 0; try { t = +localStorage.getItem(LK) || 0; } catch (e) {} return Math.max(t, K._last || 0); };
+  K.lockNow = function (why) {
+    if (K._locked) return;
+    K.showLock();
+    fetch(D.api + 'me/lock', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': D.nonce }, body: JSON.stringify({ why: why || 'manual' }), credentials: 'same-origin' });
+  };
+  K.showLock = function () {
+    if (K._locked) return; K._locked = 1;
+    var o = document.createElement('div'); o.className = 'lockscreen'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
+    o.innerHTML = '<form class="lockbox" autocomplete="off"><img src="' + esc(D.logo || '') + '" alt="" class="lklogo"><h2>Desk locked</h2><p>Signed in as <b>' + esc(D.me_name || '') + '</b>. Enter your password to continue.</p>' +
+      '<input type="password" name="pw" placeholder="Password" aria-label="Password" autocomplete="current-password" required><p class="lkerr" hidden></p>' +
+      '<button class="btn pri" type="submit">Unlock</button><a href="' + esc(D.logout) + '" class="lkout">Not you? Sign out</a></form>';
+    document.body.appendChild(o); document.body.classList.add('locked');
+    var f = o.querySelector('form'), inp = f.pw, er = o.querySelector('.lkerr');
+    setTimeout(function () { inp.focus(); }, 50);
+    f.onsubmit = function (e) {
+      e.preventDefault(); er.hidden = true;
+      fetch(D.api + 'me/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': D.nonce }, body: JSON.stringify({ password: inp.value }), credentials: 'same-origin' }).then(function (r) { return r.json().then(function (j) { return [r.status, j]; }); }).then(function (x) {
+        if (x[0] === 200) { K._locked = 0; K.touch(); o.remove(); document.body.classList.remove('locked'); if (!K.me) location.reload(); else K.route(); return; }
+        if (x[0] === 401) { location.href = D.site + 'desk/login/'; return; }
+        er.textContent = (x[1] && x[1].message) || 'That password is not right.'; er.hidden = false; inp.value = ''; inp.focus();
+      }).catch(function () { er.textContent = 'No connection. Try again.'; er.hidden = false; });
+    };
+  };
+  (function idle() {
+    K.touch();
+    ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel'].forEach(function (ev) { document.addEventListener(ev, function () { if (!K._locked && (!K._last || Date.now() - K._last > 5000)) K.touch(); }, { passive: true, capture: true }); });
+    setInterval(function () { var m = +D.lock_min || 0; if (m > 0 && K.me && !K._locked && Date.now() - K.lastUse() > m * 60000) K.lockNow('idle'); }, 15000);
+  })();
   K.signedOut = function () { if (K._out) return; K._out = 1; K.toast('You have been signed out. Taking you to the sign-in page…', true); setTimeout(function () { location.href = D.site + 'desk/login/'; }, 1600); };
   K.fail = function (e) { if (K._out) return; K.toast(e && e.message ? e.message : 'Something went wrong.', true); if (e && e.status === 401) K.signedOut(); };
   /* text search that also finds phone numbers typed as 07…, +254… or 7… */
@@ -252,8 +285,9 @@
       e.stopPropagation();
       var b = $('[data-me]'), p = $('.menu-pop', b);
       if (p) { p.remove(); return; }
-      b.insertAdjacentHTML('beforeend', '<div class="menu-pop"><a href="' + esc(D.site) + '" target="_blank" rel="noopener">View website</a>' + (K.me.admin ? '<a href="' + esc(D.site) + 'wp-admin/">WordPress admin</a>' : '') + '<button data-pw>Change my password</button><button data-thm class="mthm">Light or dark mode</button><a href="' + esc(D.logout) + '">Sign out</a></div>');
+      b.insertAdjacentHTML('beforeend', '<div class="menu-pop"><a href="' + esc(D.site) + '" target="_blank" rel="noopener">View website</a>' + (K.me.admin ? '<a href="' + esc(D.site) + 'wp-admin/">WordPress admin</a>' : '') + '<button data-lock>Lock screen</button><button data-pw>Change my password</button><button data-thm class="mthm">Light or dark mode</button><a href="' + esc(D.logout) + '">Sign out</a></div>');
       $('[data-pw]', b).onclick = K.myPassword;
+      $('[data-lock]', b).onclick = function (ev) { ev.stopPropagation(); var pp = $('.menu-pop'); if (pp) pp.remove(); K.lockNow('manual'); };
       $('[data-thm]', b).onclick = function (ev) { ev.stopPropagation(); var pp = $('.menu-pop'); if (pp) pp.remove(); $('[data-themebtn]').click(); };
       $('[data-pw]', b).onclick = function (ev) { ev.stopPropagation(); var pp = $('.menu-pop'); if (pp) pp.remove(); K.myPassword(); };
     };
@@ -327,6 +361,7 @@
       K.refreshBadges();
       setInterval(K.refreshBadges, 60000);
     }).catch(function (e) {
+      if (e.status === 423) return;
       if (e.status === 401 || e.status === 403) { location.href = D.site + 'desk/login/'; return; }
       app.innerHTML = '<div class="boot"><b>Dynamic Desk could not start</b><span>' + esc(e.message) + '</span><a class="btn" href="">Try again</a></div>';
     });

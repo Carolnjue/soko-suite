@@ -205,6 +205,9 @@ function soko_log( $action, $object = '', $ref = '' ) {
 			'action'  => substr( (string) $action, 0, 190 ),
 			'object'  => substr( (string) $object, 0, 60 ),
 			'ref'     => substr( (string) $ref, 0, 60 ),
+			'ip'      => class_exists( 'Soko_Audit' ) ? Soko_Audit::ip() : '',
+			'agent'   => class_exists( 'Soko_Audit' ) ? Soko_Audit::agent() : '',
+			'sid'     => class_exists( 'Soko_Audit' ) ? Soko_Audit::sid() : '',
 			'created' => soko_now(),
 		)
 	);

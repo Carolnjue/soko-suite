@@ -162,6 +162,137 @@ final class Soko_Demo {
 			$wpdb->insert( soko_t( 'licences' ), array( 'name' => $l[0], 'holder' => $l[1], 'expires' => $day( -1 * $l[2] ), 'demo' => 1, 'created' => soko_now() ) );
 		}
 		update_option( 'soko_demo', 1 );
+		self::load_ops();
+	}
+
+	/**
+	 * Sample data for operations: one installation followed from quotation to warranty (deposit, materials,
+	 * job sheet, completion, claim, review), tools and equipment, support tickets, damage reports and supplier prices.
+	 */
+	public static function load_ops() {
+		global $wpdb;
+		if ( $wpdb->get_var( 'SELECT COUNT(*) FROM ' . soko_t( 'equipment' ) ) ) { // phpcs:ignore
+			return;
+		}
+		$day  = function ( $n ) { return gmdate( 'Y-m-d', strtotime( soko_today() . ' -' . (int) $n . ' days' ) ); };
+		$sku  = function ( $s ) { return Soko_Ledger::product_by_sku( $s ); };
+		$own  = get_users( array( 'role__in' => array( 'administrator', 'soko_owner' ), 'number' => 1 ) );
+		$uid  = $own ? (int) $own[0]->ID : 1;
+		$cust = $wpdb->get_results( 'SELECT id, name FROM ' . soko_t( 'customers' ) . ' WHERE demo = 1 ORDER BY id', ARRAY_A ); // phpcs:ignore
+		$sup  = $wpdb->get_col( 'SELECT id FROM ' . soko_t( 'suppliers' ) . ' WHERE demo = 1 ORDER BY id' ); // phpcs:ignore
+		if ( count( $cust ) < 3 || count( $sup ) < 3 || ! $sku( 'PV-585' ) || ! $sku( 'INV-H5' ) || ! $sku( 'LI-5' ) ) {
+			return;
+		}
+		$c = $cust[1];
+
+		// 1. An installation from quotation to warranty.
+		$panel = $sku( 'PV-585' );
+		$inv   = $sku( 'INV-H5' );
+		$bat   = $sku( 'LI-5' );
+		$prot  = $sku( 'ACC-PRO' );
+		$q = Soko_Ledger::save_doc( array( 'type' => 'quote', 'customer_id' => $c['id'], 'date' => $day( 24 ), 'status' => 'sent', 'demo' => 1, 'lines' => array_filter( array( array( 'product_id' => $panel['id'], 'qty' => 8 ), array( 'product_id' => $inv['id'], 'qty' => 1 ), array( 'product_id' => $bat['id'], 'qty' => 2 ), $prot ? array( 'product_id' => $prot['id'], 'qty' => 1 ) : null, array( 'description' => 'Installation and commissioning', 'qty' => 1, 'price' => 45000, 'vatable' => 1 ) ) ), 'meta' => array( 'project_type' => '5 kVA hybrid solar system', 'kva' => 5, 'install' => 1, 'advance' => array( 'type' => 'percent', 'value' => 60 ) ) ) );
+		$wpdb->insert( soko_t( 'jobs' ), array( 'customer_id' => $c['id'], 'title' => '5 kVA hybrid system, ' . $c['name'], 'stage' => 'Commissioned', 'techs' => 'Kevin O., Dennis M.', 'date' => $day( 6 ), 'location' => 'Runda, Nairobi', 'size' => '5 kVA', 'kva' => 5, 'checklist' => wp_json_encode( soko_setting( 'checklist' ) ), 'labour_days' => 2, 'demo' => 1, 'created' => $day( 24 ) . ' 10:00:00', 'updated' => soko_now() ) );
+		$jid = (int) $wpdb->insert_id;
+		$meta = $q['meta'];
+		$meta['accepted'] = array( 'name' => $c['name'], 'at' => $day( 22 ) . ' 19:40:00', 'ip' => '' );
+		$wpdb->update( soko_t( 'docs' ), array( 'job_id' => $jid, 'status' => 'accepted', 'meta' => wp_json_encode( $meta ) ), array( 'id' => $q['id'] ) );
+		$q   = Soko_Ledger::doc( $q['id'] );
+		$dep = Soko_Portal::deposit_invoice( $q, Soko_Ledger::advance( $q ), $day( 20 ) );
+		if ( ! is_wp_error( $dep ) ) {
+			$wpdb->update( soko_t( 'docs' ), array( 'demo' => 1 ), array( 'id' => $dep['id'] ) );
+			Soko_Ledger::record_payment( array( 'method' => 'mpesa', 'code' => 'TLD' . strtoupper( wp_generate_password( 7, false, false ) ), 'amount' => $dep['total'], 'payer' => strtoupper( $c['name'] ), 'account_ref' => $dep['number'], 'doc_id' => $dep['id'], 'received' => $day( 20 ) . ' 09:12:00', 'demo' => 1 ) );
+		}
+		$sh = array( 'plan_days' => 2, 'arrived' => $day( 7 ) . ' 08:40:00', 'work' => 'Mounted 8 × 585 W panels on the iron-sheet roof (north facing), installed the 5 kW hybrid inverter and two 5 kWh lithium batteries in the store room, protection and earthing, set up the inverter for grid priority with battery backup, and showed the client the app.', 'serials' => array( array( 'item' => 'Inverter', 'value' => 'H5K-2411-08821' ), array( 'item' => 'Battery 1', 'value' => 'LB5-2410-11402' ), array( 'item' => 'Battery 2', 'value' => 'LB5-2410-11417' ) ), 'readings' => array( array( 'item' => 'Battery state of charge', 'value' => '96%' ), array( 'item' => 'PV array voltage', 'value' => '402 V' ), array( 'item' => 'Earth resistance', 'value' => '3.1 Ω' ) ), 'comment' => 'Neat work and the team explained everything. Happy with the system.', 'client_name' => $c['name'], 'tech_name' => 'Kevin O.', 'signed_at' => $day( 6 ) . ' 16:20:00', 'optin' => 1 );
+		$wpdb->update( soko_t( 'jobs' ), array( 'sheet' => wp_json_encode( $sh ) ), array( 'id' => $jid ) );
+		foreach ( array( array( $panel, 8 ), array( $inv, 1 ), array( $bat, 2 ) ) as $m ) {
+			Soko_Ledger::move( $m[0]['id'], -1 * $m[1], 'Issued to job', 'JOB-' . $jid, true, (float) $m[0]['cost'], $day( 8 ), $jid );
+		}
+		if ( $prot ) {
+			Soko_Ledger::move( $prot['id'], -2, 'Issued to job', 'JOB-' . $jid, true, (float) $prot['cost'], $day( 8 ), $jid );
+			Soko_Ledger::move( $prot['id'], 1, 'Returned from job', 'JOB-' . $jid, true, (float) $prot['cost'], $day( 6 ), $jid );
+		}
+		$bal = Soko_Ledger::convert( $q['id'], false, $day( 6 ) );
+		if ( ! is_wp_error( $bal ) ) {
+			$wpdb->update( soko_t( 'docs' ), array( 'demo' => 1, 'job_id' => $jid, 'job_costed' => 1 ), array( 'id' => $bal['id'] ) );
+			$wpdb->update( soko_t( 'jobs' ), array( 'doc_id' => $bal['id'] ), array( 'id' => $jid ) );
+		}
+		$wpdb->insert( soko_t( 'expenses' ), array( 'date' => $day( 7 ), 'category' => 'Transport and fuel', 'description' => 'Fuel, Utawala to Runda and back (two days)', 'amount' => 3800, 'vat' => 0, 'method' => 'Staff claim', 'reference' => 'TLA' . strtoupper( wp_generate_password( 7, false, false ) ), 'job_id' => $jid, 'status' => 'Reimbursed', 'claimant' => $uid, 'user_id' => $uid, 'demo' => 1, 'created' => soko_now() ) );
+		$wpdb->insert( soko_t( 'expenses' ), array( 'date' => $day( 6 ), 'category' => 'Meals', 'description' => 'Lunch for the team on site', 'amount' => 1200, 'vat' => 0, 'method' => 'Staff claim', 'reference' => 'TLB' . strtoupper( wp_generate_password( 7, false, false ) ), 'job_id' => $jid, 'status' => 'Submitted', 'claimant' => $uid, 'user_id' => $uid, 'demo' => 1, 'created' => soko_now() ) );
+		$wpdb->update( soko_t( 'jobs' ), array( 'completed' => $day( 6 ) ), array( 'id' => $jid ) );
+		$ins = Soko_Ops::make_install( Soko_Ops::job( $jid ) );
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . soko_t( 'installs' ) . ' SET demo = 1 WHERE job_id = %d', $jid ) ); // phpcs:ignore
+		$wpdb->insert( soko_t( 'reviews' ), array( 'kind' => 'customer', 'job_id' => $jid, 'rating' => 5, 'comment' => 'Neat work and the team explained everything.', 'name' => $c['name'], 'consent' => 1, 'approved' => 1, 'user_id' => $uid, 'demo' => 1, 'created' => $day( 6 ) . ' 16:30:00' ) );
+		foreach ( array( array( 'Quotation accepted online by ' . $c['name'], 22, 'accepted' ), array( 'Materials issued from the store', 8, 'issue' ), array( 'Arrived on site', 7, 'arrived' ), array( 'Job sheet signed by ' . $c['name'], 6, 'signed' ), array( 'Job completed', 6, 'completed' ) ) as $l ) {
+			$wpdb->insert( soko_t( 'job_log' ), array( 'job_id' => $jid, 'kind' => $l[2], 'text' => $l[0], 'user_id' => $uid, 'created' => $day( $l[1] ) . ' 12:00:00' ) );
+		}
+
+		// 2. A survey on the job still at the survey stage.
+		$sj = (int) $wpdb->get_var( 'SELECT id FROM ' . soko_t( 'jobs' ) . " WHERE demo = 1 AND stage = 'Survey' ORDER BY id LIMIT 1" ); // phpcs:ignore
+		if ( $sj ) {
+			$wpdb->insert( soko_t( 'surveys' ), array( 'job_id' => $sj, 'data' => wp_json_encode( array( 'roof' => 'Concrete slab', 'orientation' => 'North, flat with frames', 'shading' => 'Water tank shades the east corner before 9 am', 'supply' => 'KPLC, frequent outages', 'bill' => '38,000', 'distance' => '22', 'earthing' => 'Existing earth, needs testing', 'access' => 'Ladder from the back stairs', 'appliances' => array( array( 'name' => 'Dental chairs', 'watts' => 600, 'qty' => 2, 'hours' => 6 ), array( 'name' => 'Compressor', 'watts' => 750, 'qty' => 1, 'hours' => 3 ), array( 'name' => 'Lights', 'watts' => 18, 'qty' => 20, 'hours' => 9 ), array( 'name' => 'Computers', 'watts' => 120, 'qty' => 3, 'hours' => 9 ) ), 'peak_w' => 2670, 'daily_wh' => 15690, 'suggest_kva' => 5 ) ), 'user_id' => $uid, 'demo' => 1, 'created' => $day( 2 ) . ' 11:00:00' ) );
+		}
+
+		// 3. Tools and equipment.
+		$open = $wpdb->get_col( 'SELECT id FROM ' . soko_t( 'jobs' ) . " WHERE demo = 1 AND completed IS NULL AND stage IN ('Installing','Scheduled') ORDER BY id" ); // phpcs:ignore
+		$eq = array(
+			array( 'EQ-001', 'Makita cordless drill 18 V', 'Power tool', 24000, 'Kevin O.', 1, -1 ),
+			array( 'EQ-002', 'Fluke multimeter 117', 'Meter or tester', 38000, 'Kevin O.', 1, -1 ),
+			array( 'EQ-003', 'Aluminium ladder 6 m', 'Ladder or access', 21000, 'Dennis M.', 0, 2 ),
+			array( 'EQ-004', 'Earth resistance tester', 'Meter or tester', 46000, '', 0, 0 ),
+			array( 'EQ-005', 'Safety harness set', 'PPE', 9500, '', 0, 0 ),
+			array( 'EQ-006', 'MC4 crimping tool kit', 'Hand tool', 7800, '', 0, 0 ),
+			array( 'EQ-007', 'Angle grinder 115 mm', 'Power tool', 8500, '', 0, 0 ),
+			array( 'EQ-008', 'Hard hats and gloves (set of 4)', 'PPE', 6000, '', 0, 0 ),
+		);
+		foreach ( $eq as $e ) {
+			$jobx = $e[4] && $open ? (int) $open[ $e[5] % count( $open ) ] : 0;
+			$wpdb->insert( soko_t( 'equipment' ), array( 'tag' => $e[0], 'name' => $e[1], 'kind' => $e[2], 'value' => $e[3], 'cond' => 'OK', 'holder' => $e[4], 'job_id' => $jobx, 'out_at' => $e[4] ? $day( 3 ) . ' 07:30:00' : null, 'due' => $e[4] ? $day( $e[6] ) : null, 'demo' => 1, 'created' => soko_now() ) );
+			if ( $e[4] ) {
+				$wpdb->insert( soko_t( 'equip_log' ), array( 'equip_id' => (int) $wpdb->insert_id, 'action' => 'out', 'holder' => $e[4], 'job_id' => $jobx, 'cond' => 'OK', 'note' => 'Due back ' . date_i18n( 'j M', strtotime( $day( $e[6] ) ) ), 'user_id' => $uid, 'created' => $day( 3 ) . ' 07:30:00' ) );
+			}
+		}
+
+		// 4. Damage and loss: panels broken on arrival from a supplier, a cable damaged on site.
+		$po = $wpdb->get_row( 'SELECT id, supplier_id FROM ' . soko_t( 'purchases' ) . " WHERE demo = 1 AND status = 'received' LIMIT 1", ARRAY_A ); // phpcs:ignore
+		if ( $po ) {
+			$wpdb->insert( soko_t( 'incidents' ), array( 'kind' => 'arrival', 'product_id' => $panel['id'], 'qty' => 2, 'cost' => 25800, 'supplier_id' => (int) $po['supplier_id'], 'purchase_id' => (int) $po['id'], 'note' => '2 panels with cracked glass in the delivery.', 'status' => 'Claim from supplier', 'date' => $day( 12 ), 'user_id' => $uid, 'demo' => 1, 'created' => soko_now() ) );
+		}
+		if ( $open ) {
+			$wpdb->insert( soko_t( 'incidents' ), array( 'kind' => 'site', 'job_id' => (int) $open[0], 'product_id' => $prot ? $prot['id'] : 0, 'qty' => 1, 'cost' => $prot ? (float) $prot['cost'] : 0, 'person' => 'Kevin O.', 'note' => 'Protection box cracked when the ladder slipped.', 'status' => 'Open', 'date' => $day( 1 ), 'user_id' => $uid, 'demo' => 1, 'created' => soko_now() ) );
+		}
+
+		// 5. Support tickets.
+		$tk = array(
+			array( $cust[4]['id'], 0, 'Inverter beeping and no power to the sockets since this morning.', 'Urgent', 'Open', 'Phone', 0, '' ),
+			array( $cust[2]['id'], 0, 'Battery runs down by 3 am; it used to last the night.', 'High', 'Visit booked', 'WhatsApp', 1, 'Dennis M.' ),
+			array( $c['id'], $jid, 'How do I see the battery level on the app?', 'Low', 'Fixed', 'Installation page', 3, 'Kevin O.' ),
+		);
+		foreach ( $tk as $t ) {
+			$cu = Soko_Ledger::customer( (int) $t[0] );
+			$id = Soko_Ops::new_ticket( array( 'customer_id' => $t[0], 'job_id' => $t[1], 'name' => $cu ? $cu['name'] : '', 'phone' => $cu ? $cu['phone'] : '', 'problem' => $t[2], 'priority' => $t[3], 'source' => $t[5], 'assigned' => $t[7] ) );
+			$upd = array( 'status' => $t[4], 'demo' => 1, 'created' => $day( $t[6] ) . ' 08:15:00' );
+			if ( 'Fixed' === $t[4] ) {
+				$upd['closed'] = $day( $t[6] ) . ' 10:05:00';
+			}
+			if ( 'Visit booked' === $t[4] ) {
+				$upd['visit'] = $day( -1 ) . ' 10:00:00';
+			}
+			$wpdb->update( soko_t( 'tickets' ), $upd, array( 'id' => $id ) );
+		}
+
+		// 6. Supplier prices and ratings.
+		$prices = array( array( $panel, array( 12900, 13400, 12600 ) ), array( $inv, array( 51000, 49500, 0 ) ), array( $bat, array( 86000, 0, 88500 ) ) );
+		foreach ( $prices as $pp ) {
+			foreach ( $pp[1] as $i => $pr ) {
+				if ( $pr ) {
+					$wpdb->insert( soko_t( 'sprices' ), array( 'supplier_id' => (int) $sup[ $i ], 'product_id' => $pp[0]['id'], 'item' => $pp[0]['name'], 'price' => $pr, 'date' => $day( 10 + $i * 6 ), 'source' => $i ? 'quoted' : 'received', 'ref' => 'DEMO-' . $i, 'demo' => 1, 'created' => soko_now() ) );
+				}
+			}
+		}
+		foreach ( array( array( 0, 4, 3, 4 ), array( 1, 5, 5, 3 ), array( 2, 3, 4, 5 ) ) as $r ) {
+			$wpdb->insert( soko_t( 'reviews' ), array( 'kind' => 'supplier', 'supplier_id' => (int) $sup[ $r[0] ], 'job_id' => $jid, 'quality' => $r[1], 'delivery' => $r[2], 'price' => $r[3], 'rating' => (int) round( ( $r[1] + $r[2] + $r[3] ) / 3 ), 'user_id' => $uid, 'demo' => 1, 'created' => soko_now() ) );
+		}
+		Soko_Accounts::flush();
 	}
 
 	public static function remove() {
@@ -187,6 +318,23 @@ final class Soko_Demo {
 
 		if ( $ids ) {
 			$wpdb->query( 'DELETE FROM ' . soko_t( 'lines' ) . ' WHERE doc_id IN (' . implode( ',', array_map( 'intval', $ids ) ) . ')' ); // phpcs:ignore
+		}
+		// Operations sample data: stock issued to sample jobs goes back, then the rows go.
+		$jobs = array_map( 'intval', (array) $wpdb->get_col( 'SELECT id FROM ' . soko_t( 'jobs' ) . ' WHERE demo = 1' ) ); // phpcs:ignore
+		if ( $jobs ) {
+			$jin = implode( ',', $jobs );
+			foreach ( $wpdb->get_results( 'SELECT product_id, SUM(qty) q FROM ' . soko_t( 'moves' ) . " WHERE job_id IN ($jin) GROUP BY product_id", ARRAY_A ) as $m ) { // phpcs:ignore
+				$wpdb->query( $wpdb->prepare( 'UPDATE ' . soko_t( 'products' ) . ' SET stock = stock - %f WHERE id = %d', $m['q'], $m['product_id'] ) ); // phpcs:ignore
+			}
+			$wpdb->query( 'DELETE FROM ' . soko_t( 'moves' ) . " WHERE job_id IN ($jin)" ); // phpcs:ignore
+			$wpdb->query( 'DELETE FROM ' . soko_t( 'job_log' ) . " WHERE job_id IN ($jin)" ); // phpcs:ignore
+		}
+		$eqs = array_map( 'intval', (array) $wpdb->get_col( 'SELECT id FROM ' . soko_t( 'equipment' ) . ' WHERE demo = 1' ) ); // phpcs:ignore
+		if ( $eqs ) {
+			$wpdb->query( 'DELETE FROM ' . soko_t( 'equip_log' ) . ' WHERE equip_id IN (' . implode( ',', $eqs ) . ')' ); // phpcs:ignore
+		}
+		foreach ( array( 'equipment', 'incidents', 'tickets', 'reviews', 'sprices', 'installs', 'surveys' ) as $t ) {
+			$wpdb->query( 'DELETE FROM ' . soko_t( $t ) . ' WHERE demo = 1' ); // phpcs:ignore
 		}
 		foreach ( array( 'docs', 'customers', 'payments', 'leads', 'jobs', 'events', 'expenses', 'suppliers', 'purchases', 'licences' ) as $t ) {
 			$wpdb->query( 'DELETE FROM ' . soko_t( $t ) . ' WHERE demo = 1' ); // phpcs:ignore

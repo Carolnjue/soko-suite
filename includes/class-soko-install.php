@@ -159,6 +159,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '21', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_21' ), 20 ); // after tables exist
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '22', '<' ) && get_option( 'soko_demo' ) ) {
+				add_action( 'init', array( 'Soko_Demo', 'load_ops' ), 30 ); // sample data for the new screens, removed with the rest
+			}
 			self::activate();
 		}
 		if ( get_option( 'soko_flush' ) ) {

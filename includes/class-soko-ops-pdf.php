@@ -38,7 +38,7 @@ final class Soko_Ops_PDF {
 		}
 		$pdf->certs    = array_slice( $certs, 0, 4 );
 		$pdf->certline = $pdf->certs ? (string) soko_setting( 'cert_line', '' ) : '';
-		$pdf->SetAutoPageBreak( true, $pdf->certs ? 50 : 20 );
+		$pdf->SetAutoPageBreak( true, $pdf->certs ? 47 : 20 );
 		$pdf->AddPage();
 		Soko_PDF::head( $pdf, $title, $right, array( 'legal' => $s['legal_name'], 'website' => $s['website'] ) );
 		return $pdf;
@@ -251,16 +251,17 @@ final class Soko_Ops_PDF {
 			}
 			$pdf->Ln( 3 );
 		}
-		$check = soko_json( $j['checklist'] );
-		if ( $check ) {
-			self::h( $pdf, 'Checklist' );
+		$done  = array_map( 'strval', (array) soko_json( $j['checklist'] ) );
+		$items = (array) soko_setting( 'checklist', array() );
+		if ( $done ) {
 			$rows = array();
-			foreach ( $check as $k => $v ) {
-				$label = is_array( $v ) ? ( isset( $v['label'] ) ? $v['label'] : $k ) : $k;
-				$done  = is_array( $v ) ? ! empty( $v['done'] ) : (bool) $v;
-				$rows[] = array( $label, $done ? 'Done' : '' );
+			foreach ( $items as $it ) {
+				$rows[] = array( $it, in_array( (string) $it, $done, true ) ? 'Done' : '' );
 			}
-			self::table( $pdf, array( 'Item', 'Done' ), $rows, array( 150, 30 ), array( 'L', 'C' ) );
+			if ( $rows ) {
+				self::h( $pdf, 'Checklist' );
+				self::table( $pdf, array( 'Item', 'Done' ), $rows, array( 150, 30 ), array( 'L', 'C' ) );
+			}
 		}
 		$ser = isset( $sh['serials'] ) ? (array) $sh['serials'] : array();
 		$rd  = isset( $sh['readings'] ) ? (array) $sh['readings'] : array();
@@ -413,7 +414,7 @@ final class Soko_Ops_PDF {
 		if ( ! empty( $d['workmanship'] ) ) {
 			$rows[] = array( 'Workmanship warranty (Dynamic Smart Systems)', $d['workmanship']['warranty'], $d['workmanship']['until'] );
 		}
-		foreach ( array_slice( (array) $d['components'], 0, 5 ) as $p ) {
+		foreach ( array_slice( array_values( array_filter( (array) $d['components'], function ( $p ) { return '' !== trim( (string) $p['warranty'] ); } ) ), 0, 5 ) as $p ) {
 			$rows[] = array( $p['item'] . ' (manufacturer)', $p['warranty'], $p['until'] );
 		}
 		foreach ( $rows as $i => $r ) {
@@ -589,6 +590,38 @@ final class Soko_Ops_PDF {
 			$out[] = array( $r['tag'], $r['name'], $r['holder'] ? $r['holder'] : 'In store', isset( $r['job'] ) ? (string) $r['job'] : '', $r['due'] ? date_i18n( 'j M', strtotime( $r['due'] ) ) . ( ! empty( $r['overdue'] ) ? ' (overdue)' : '' ) : '', $r['cond'] );
 		}
 		self::table( $pdf, array( 'Tag', 'Item', 'With', 'Job', 'Due back', 'Condition' ), $out, array( 20, 46, 32, 40, 24, 18 ) );
+		return $pdf->Output( 'S' );
+	}
+
+	/* ------------------------------------------------------------ purchase order */
+
+	public static function purchase_order( $po ) {
+		$sup   = Soko_Ledger::supplier( (int) $po['supplier_id'] );
+		$items = soko_json( $po['items'] );
+		$pdf   = self::page( 'PURCHASE ORDER', array( $po['number'], 'Date ' . date_i18n( 'j M Y', strtotime( $po['date'] ) ), $po['expected'] ? 'Needed by ' . date_i18n( 'j M Y', strtotime( $po['expected'] ) ) : '' ) );
+		self::pairs( $pdf, array(
+			array( 'Supplier', $sup ? $sup['name'] : '' ),
+			array( 'Contact', $sup ? trim( $sup['contact'] . ' ' . soko_phone_display( $sup['phone'] ) . ' ' . $sup['email'] ) : '' ),
+			array( 'Deliver to', soko_setting( 'pickup_address' ) ? soko_setting( 'pickup_address' ) : soko_setting( 'address' ) ),
+			array( 'Our reference', $po['number'] ),
+		) );
+		self::h( $pdf, 'Items' );
+		$rows  = array();
+		$total = 0;
+		foreach ( $items as $n => $l ) {
+			$a       = (float) $l['qty'] * (float) $l['cost'];
+			$total  += $a;
+			$rows[]  = array( (string) ( $n + 1 ), $l['name'], soko_num( $l['qty'] ), soko_money_exact( $l['cost'] ), soko_money_exact( $a ) );
+		}
+		$rows[] = array( '', 'Total' . ( (float) $po['vat'] > 0 ? ' (including VAT ' . soko_money_exact( $po['vat'] ) . ')' : '' ), '', '', soko_money_exact( $total ) );
+		self::table( $pdf, array( '#', 'Item', 'Qty', 'Unit price', 'Amount' ), $rows, array( 10, 90, 20, 30, 30 ), array( 'L', 'L', 'R', 'R', 'R' ) );
+		if ( ! empty( $po['notes'] ) ) {
+			self::h( $pdf, 'Notes' );
+			self::para( $pdf, $po['notes'] );
+		}
+		self::para( $pdf, 'Please quote ' . $po['number'] . ' on your delivery note and invoice. Items that arrive broken or short are recorded at receiving and claimed with a debit note.', 9 );
+		$pdf->Ln( 6 );
+		self::signatures( $pdf, array( 'client_name' => '', 'tech_name' => '' ) );
 		return $pdf->Output( 'S' );
 	}
 }

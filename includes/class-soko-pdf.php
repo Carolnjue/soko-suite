@@ -116,7 +116,7 @@ final class Soko_PDF {
 	const SUN  = array( 247, 148, 29 );
 
 	public static function t( $s ) {
-		$s = str_replace( array( '–', '—', '’', '‘', '“', '”', '•', '×', '²', '³' ), array( '-', '-', "'", "'", '"', '"', '-', 'x', '2', '3' ), (string) $s );
+		$s = str_replace( array( '–', '—', '’', '‘', '“', '”', '•', '×', '²', '³', 'Ω' ), array( '-', '-', "'", "'", '"', '"', '-', 'x', '2', '3', ' ohm' ), (string) $s );
 		$c = function_exists( 'iconv' ) ? @iconv( 'UTF-8', 'windows-1252//TRANSLIT', $s ) : $s; // phpcs:ignore
 		return false === $c ? $s : $c;
 	}
@@ -195,7 +195,7 @@ final class Soko_PDF {
 		}
 		$pdf->certs = array_slice( $certs, 0, 4 );
 		$pdf->certline = $pdf->certs ? (string) ( isset( $pr['certline'] ) ? $pr['certline'] : soko_setting( 'cert_line', '' ) ) : '';
-		$pdf->SetAutoPageBreak( true, $pdf->certs ? 50 : 20 );
+		$pdf->SetAutoPageBreak( true, $pdf->certs ? 47 : 20 );
 		$pdf->AddPage();
 		$sale  = in_array( $d['type'], array( 'quote', 'invoice' ), true );
 		$cod   = 'invoice' === $d['type'] && ! empty( $pr['terms'] ) && Soko_Ledger::is_cod( $pr['terms'] );
@@ -409,7 +409,7 @@ final class Soko_PDF {
 			}
 		}
 
-		$pdf->Ln( 6 );
+		$pdf->Ln( 3 );
 		if ( 'invoice' === $d['type'] && $d['balance'] > 0 && 'void' !== ( isset( $d['state'] ) ? $d['state'] : '' ) ) {
 			$pay = self::pay_lines( $d );
 			if ( ! $pay ) {
@@ -419,10 +419,15 @@ final class Soko_PDF {
 			// Work out the height first, so the box always holds its text.
 			$pdf->SetFont( 'Helvetica', '', 8 );
 			$url_lines = max( 1, (int) ceil( $pdf->GetStringWidth( $d['pay_url'] ) / 78 ) );
-			$hl = 8 + 5 * count( $pay );
+			$pdf->SetFont( 'Helvetica', '', 9.5 );
+			$hl = 8;
+			foreach ( $pay as $pl ) {
+				$hl += 5 * max( 1, (int) ceil( ( $pdf->GetStringWidth( self::t( $pl ) ) + 2 ) / 78 ) ); // long lines wrap in the 80 mm column
+			}
+			$pdf->SetFont( 'Helvetica', '', 8 );
 			$hr = 8 + 4 * $url_lines + 6;
 			$h  = max( $hl, $hr ) + 4;
-			if ( $pdf->GetY() + $h > 277 ) {
+			if ( $pdf->GetY() + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
 				$pdf->AddPage();
 			}
 			$y = $pdf->GetY();
@@ -448,7 +453,7 @@ final class Soko_PDF {
 			$pdf->MultiCell( 82, 4, self::t( $d['pay_url'] ), 0, 'L' );
 			$pdf->Link( 108, $ly, 82, $pdf->GetY() - $ly, $d['pay_url'] );
 			self::color( $pdf, self::INK );
-			$pdf->SetY( $y + $h + 4 );
+			$pdf->SetY( $y + $h + 2 );
 		}
 		if ( 'invoice' === $d['type'] && ! empty( $d['pending'] ) && $d['pending'] > 0 ) {
 			$pdf->SetFont( 'Helvetica', 'B', 9.5 );
@@ -471,7 +476,7 @@ final class Soko_PDF {
 		}
 		if ( $sale && $pr ) {
 			$war = trim( (string) ( isset( $pr['warranty'] ) ? $pr['warranty'] : '' ) );
-			$chq = trim( (string) ( isset( $pr['cheques'] ) ? $pr['cheques'] : '' ) );
+			$chq = ! empty( $pay ) ? '' : trim( (string) ( isset( $pr['cheques'] ) ? $pr['cheques'] : '' ) ); // already in the How to pay box
 			if ( $war || $chq ) {
 				$pdf->Ln( 2 );
 				$pdf->SetFont( 'Helvetica', '', 9 );
@@ -489,7 +494,7 @@ final class Soko_PDF {
 				$who = $prep ? $prep['name'] . ( ! empty( $prep['mobile'] ) ? ' on ' . soko_phone_display( soko_phone( $prep['mobile'] ) ) : '' ) . ' or the office on ' . $s['phone'] : 'us on ' . $s['phone'];
 				$pdf->Ln( 2 );
 				$pdf->SetFont( 'Helvetica', '', 9 );
-				$pdf->MultiCell( 0, 4.6, self::t( 'To accept, contact ' . $who . ' within the validity period; your invoice follows.' ) );
+				$pdf->MultiCell( 0, 4.6, self::t( 'To accept, use the link in our email to accept online, or contact ' . $who . ' within the validity period.' ) );
 			}
 			if ( $prep ) {
 				$pdf->Ln( 2 );
@@ -632,7 +637,8 @@ final class Soko_PDF {
 			$pay[] = 'Bank transfer reference: ' . $d['number'];
 		}
 		if ( $pay ) {
-			$pay[] = 'Cash: always ask for an official receipt';
+			$chq   = trim( (string) ( isset( $s['cheques_to'] ) ? $s['cheques_to'] : '' ) );
+			$pay[] = ( $chq ? 'Cheques: payable to ' . $chq . '. ' : '' ) . 'Cash: ask for an official receipt';
 		}
 		return $pay;
 	}

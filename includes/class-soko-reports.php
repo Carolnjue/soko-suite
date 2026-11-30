@@ -529,7 +529,7 @@ final class Soko_Reports {
 				$pr   = array_sum( wp_list_pluck( $rows, 'actual_profit' ) );
 				$ex   = array_sum( wp_list_pluck( $rows, 'expected_profit' ) );
 				$out['kpis'] = array( array( 'Jobs completed', count( $rows ) ), array( 'Agreed value', soko_money( $ag ) ), array( 'Profit', soko_money( $pr ) ), array( 'Margin', $ag ? round( $pr / $ag * 100, 1 ) . '%' : '-' ), array( 'Against expected', soko_money( $pr - $ex ) ) );
-				$out['sections'][] = array( 'title' => 'Jobs completed in the period (excluding VAT)', 'head' => array( 'Completed', 'Job', 'Customer', 'Agreed', 'Expected profit', 'Actual cost', 'Profit', 'Margin' ), 'rows' => array_map( function ( $r ) { return array( $r['completed'], $r['title'], $r['customer'], self::m( $r['agreed'] ), self::m( $r['expected_profit'] ), self::m( $r['actual_cost'] ), self::m( $r['actual_profit'] ), $r['margin_pct'] . '%' ); }, $rows ), 'align' => array( 'L', 'L', 'L', 'R', 'R', 'R', 'R', 'R' ), 'widths' => array( 20, 44, 30, 18, 18, 18, 18, 14 ) );
+				$out['sections'][] = array( 'title' => 'Jobs completed in the period (excluding VAT)', 'head' => array( 'Completed', 'Job', 'Customer', 'Agreed', 'Expected', 'Cost', 'Profit', 'Margin' ), 'rows' => array_map( function ( $r ) { return array( $r['completed'], $r['title'], $r['customer'], self::m( $r['agreed'] ), self::m( $r['expected_profit'] ), self::m( $r['actual_cost'] ), self::m( $r['actual_profit'] ), $r['margin_pct'] . '%' ); }, $rows ), 'align' => array( 'L', 'L', 'L', 'R', 'R', 'R', 'R', 'R' ), 'widths' => array( 20, 44, 30, 18, 18, 18, 18, 14 ) );
 				$out['chart'] = array_map( function ( $r ) { return array( 'label' => $r['title'], 'value' => $r['actual_profit'] ); }, array_slice( $rows, 0, 8 ) );
 				break;
 
@@ -666,9 +666,9 @@ final class Soko_Reports {
 						$rows[] = array( $name, 'Year ' . $y, self::m( $s ), self::m( $gp ), self::m( $o ), self::m( $gp - $o ) );
 					}
 				}
-				$out['kpis'] = array( array( 'Last 12 months sales', soko_money( $base ) ), array( 'Growth used', round( $g * 100 ) . '% a year (' . $gsrc . ')' ), array( 'Gross margin used', round( $gm * 100 ) . '%' ), array( 'Overheads, last 12 months', soko_money( $oh ) ) );
+				$out['kpis'] = array( array( 'Last 12 months sales', soko_money( $base ) ), array( 'Growth used', round( $g * 100 ) . '% a year' ), array( 'Gross margin used', round( $gm * 100 ) . '%' ), array( 'Overheads, last 12 months', soko_money( $oh ) ) );
 				$out['sections'][] = array( 'title' => 'Projection (estimates from the last 12 months; not a promise)', 'head' => array( 'Case', 'Year', 'Sales', 'Gross profit', 'Overheads', 'Net profit' ), 'rows' => $rows, 'align' => array( 'L', 'L', 'R', 'R', 'R', 'R' ), 'widths' => array( 26, 18, 34, 34, 34, 34 ) );
-				$out['sections'][] = array( 'title' => 'How it is worked out', 'head' => array( 'Assumption' ), 'rows' => array( array( 'Cautious: half the growth of the last year, overheads up 8% a year.' ), array( 'Expected: the same growth as the last year (between -20% and 60%), overheads up 7% a year.' ), array( 'Strong: one and a half times the growth plus 5 points, overheads up 6% a year.' ), array( 'Gross margin stays at the last 12 months\' level in every case.' ) ), 'align' => array( 'L' ), 'widths' => array( 180 ) );
+ 				$out['sections'][] = array( 'title' => 'How it is worked out', 'head' => array( 'Assumption' ), 'rows' => array( array( 'Growth: ' . round( $g * 100 ) . '% a year, ' . $gsrc . '.' ), array( 'Cautious: half the growth of the last year, overheads up 8% a year.' ), array( 'Expected: the same growth as the last year (between -20% and 60%), overheads up 7% a year.' ), array( 'Strong: one and a half times the growth plus 5 points, overheads up 6% a year.' ), array( 'Gross margin stays at the last 12 months\' level in every case.' ) ), 'align' => array( 'L' ), 'widths' => array( 180 ) );
 				$out['period'] = 'Based on the 12 months to ' . date_i18n( 'j M Y', strtotime( $end ) );
 				break;
 

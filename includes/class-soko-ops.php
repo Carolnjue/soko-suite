@@ -122,6 +122,7 @@ final class Soko_Ops {
 
 		$r( '/claims/(?P<id>\d+)\.pdf', 'GET', array( __CLASS__, 'claim_pdf' ), self::perm( array( 'soko_jobs', 'soko_expenses' ) ) );
 		$r( '/equipment/record\.pdf', 'GET', array( __CLASS__, 'equip_pdf' ), self::perm( array( 'soko_equipment', 'soko_settings' ) ) );
+		$r( '/purchases/(?P<id>\d+)/po\.pdf', 'GET', array( __CLASS__, 'po_pdf' ), self::perm( array( 'soko_purchases' ) ) );
 		$r( '/pack/(?P<id>\d+)/note\.pdf', 'GET', array( __CLASS__, 'delivery_note_pdf' ), self::perm( array( 'soko_sales', 'soko_stock' ) ) );
 
 		/* public: report a problem from the installation page; customer review */
@@ -1763,5 +1764,14 @@ final class Soko_Ops {
 			$rows = array_values( array_filter( $rows, function ( $r ) { return '' !== $r['holder']; } ) );
 		}
 		self::send_pdf( Soko_Ops_PDF::equipment_record( $rows, 'out' === $req->get_param( 'which' ) ? 'Tools and equipment out' : 'Equipment register' ), 'Equipment record ' . soko_today() );
+	}
+
+	public static function po_pdf( $req ) {
+		global $wpdb;
+		$po = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . soko_t( 'purchases' ) . ' WHERE id = %d', (int) $req['id'] ), ARRAY_A ); // phpcs:ignore
+		if ( ! $po ) {
+			return self::err( 'Order not found.', 404 );
+		}
+		self::send_pdf( Soko_Ops_PDF::purchase_order( $po ), 'Purchase order ' . $po['number'] );
 	}
 }

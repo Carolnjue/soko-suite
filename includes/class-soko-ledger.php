@@ -777,6 +777,11 @@ final class Soko_Ledger {
 			return self::doc( $q['meta']['invoice_id'] );
 		}
 		$less = ! empty( $q['meta']['install'] ) ? Soko_Portal::less_deposit_lines( $q ) : array();
+		$qmeta = array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install' ) ) );
+		if ( $less ) {
+			unset( $qmeta['advance'], $qmeta['terms'] ); // the deposit is already invoiced: this one is the balance, due now
+			$qmeta['terms'] = 'Balance due on completion';
+		}
 		$inv = self::save_doc(
 			array(
 				'type'        => 'invoice',
@@ -787,7 +792,7 @@ final class Soko_Ledger {
 				'parent_id'   => $q['id'],
 				'currency'    => $q['currency'],
 				'rate'        => $q['rate'],
-				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit && ! $less && empty( $q['meta']['advance'] ) ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), $less ? array( 'kind' => 'balance' ) : array(), self::contact_meta( $q ), array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install' ) ) ), array( 'prepared_by' => ! empty( $q['meta']['prepared_by'] ) ? (int) $q['meta']['prepared_by'] : (int) $q['created_by'] ) ),
+				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit && ! $less && empty( $q['meta']['advance'] ) ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), $less ? array( 'kind' => 'balance' ) : array(), self::contact_meta( $q ), $qmeta, array( 'prepared_by' => ! empty( $q['meta']['prepared_by'] ) ? (int) $q['meta']['prepared_by'] : (int) $q['created_by'] ) ),
 			)
 		);
 		global $wpdb;

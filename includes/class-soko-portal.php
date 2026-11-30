@@ -109,7 +109,8 @@ final class Soko_Portal {
 				'lines'       => $lines,
 				'notes'       => 'Deposit towards ' . $q['number'] . '. The balance is invoiced when the installation is completed.',
 				'parent_id'   => $q['id'],
-				'meta'        => array( 'kind' => 'deposit', 'quote' => $q['number'], 'percent' => $pct, 'prepared_by' => isset( $q['meta']['prepared_by'] ) ? $q['meta']['prepared_by'] : 0 ),
+				'due'         => $date,
+				'meta'        => array( 'kind' => 'deposit', 'quote' => $q['number'], 'percent' => $pct, 'terms' => 'Deposit, due on receipt', 'project_type' => isset( $q['meta']['project_type'] ) ? $q['meta']['project_type'] : '', 'prepared_by' => isset( $q['meta']['prepared_by'] ) ? $q['meta']['prepared_by'] : 0 ),
 			)
 		);
 		$wpdb->update( soko_t( 'docs' ), array( 'job_id' => (int) $q['job_id'] ), array( 'id' => $inv['id'] ) );

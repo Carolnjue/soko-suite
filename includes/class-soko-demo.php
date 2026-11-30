@@ -216,7 +216,7 @@ final class Soko_Demo {
 			$wpdb->update( soko_t( 'docs' ), array( 'demo' => 1, 'job_id' => $jid, 'job_costed' => 1 ), array( 'id' => $bal['id'] ) );
 			$wpdb->update( soko_t( 'jobs' ), array( 'doc_id' => $bal['id'] ), array( 'id' => $jid ) );
 		}
-		$wpdb->insert( soko_t( 'expenses' ), array( 'date' => $day( 7 ), 'category' => 'Transport and fuel', 'description' => 'Fuel, Utawala to Runda and back (two days)', 'amount' => 3800, 'vat' => 0, 'method' => 'Staff claim', 'reference' => 'TLA' . strtoupper( wp_generate_password( 7, false, false ) ), 'job_id' => $jid, 'status' => 'Reimbursed', 'claimant' => $uid, 'user_id' => $uid, 'demo' => 1, 'created' => soko_now() ) );
+		$wpdb->insert( soko_t( 'expenses' ), array( 'date' => $day( 7 ), 'category' => 'Transport and fuel', 'description' => 'Fuel, Utawala to Runda and back (two days)', 'amount' => 3800, 'vat' => 0, 'method' => 'Staff claim', 'reference' => 'TLA' . strtoupper( wp_generate_password( 7, false, false ) ), 'job_id' => $jid, 'status' => 'Approved', 'claimant' => $uid, 'user_id' => $uid, 'demo' => 1, 'created' => soko_now() ) );
 		$wpdb->insert( soko_t( 'expenses' ), array( 'date' => $day( 6 ), 'category' => 'Meals', 'description' => 'Lunch for the team on site', 'amount' => 1200, 'vat' => 0, 'method' => 'Staff claim', 'reference' => 'TLB' . strtoupper( wp_generate_password( 7, false, false ) ), 'job_id' => $jid, 'status' => 'Submitted', 'claimant' => $uid, 'user_id' => $uid, 'demo' => 1, 'created' => soko_now() ) );
 		$wpdb->update( soko_t( 'jobs' ), array( 'completed' => $day( 6 ) ), array( 'id' => $jid ) );
 		$ins = Soko_Ops::make_install( Soko_Ops::job( $jid ) );
@@ -225,6 +225,9 @@ final class Soko_Demo {
 		foreach ( array( array( 'Quotation accepted online by ' . $c['name'], 22, 'accepted' ), array( 'Materials issued from the store', 8, 'issue' ), array( 'Arrived on site', 7, 'arrived' ), array( 'Job sheet signed by ' . $c['name'], 6, 'signed' ), array( 'Job completed', 6, 'completed' ) ) as $l ) {
 			$wpdb->insert( soko_t( 'job_log' ), array( 'job_id' => $jid, 'kind' => $l[2], 'text' => $l[0], 'user_id' => $uid, 'created' => $day( $l[1] ) . ' 12:00:00' ) );
 		}
+
+		// Sample money in the bank at the start, so the sample balance sheet reads like a real one.
+		$wpdb->insert( soko_t( 'journal' ), array( 'date' => $day( 90 ), 'memo' => 'Sample opening bank balance', 'ref' => 'DEMO', 'source' => 'demo', 'entries' => wp_json_encode( array( array( 'code' => '1020', 'debit' => 3500000, 'credit' => 0 ), array( 'code' => '3000', 'debit' => 0, 'credit' => 3500000 ) ) ), 'user_id' => $uid, 'created' => soko_now() ) );
 
 		// 2. A survey on the job still at the survey stage.
 		$sj = (int) $wpdb->get_var( 'SELECT id FROM ' . soko_t( 'jobs' ) . " WHERE demo = 1 AND stage = 'Survey' ORDER BY id LIMIT 1" ); // phpcs:ignore
@@ -333,6 +336,7 @@ final class Soko_Demo {
 		if ( $eqs ) {
 			$wpdb->query( 'DELETE FROM ' . soko_t( 'equip_log' ) . ' WHERE equip_id IN (' . implode( ',', $eqs ) . ')' ); // phpcs:ignore
 		}
+		$wpdb->query( 'DELETE FROM ' . soko_t( 'journal' ) . " WHERE source = 'demo'" ); // phpcs:ignore
 		foreach ( array( 'equipment', 'incidents', 'tickets', 'reviews', 'sprices', 'installs', 'surveys' ) as $t ) {
 			$wpdb->query( 'DELETE FROM ' . soko_t( $t ) . ' WHERE demo = 1' ); // phpcs:ignore
 		}

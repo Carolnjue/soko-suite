@@ -156,6 +156,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '20', '<' ) ) {
 				self::upgrade_20();
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '21', '<' ) ) {
+				add_action( 'init', array( __CLASS__, 'upgrade_21' ), 20 ); // after tables exist
+			}
 			self::activate();
 		}
 		if ( get_option( 'soko_flush' ) ) {
@@ -172,6 +175,65 @@ final class Soko_Install {
 	 * 1.10 (DB 20): wording from the 29 Nov call, new site sections, bank details and roles.
 	 * Only exact old sentences are replaced and sections are added only when missing, so her own edits stay.
 	 */
+	/**
+	 * DB 21: job costing, operations and currency.
+	 * - New accounts take their usual codes unless the business already uses that code for something else;
+	 *   then the next free code in the same range is used and remembered in acct_codes.
+	 * - Existing quotations and invoices are linked to their job (job_id) so both deposit and balance count to it.
+	 * - Existing documents and payments are in KES at rate 1. Old invoices are never job costed, so closed months keep their figures.
+	 */
+	public static function upgrade_21() {
+		global $wpdb;
+		if ( get_option( 'soko_up21_done' ) ) {
+			return;
+		}
+		$custom = array_map( 'strval', array_keys( (array) get_option( 'soko_custom_accounts', array() ) ) );
+		$exp    = array_map( 'strval', array_values( (array) get_option( 'soko_expense_accounts', array() ) ) );
+		$taken  = array_merge( $custom, $exp );
+		$codes  = (array) soko_setting( 'acct_codes', array() );
+		$want   = array( 'bank_usd' => array( '1021', 1021, 1099 ), 'wip' => array( '1210', 1210, 1299 ), 'advance' => array( '2250', 2250, 2299 ), 'claims' => array( '2400', 2400, 2499 ), 'fx' => array( '4960', 4960, 4999 ), 'equip_loss' => array( '5150', 5150, 5199 ) );
+		$base   = array();
+		foreach ( Soko_Accounts::base() as $a ) {
+			if ( ! isset( $want[ $a[3] ] ) ) {
+				$base[] = (string) $a[0];
+			}
+		}
+		foreach ( $want as $key => $w ) {
+			if ( isset( $codes[ $key ] ) ) {
+				continue;
+			}
+			$c = (int) $w[0];
+			while ( $c <= $w[2] && ( in_array( (string) $c, $taken, true ) || in_array( (string) $c, $base, true ) ) ) {
+				$c++;
+			}
+			if ( (string) $c !== $w[0] && $c <= $w[2] ) {
+				$codes[ $key ] = (string) $c;
+			}
+			$taken[] = (string) $c;
+		}
+		Soko_Settings::save( array( 'acct_codes' => $codes ) );
+
+		$D = soko_t( 'docs' );
+		$J = soko_t( 'jobs' );
+		foreach ( (array) $wpdb->get_results( "SELECT id, doc_id FROM $J WHERE doc_id > 0", ARRAY_A ) as $j ) { // phpcs:ignore
+			$did = (int) $j['doc_id'];
+			$par = (int) $wpdb->get_var( $wpdb->prepare( "SELECT parent_id FROM $D WHERE id = %d", $did ) ); // phpcs:ignore
+			$ids = array_filter( array( $did, $par ) );
+			foreach ( (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM $D WHERE parent_id IN (" . implode( ',', array_map( 'intval', $ids ) ) . ') AND type IN (%s,%s)', 'quote', 'invoice' ) ) as $c ) { // phpcs:ignore
+				$ids[] = (int) $c;
+			}
+			$wpdb->query( "UPDATE $D SET job_id = " . (int) $j['id'] . ' WHERE job_id = 0 AND id IN (' . implode( ',', array_map( 'intval', array_unique( $ids ) ) ) . ')' ); // phpcs:ignore
+		}
+		foreach ( array( 'docs', 'payments', 'expenses' ) as $t ) {
+			$wpdb->query( 'UPDATE ' . soko_t( $t ) . " SET currency = 'KES' WHERE currency = '' OR currency IS NULL" ); // phpcs:ignore
+			$wpdb->query( 'UPDATE ' . soko_t( $t ) . ' SET rate = 1 WHERE rate = 0 OR rate IS NULL' ); // phpcs:ignore
+		}
+		// Expenses recorded before claims existed are paid expenses.
+		$wpdb->query( 'UPDATE ' . soko_t( 'expenses' ) . " SET status = 'Paid' WHERE status = '' OR status IS NULL" ); // phpcs:ignore
+		update_option( 'soko_up21_done', 1, false );
+		Soko_Accounts::flush();
+	}
+
 	public static function upgrade_20() {
 		$site = get_option( 'soko_site' );
 		if ( is_array( $site ) && ! empty( $site['pages'] ) ) {
@@ -614,6 +676,10 @@ final class Soko_Install {
 		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'docs' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			currency varchar(3) NOT NULL DEFAULT 'KES',
+			rate decimal(14,6) NOT NULL DEFAULT 1,
+			job_costed tinyint(1) NOT NULL DEFAULT 0,
 			type varchar(20) NOT NULL DEFAULT 'invoice',
 			number varchar(40) NOT NULL DEFAULT '',
 			customer_id bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -659,6 +725,9 @@ final class Soko_Install {
 		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'payments' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			currency varchar(3) NOT NULL DEFAULT 'KES',
+			rate decimal(14,6) NOT NULL DEFAULT 1,
+			amount_fx decimal(14,2) NOT NULL DEFAULT 0,
 			method varchar(20) NOT NULL DEFAULT 'mpesa',
 			code varchar(40) NOT NULL DEFAULT '',
 			amount decimal(14,2) NOT NULL DEFAULT 0,
@@ -691,6 +760,7 @@ final class Soko_Install {
 		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'moves' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			product_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			qty decimal(12,2) NOT NULL DEFAULT 0,
 			reason varchar(40) NOT NULL DEFAULT '',
@@ -715,6 +785,7 @@ final class Soko_Install {
 		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'purchases' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			number varchar(40) NOT NULL DEFAULT '',
 			supplier_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			status varchar(20) NOT NULL DEFAULT 'ordered',
@@ -733,6 +804,12 @@ final class Soko_Install {
 		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'expenses' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			cost_centre varchar(60) NOT NULL DEFAULT '',
+			status varchar(20) NOT NULL DEFAULT '',
+			claimant bigint(20) unsigned NOT NULL DEFAULT 0,
+			currency varchar(3) NOT NULL DEFAULT 'KES',
+			rate decimal(14,6) NOT NULL DEFAULT 1,
 			date date NULL,
 			category varchar(80) NOT NULL DEFAULT '',
 			description varchar(255) NOT NULL DEFAULT '',
@@ -771,6 +848,11 @@ final class Soko_Install {
 		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'jobs' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			kva decimal(10,2) NOT NULL DEFAULT 0,
+			completed date NULL,
+			sheet longtext NULL,
+			labour_days decimal(8,2) NOT NULL DEFAULT 0,
+			stage_at datetime NULL,
 			title varchar(190) NOT NULL DEFAULT '',
 			customer_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			doc_id bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -868,6 +950,7 @@ final class Soko_Install {
 		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'bank_lines' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			currency varchar(3) NOT NULL DEFAULT 'KES',
 			account varchar(10) NOT NULL DEFAULT '1020',
 			date date NULL,
 			description varchar(255) NOT NULL DEFAULT '',
@@ -881,6 +964,145 @@ final class Soko_Install {
 			PRIMARY KEY  (id),
 			KEY hash (hash)
 		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'equipment' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			tag varchar(40) NOT NULL DEFAULT '',
+			name varchar(190) NOT NULL DEFAULT '',
+			kind varchar(60) NOT NULL DEFAULT '',
+			cond varchar(20) NOT NULL DEFAULT 'OK',
+			value decimal(14,2) NOT NULL DEFAULT 0,
+			holder varchar(120) NOT NULL DEFAULT '',
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			out_at datetime NULL,
+			due date NULL,
+			notes text NULL,
+			demo tinyint(1) NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY tag (tag)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'equip_log' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			equip_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			action varchar(20) NOT NULL DEFAULT '',
+			holder varchar(120) NOT NULL DEFAULT '',
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			cond varchar(20) NOT NULL DEFAULT '',
+			note varchar(255) NOT NULL DEFAULT '',
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY equip_id (equip_id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'incidents' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			kind varchar(30) NOT NULL DEFAULT '',
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			equip_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			product_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			qty decimal(12,2) NOT NULL DEFAULT 0,
+			cost decimal(14,2) NOT NULL DEFAULT 0,
+			supplier_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			purchase_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			person varchar(120) NOT NULL DEFAULT '',
+			photo varchar(255) NOT NULL DEFAULT '',
+			note text NULL,
+			status varchar(30) NOT NULL DEFAULT 'Open',
+			date date NULL,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			demo tinyint(1) NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY job_id (job_id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'tickets' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			number varchar(30) NOT NULL DEFAULT '',
+			customer_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			name varchar(120) NOT NULL DEFAULT '',
+			phone varchar(30) NOT NULL DEFAULT '',
+			problem text NULL,
+			priority varchar(20) NOT NULL DEFAULT 'Normal',
+			status varchar(20) NOT NULL DEFAULT 'Open',
+			assigned varchar(120) NOT NULL DEFAULT '',
+			source varchar(30) NOT NULL DEFAULT 'Phone',
+			visit datetime NULL,
+			log longtext NULL,
+			closed datetime NULL,
+			demo tinyint(1) NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY job_id (job_id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'reviews' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			kind varchar(20) NOT NULL DEFAULT '',
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			supplier_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			rating tinyint(1) NOT NULL DEFAULT 0,
+			quality tinyint(1) NOT NULL DEFAULT 0,
+			delivery tinyint(1) NOT NULL DEFAULT 0,
+			price tinyint(1) NOT NULL DEFAULT 0,
+			comment text NULL,
+			name varchar(120) NOT NULL DEFAULT '',
+			consent tinyint(1) NOT NULL DEFAULT 0,
+			approved tinyint(1) NOT NULL DEFAULT 0,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			demo tinyint(1) NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY job_id (job_id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'sprices' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			supplier_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			product_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			item varchar(190) NOT NULL DEFAULT '',
+			price decimal(14,2) NOT NULL DEFAULT 0,
+			date date NULL,
+			source varchar(20) NOT NULL DEFAULT '',
+			ref varchar(60) NOT NULL DEFAULT '',
+			demo tinyint(1) NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY product_id (product_id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'installs' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			customer_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			code varchar(40) NOT NULL DEFAULT '',
+			data longtext NULL,
+			optin tinyint(1) NOT NULL DEFAULT 0,
+			next_service date NULL,
+			reminded date NULL,
+			demo tinyint(1) NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY code (code)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'surveys' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			lead_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			data longtext NULL,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			demo tinyint(1) NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'job_log' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			kind varchar(30) NOT NULL DEFAULT '',
+			text varchar(255) NOT NULL DEFAULT '',
+			ref varchar(60) NOT NULL DEFAULT '',
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY job_id (job_id)
+		) $c;";
 		foreach ( $sql as $q ) {
 			dbDelta( $q );
 		}
@@ -890,7 +1112,7 @@ final class Soko_Install {
 		foreach ( soko_roles() as $role => $def ) {
 			remove_role( $role );
 			// Uploading photos is for roles that add them: website, expenses (receipts) and installations.
-			$caps = array( 'read' => true, 'upload_files' => (bool) array_intersect( (array) $def[1], array( 'soko_site', 'soko_expenses', 'soko_jobs' ) ) );
+			$caps = array( 'read' => true, 'upload_files' => (bool) array_intersect( (array) $def[1], array( 'soko_site', 'soko_expenses', 'soko_jobs', 'soko_equipment', 'soko_support' ) ) );
 			foreach ( $def[1] as $cap ) {
 				$caps[ $cap ] = true;
 			}

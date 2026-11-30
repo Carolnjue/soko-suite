@@ -509,6 +509,20 @@
     api('store/find', { method: 'POST', body: formData(findF) }).then(function (r) { if (r.found === false) { msg(findF, r.message); return; } location.href = r.url; }).catch(function (err) { msg(findF, err.message); });
   });
 
+  /* installation page: report a problem, rate our work */
+  [['[data-problem-form]', 'public/problem'], ['[data-review-form]', 'public/review']].forEach(function (x) {
+    var f = $(x[0]);
+    if (!f) return;
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!check(f)) return;
+      var b = formData(f), btn = $('button', f);
+      if (f.querySelector('[name=consent]')) b.consent = f.querySelector('[name=consent]').checked ? 1 : 0;
+      btn.disabled = true;
+      api(x[1], { method: 'POST', body: b }).then(function (r) { f.innerHTML = '<p class="formok">' + esc(r.message) + '</p>'; }).catch(function (err) { btn.disabled = false; msg(f, err.message); });
+    });
+  });
+
   /* ---------------- product page ---------------- */
   var pdp = $('[data-product]');
   if (pdp) {

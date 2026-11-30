@@ -14,6 +14,7 @@ final class Soko_Store {
 	private static $desc  = '';
 	private static $image = '';
 	private static $jsonld = array();
+	private static $noindex = false;
 
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'rewrites' ) );
@@ -41,7 +42,7 @@ final class Soko_Store {
 		add_rewrite_rule( '^shop/?$', $q . 'shop', 'top' );
 		add_rewrite_rule( '^shop/([^/]+)/?$', $q . 'shop&soko_arg=$matches[1]', 'top' );
 		add_rewrite_rule( '^product/([^/]+)/?$', $q . 'product&soko_arg=$matches[1]', 'top' );
-		foreach ( array( 'planner', 'cart', 'checkout', 'track' ) as $r ) {
+		foreach ( array( 'planner', 'cart', 'checkout', 'track', 'installation' ) as $r ) {
 			add_rewrite_rule( '^' . $r . '/?$', $q . $r, 'top' );
 		}
 		add_rewrite_rule( '^blog/?$', $q . 'blog', 'top' );
@@ -162,6 +163,12 @@ final class Soko_Store {
 			case 'track':
 				self::$title = 'Track your order | ' . soko_setting( 'business' );
 				self::track();
+				break;
+			case 'installation':
+				self::$title   = 'Your installation | ' . soko_setting( 'business' );
+				self::$noindex = true;
+				header( 'X-Robots-Tag: noindex, nofollow' );
+				Soko_Ops::installation_page( isset( $_GET['c'] ) ? sanitize_text_field( wp_unslash( $_GET['c'] ) ) : '' ); // phpcs:ignore
 				break;
 			default:
 				self::not_found();
@@ -606,6 +613,7 @@ final class Soko_Store {
 <meta charset="<?php bloginfo( 'charset' ); ?>">
 <script>try{if(localStorage.getItem('soko_theme')==='dark')document.documentElement.setAttribute('data-theme','dark')}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1"><?php if ( ! has_site_icon() ) : ?><link rel="icon" type="image/png" href="<?php echo esc_url( SOKO_URL . 'assets/app/icon-192.png' ); ?>"><link rel="apple-touch-icon" href="<?php echo esc_url( SOKO_URL . 'assets/app/apple-touch.png' ); ?>"><?php endif; ?>
+<?php if ( self::$noindex ) : ?><meta name="robots" content="noindex, nofollow"><?php endif; ?>
 <?php if ( ! current_theme_supports( 'title-tag' ) ) : ?><title><?php echo esc_html( $title ); ?></title><?php endif; ?>
 <?php if ( $desc ) : ?><meta name="description" content="<?php echo esc_attr( $desc ); ?>"><?php endif; ?>
 <?php $home_share = in_array( self::$route, array( 'home', '' ), true ) || '/' === wp_parse_url( $canon, PHP_URL_PATH ); ?>

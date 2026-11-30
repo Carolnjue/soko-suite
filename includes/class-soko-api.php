@@ -152,6 +152,7 @@ final class Soko_API {
 
 	public static function routes() {
 		Soko_Training::routes( self::NS );
+		Soko_Ops::routes( self::NS );
 		$r = function ( $path, $methods, $cb, $perm ) {
 			register_rest_route( self::NS, $path, array( 'methods' => $methods, 'callback' => $cb, 'permission_callback' => $perm ) );
 		};
@@ -1554,8 +1555,9 @@ final class Soko_API {
 	}
 
 	public static function save_doc( $req ) {
-		$b  = $req->get_json_params();
-		$id = (int) $req['id'];
+		$b   = $req->get_json_params();
+		$id  = (int) $req['id'];
+		$cur = null;
 		if ( $id ) {
 			$cur = Soko_Ledger::doc( $id );
 			if ( $cur && 'invoice' === $cur['type'] && $cur['paid'] > 0 && ! current_user_can( 'manage_options' ) && ! soko_can( 'soko_settings' ) ) {
@@ -1701,6 +1703,17 @@ final class Soko_API {
 			$new = Soko_Ledger::totals( array_map( function ( $l ) { $l['price'] = isset( $l['price'] ) ? $l['price'] : 0; $l['qty'] = isset( $l['qty'] ) ? $l['qty'] : 0; return $l; }, (array) $b['lines'] ) );
 			if ( $new['total'] + 0.005 < (float) $cur['paid'] ) {
 				return new WP_Error( 'soko', sprintf( 'The new total (%s) is less than what has already been paid or credited (%s). Issue a credit note or refund instead.', soko_money_exact( $new['total'] ), soko_money_exact( $cur['paid'] ) ), array( 'status' => 400 ) );
+			}
+		}
+		if ( isset( $b['currency'] ) && 'USD' === strtoupper( (string) $b['currency'] ) ) {
+			if ( ! in_array( $b['type'] ?? ( $cur ? $cur['type'] : '' ), array( 'quote', 'invoice' ), true ) ) {
+				return new WP_Error( 'soko', 'Only quotations and invoices can be in US dollars.', array( 'status' => 400 ) );
+			}
+			if ( $id && $cur && (float) $cur['paid'] > 0 && 'USD' !== $cur['currency'] ) {
+				return new WP_Error( 'soko', 'This invoice already has payments in KES. Keep it in KES.', array( 'status' => 400 ) );
+			}
+			if ( (float) ( isset( $b['rate'] ) ? $b['rate'] : 0 ) <= 0 && (float) soko_setting( 'usd_rate', 0 ) <= 0 ) {
+				return new WP_Error( 'soko', 'Enter the USD rate (KES per US dollar) for this document, or set it in Settings.', array( 'status' => 400 ) );
 			}
 		}
 		$d = Soko_Ledger::save_doc( $b, $id );
@@ -2089,12 +2102,15 @@ final class Soko_API {
 						'stage'       => 'Survey',
 						'date'        => $pref,
 						'location'    => $d['customer'] ? trim( $d['customer']['address'] . ' ' . $d['customer']['county'] ) : '',
+						'kva'         => ! empty( $d['meta']['kva'] ) ? (float) $d['meta']['kva'] : 0,
 						'checklist'   => '[]',
 						'created'     => soko_now(),
 						'updated'     => soko_now(),
 					)
 				);
-				return array( 'message' => $pref ? 'Job created for the customer\'s preferred date, ' . date_i18n( 'j M Y', strtotime( $pref ) ) . '. Assign the team.' : 'Job created. Set the date and team.', 'job_id' => (int) $wpdb->insert_id );
+				$jid = (int) $wpdb->insert_id;
+				Soko_Ops::link_invoice( $d, $jid );
+				return array( 'message' => $pref ? 'Job created for the customer\'s preferred date, ' . date_i18n( 'j M Y', strtotime( $pref ) ) . '. Assign the team.' : 'Job created. Set the date and team.', 'job_id' => $jid );
 		}
 		return new WP_Error( 'soko', 'Unknown action.', array( 'status' => 400 ) );
 	}
@@ -2199,8 +2215,18 @@ final class Soko_API {
 		if ( $pending && ! $doc ) {
 			return new WP_Error( 'soko', 'Choose the invoice this payment is for, so it can be confirmed against the bank statement.', array( 'status' => 400 ) );
 		}
+		$fx = array();
+		if ( $doc && 'USD' === $doc['currency'] ) {
+			// A US dollar invoice is paid in US dollars into the USD account, at the rate on the day received.
+			$rate = (float) ( isset( $b['rate'] ) ? $b['rate'] : 0 );
+			$rate = $rate > 0 ? $rate : ( (float) soko_setting( 'usd_rate', 0 ) > 0 ? (float) soko_setting( 'usd_rate', 0 ) : (float) $doc['rate'] );
+			$fx   = array( 'currency' => 'USD', 'rate' => $rate );
+			if ( in_array( sanitize_key( $b['method'] ), array( 'bank', 'mpesa_bank', 'cheque', 'card' ), true ) ) {
+				$b['method'] = Soko_Accounts::code( 'bank_usd' );
+			}
+		}
 		$p   = Soko_Ledger::record_payment(
-			array(
+			$fx + array(
 				'pending'     => $pending,
 				'method'      => sanitize_key( $b['method'] ),
 				'code'        => isset( $b['code'] ) ? $b['code'] : '',
@@ -2396,6 +2422,7 @@ final class Soko_API {
 			'total'       => $total,
 			'vat'         => ! empty( $b['vat_included'] ) ? round( $total * soko_setting( 'vat_rate' ) / ( 100 + soko_setting( 'vat_rate' ) ), 2 ) : 0,
 			'notes'       => sanitize_textarea_field( isset( $b['notes'] ) ? $b['notes'] : '' ),
+			'job_id'      => isset( $b['job_id'] ) ? max( 0, (int) $b['job_id'] ) : 0,
 		);
 		$id = (int) $req['id'];
 		if ( $id ) {
@@ -2700,6 +2727,18 @@ final class Soko_API {
 		// Part of the order arrived: this order keeps what came, the rest moves to a new order still to arrive.
 		$items = soko_json( $po['items'] );
 		$got   = isset( $b['qty'] ) && is_array( $b['qty'] ) ? $b['qty'] : null;
+		$bad   = isset( $b['damaged'] ) && is_array( $b['damaged'] ) ? $b['damaged'] : array();
+		if ( $bad ) {
+			// Broken on arrival: only the good units come into stock; the broken ones stay owed on the rest order.
+			$got = $got ? $got : array();
+			foreach ( $items as $k => $l ) {
+				$d = isset( $bad[ $k ] ) ? max( 0, (float) $bad[ $k ] ) : 0;
+				if ( $d > 0 ) {
+					$arr       = isset( $got[ $k ] ) && '' !== $got[ $k ] ? (float) $got[ $k ] : (float) $l['qty'];
+					$got[ $k ] = max( 0, min( (float) $l['qty'], $arr ) - $d );
+				}
+			}
+		}
 		if ( $got ) {
 			$now_i  = array();
 			$rest_i = array();
@@ -2789,8 +2828,9 @@ final class Soko_API {
 				$wpdb->update( soko_t( 'purchases' ), array( 'paid' => (float) $po['paid'] + $now ), array( 'id' => $po['id'] ) );
 			}
 		}
+		$hurt = class_exists( 'Soko_Ops' ) ? Soko_Ops::after_receive( $po, $items, $bad, isset( $b['damage_note'] ) ? $b['damage_note'] : '', isset( $b['damage_photo'] ) ? $b['damage_photo'] : '', $when, isset( $rest_no ) ? $rest_no : '' ) : '';
 		soko_log( 'Received ' . $po['number'] . ' into stock', 'purchase', $po['number'] );
-		return array( 'message' => $po['number'] . ' received. Stock updated.' . ( ! empty( $rest_no ) ? ' The rest is now on ' . $rest_no . '.' : '' ) );
+		return array( 'message' => $po['number'] . ' received. Stock updated.' . ( ! empty( $rest_no ) ? ' The rest is now on ' . $rest_no . '.' : '' ) . $hurt );
 	}
 
 	/* ---- reports ---- */

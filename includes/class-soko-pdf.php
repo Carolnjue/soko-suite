@@ -28,63 +28,68 @@ final class Soko_PDF_Doc extends FPDF {
 	}
 	public $certline = '';
 	/** The certification banner: a navy heading with gold rules, one card per standard, and the closing line. */
-	public function iso_banner( $y ) {
-		$n   = count( $this->certs );
-		$gap = 4;
-		$w   = ( 180 - $gap * ( $n - 1 ) ) / $n;
-		$this->SetFont( 'Helvetica', 'B', 8.5 );
-		$this->SetTextColor( 15, 37, 84 );
-		$t  = 'CERTIFIED MANAGEMENT SYSTEMS';
-		$tw = $this->GetStringWidth( $t ) + 8;
-		$this->SetXY( 105 - $tw / 2, $y );
-		$this->Cell( $tw, 5, $t, 0, 0, 'C' );
-		$this->SetDrawColor( 201, 160, 54 );
-		$this->SetLineWidth( 0.4 );
-		$this->Line( 15, $y + 2.5, 105 - $tw / 2 - 2, $y + 2.5 );
-		$this->Line( 105 + $tw / 2 + 2, $y + 2.5, 195, $y + 2.5 );
-		$this->SetFillColor( 201, 160, 54 );
-		$this->Circle( 105 - $tw / 2 - 2, $y + 2.5, 0.7 );
-		$this->Circle( 105 + $tw / 2 + 2, $y + 2.5, 0.7 );
-		$this->SetLineWidth( 0.2 );
-		$cy = $y + 7.5;
-		foreach ( $this->certs as $i => $c ) {
-			$x = 15 + $i * ( $w + $gap );
-			$this->SetFillColor( 244, 247, 252 );
-			$this->SetDrawColor( 205, 214, 230 );
-			$this->Rect( $x, $cy, $w, 15, 'DF' );
-			$this->SetFillColor( 15, 37, 84 );
-			$this->Rect( $x, $cy, 1.2, 15, 'F' );
-			// badge
-			$bx = $x + 8.5;
-			$by = $cy + 7.5;
-			$this->SetFillColor( 15, 37, 84 );
-			$this->Circle( $bx, $by, 5.6 );
-			$this->SetDrawColor( 201, 160, 54 );
-			$this->SetLineWidth( 0.35 );
-			$this->Circle( $bx, $by, 4.7, 'D' );
-			$this->SetLineWidth( 0.2 );
-			preg_match( '/(\d{4,5})/', $c[0], $num );
-			$this->SetTextColor( 255, 255, 255 );
-			$this->SetFont( 'Helvetica', 'B', 6.2 );
-			$this->SetXY( $bx - 5, $by - 3.2 );
-			$this->Cell( 10, 3, 'ISO', 0, 2, 'C' );
-			$this->SetFont( 'Helvetica', '', 5.2 );
-			$this->Cell( 10, 3, isset( $num[1] ) ? $num[1] : '', 0, 0, 'C' );
-			// text
-			$tx = $x + 16;
-			$this->SetXY( $tx, $cy + 2.4 );
-			$this->SetFont( 'Helvetica', 'B', 8 );
-			$this->SetTextColor( 15, 37, 84 );
-			$this->Cell( $w - 17, 3.8, Soko_PDF::t( $c[0] ), 0, 2 );
-			$this->SetFont( 'Helvetica', '', 7 );
-			$this->SetTextColor( 90, 103, 128 );
-			$this->MultiCell( $w - 17, 3.2, Soko_PDF::t( ucfirst( $c[1] ) ), 0, 'L' );
+	/** A certification seal: scalloped gold rosette, navy centre, "ISO" and the standard number. */
+	public function iso_seal( $cx, $cy, $r, $num, $year ) {
+		$this->SetFillColor( 214, 175, 74 );
+		for ( $i = 0; $i < 18; $i++ ) {
+			$a = $i * M_PI * 2 / 18;
+			$this->Circle( $cx + cos( $a ) * $r * 0.86, $cy + sin( $a ) * $r * 0.86, $r * 0.2 );
 		}
+		$this->Circle( $cx, $cy, $r * 0.88 );
+		$this->SetFillColor( 15, 37, 84 );
+		$this->Circle( $cx, $cy, $r * 0.74 );
+		$this->SetDrawColor( 214, 175, 74 );
+		$this->SetLineWidth( 0.22 );
+		$this->Circle( $cx, $cy, $r * 0.64, 'D' );
+		$this->SetTextColor( 255, 255, 255 );
+		$top = $cy - $r * ( $year ? 0.5 : 0.36 );
+		$this->SetFont( 'Helvetica', 'B', $r * 1.2 );
+		$this->SetXY( $cx - $r, $top );
+		$this->Cell( $r * 2, $r * 0.36, 'ISO', 0, 2, 'C' );
+		$this->SetFont( 'Helvetica', 'B', $r * ( strlen( $num ) > 4 ? 0.86 : 1.0 ) );
+		$this->SetTextColor( 238, 207, 128 );
+		$this->Cell( $r * 2, $r * 0.36, $num, 0, 2, 'C' );
+		if ( $year ) {
+			$this->SetFont( 'Helvetica', '', $r * 0.62 );
+			$this->SetTextColor( 200, 210, 230 );
+			$this->Cell( $r * 2, $r * 0.26, $year, 0, 0, 'C' );
+		}
+	}
+
+	/** Certification ribbon: navy band with one seal per standard and its scope; her closing line below. */
+	public function iso_banner( $y ) {
+		$n = count( $this->certs );
+		$h = 19;
+		$this->SetFillColor( 15, 37, 84 );
+		$this->Rect( 15, $y, 180, $h, 'F' );
+		$this->SetFillColor( 214, 175, 74 );
+		$this->Rect( 15, $y, 180, 0.7, 'F' );
+		$w = 180 / max( 1, $n );
+		foreach ( $this->certs as $i => $c ) {
+			$x = 15 + $i * $w;
+			if ( $i ) {
+				$this->SetDrawColor( 70, 92, 140 );
+				$this->SetLineWidth( 0.2 );
+				$this->Line( $x, $y + 4, $x, $y + $h - 4 );
+			}
+			preg_match( '/(\d{4,5})/', $c[0], $m );
+			$this->iso_seal( $x + 12, $y + $h / 2 + 0.3, 6.2, isset( $m[1] ) ? $m[1] : '', '' );
+			$tx = $x + 21.5;
+			$tw = $w - 24;
+			$this->SetXY( $tx, $y + 5.6 );
+			$this->SetFont( 'Helvetica', 'B', 8.2 );
+			$this->SetTextColor( 255, 255, 255 );
+			$this->Cell( $tw, 4, Soko_PDF::t( $c[0] ), 0, 2 );
+			$this->SetFont( 'Helvetica', '', 7 );
+			$this->SetTextColor( 200, 210, 230 );
+			$this->MultiCell( $tw, 3.2, Soko_PDF::t( ucfirst( $c[1] ) ), 0, 'L' );
+		}
+		$this->SetLineWidth( 0.2 );
 		if ( $this->certline ) {
-			$this->SetXY( 15, $cy + 16.5 );
-			$this->SetFont( 'Helvetica', 'I', 7 );
+			$this->SetXY( 15, $y + $h + 2 );
+			$this->SetFont( 'Helvetica', 'I', 6.8 );
 			$this->SetTextColor( 90, 103, 128 );
-			$this->Cell( 180, 3.5, Soko_PDF::t( $this->certline ), 0, 0, 'C' );
+			$this->Cell( 180, 3.4, Soko_PDF::t( $this->certline ), 0, 0, 'C' );
 		}
 	}
 
@@ -116,7 +121,7 @@ final class Soko_PDF {
 		return false === $c ? $s : $c;
 	}
 
-	private static function logo() {
+	public static function logo() {
 		$custom = get_option( 'soko_logo_pdf' );
 		if ( $custom && file_exists( $custom ) ) {
 			return $custom;
@@ -124,7 +129,7 @@ final class Soko_PDF {
 		return SOKO_DIR . 'assets/img/dss-logo.jpg';
 	}
 
-	private static function color( $pdf, $c, $what = 'text' ) {
+	public static function color( $pdf, $c, $what = 'text' ) {
 		if ( 'text' === $what ) {
 			$pdf->SetTextColor( $c[0], $c[1], $c[2] );
 		} elseif ( 'fill' === $what ) {
@@ -134,7 +139,7 @@ final class Soko_PDF {
 		}
 	}
 
-	private static function head( $pdf, $title, $right, $pr = array() ) {
+	public static function head( $pdf, $title, $right, $pr = array() ) {
 		$pdf->Image( self::logo(), 15, 12, 52 );
 		self::color( $pdf, self::BLUE );
 		$pdf->SetFont( 'Helvetica', 'B', 20 );
@@ -167,6 +172,13 @@ final class Soko_PDF {
 
 	/** Build the PDF for a document; returns the binary string. */
 	public static function doc( $d ) {
+		$GLOBALS['soko_cur'] = ! empty( $d['currency'] ) ? $d['currency'] : '';
+		$out = self::doc_inner( $d );
+		$GLOBALS['soko_cur'] = '';
+		return $out;
+	}
+
+	private static function doc_inner( $d ) {
 		$s     = Soko_Settings::all();
 		$pdf   = new Soko_PDF_Doc( 'P', 'mm', 'A4' );
 		$pdf->foot = $s['business'] . ' · ' . $s['tagline'];
@@ -591,6 +603,19 @@ final class Soko_PDF {
 		$ins = Soko_Mpesa::instructions( $d['number'] );
 		$bk  = array_filter( (array) ( isset( $s['bank'] ) ? $s['bank'] : array() ) );
 		$pay = array();
+		if ( isset( $d['currency'] ) && 'USD' === $d['currency'] ) {
+			// US dollar documents are paid into the USD account by bank transfer.
+			$u = array_filter( (array) ( isset( $s['bank_usd'] ) ? $s['bank_usd'] : array() ) );
+			if ( ! empty( $u['account'] ) ) {
+				$pay[] = 'Bank transfer in US dollars: ' . ( isset( $u['name'] ) ? $u['name'] : '' ) . ( ! empty( $u['branch'] ) ? ', ' . $u['branch'] : '' ) . ', A/C ' . $u['account'];
+				$pay[] = 'Account name: ' . ( isset( $u['account_name'] ) ? $u['account_name'] : '' );
+				if ( ! empty( $u['swift'] ) ) {
+					$pay[] = 'SWIFT: ' . $u['swift'] . ( ! empty( $u['bank_code'] ) ? ' · Bank code ' . $u['bank_code'] : '' ) . ( ! empty( $u['branch_code'] ) ? ' · Branch code ' . $u['branch_code'] : '' );
+				}
+				$pay[] = 'Reference: ' . $d['number'];
+			}
+			return $pay;
+		}
 		$live = Soko_Mpesa::ready();
 		if ( $live && $ins['number'] ) {
 			$pay[] = 'M-Pesa ' . $ins['kind'] . ': ' . $ins['number'];

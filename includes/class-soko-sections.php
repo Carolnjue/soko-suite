@@ -869,10 +869,13 @@ final class Soko_Sections {
 		if ( ! $items ) {
 			return '';
 		}
-		$h = '<section class="certs"><div class="wrap"><h2 class="certs-h"><span>' . self::e( isset( $p['title'] ) && $p['title'] ? $p['title'] : 'Certified management systems' ) . '</span></h2><div class="certs-g">';
+		$h = '<section class="certs"><div class="wrap"><div class="cribbon" role="list" aria-label="' . self::e( isset( $p['title'] ) && $p['title'] ? $p['title'] : 'Certified management systems' ) . '">';
 		foreach ( $items as $c ) {
-			preg_match( '/(\d{4,5})/', $c[0], $num );
-			$h .= '<div class="cert"><i aria-hidden="true"><b>ISO</b><small>' . self::e( isset( $num[1] ) ? $num[1] : '' ) . '</small></i><span><b>' . self::e( $c[0] ) . '</b>' . self::e( ucfirst( isset( $c[1] ) ? $c[1] : '' ) ) . '</span></div>';
+			preg_match( '/(\d{4,5})(?::(\d{4}))?/', $c[0], $num );
+			$n    = isset( $num[1] ) ? $num[1] : '';
+			$yr   = '';
+			$seal = '<svg class="seal" viewBox="0 0 100 100" aria-hidden="true"><g class="seal-r" fill="#d6af4a"><circle cx="93.0" cy="50.0" r="9.6"/><circle cx="90.4" cy="64.7" r="9.6"/><circle cx="82.9" cy="77.6" r="9.6"/><circle cx="71.5" cy="87.2" r="9.6"/><circle cx="57.5" cy="92.3" r="9.6"/><circle cx="42.5" cy="92.3" r="9.6"/><circle cx="28.5" cy="87.2" r="9.6"/><circle cx="17.1" cy="77.6" r="9.6"/><circle cx="9.6" cy="64.7" r="9.6"/><circle cx="7.0" cy="50.0" r="9.6"/><circle cx="9.6" cy="35.3" r="9.6"/><circle cx="17.1" cy="22.4" r="9.6"/><circle cx="28.5" cy="12.8" r="9.6"/><circle cx="42.5" cy="7.7" r="9.6"/><circle cx="57.5" cy="7.7" r="9.6"/><circle cx="71.5" cy="12.8" r="9.6"/><circle cx="82.9" cy="22.4" r="9.6"/><circle cx="90.4" cy="35.3" r="9.6"/><circle cx="50" cy="50" r="44"/></g><circle cx="50" cy="50" r="37" fill="#0f2554"/><circle cx="50" cy="50" r="32" fill="none" stroke="#d6af4a" stroke-width="1.4"/><text x="50" y="' . ( $yr ? 47 : 52 ) . '" text-anchor="middle" font-size="20" font-weight="800" fill="#fff">ISO</text><text x="50" y="' . ( $yr ? 63 : 70 ) . '" text-anchor="middle" font-size="' . ( strlen( $n ) > 4 ? 15 : 17 ) . '" font-weight="800" fill="#eecf80">' . self::e( $n ) . '</text>' . ( $yr ? '<text x="50" y="75" text-anchor="middle" font-size="10" fill="#c8d2e6">' . self::e( $yr ) . '</text>' : '' ) . '</svg>';
+			$h   .= '<div class="cr-item" role="listitem">' . $seal . '<span><b>' . self::e( $c[0] ) . '</b>' . self::e( ucfirst( isset( $c[1] ) ? $c[1] : '' ) ) . '</span></div>';
 		}
 		$line = (string) soko_setting( 'cert_line', '' );
 		return $h . '</div>' . ( $line ? '<p class="certs-l">' . self::e( $line ) . '</p>' : '' ) . '</div></section>';

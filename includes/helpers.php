@@ -18,16 +18,22 @@ function soko_t( $name ) {
 function soko_money_exact( $n, $symbol = true ) {
 	$n = round( (float) $n, 2 );
 	$s = number_format( $n, abs( $n - round( $n ) ) > 0.004 ? 2 : 0, '.', ',' );
-	return $symbol ? soko_setting( 'currency', 'KES' ) . ' ' . $s : $s;
+	return $symbol ? ( ! empty( $GLOBALS['soko_cur'] ) ? $GLOBALS['soko_cur'] : soko_setting( 'currency', 'KES' ) ) . ' ' . $s : $s;
 }
 
 function soko_money( $n, $symbol = true ) {
-	$s = number_format( (float) $n, 0, '.', ',' );
-	return $symbol ? soko_setting( 'currency', 'KES' ) . ' ' . $s : $s;
+	$s = number_format( (float) $n, ( ! empty( $GLOBALS['soko_cur'] ) && 'USD' === $GLOBALS['soko_cur'] ) ? 2 : 0, '.', ',' );
+	return $symbol ? ( ! empty( $GLOBALS['soko_cur'] ) ? $GLOBALS['soko_cur'] : soko_setting( 'currency', 'KES' ) ) . ' ' . $s : $s;
 }
 
 /** Normalise a Kenyan phone number to 2547XXXXXXXX / 2541XXXXXXXX. */
 /** LIKE pattern that finds a phone however it was typed (0712 345…, +254 712…, 712…). */
+/** A quantity without trailing zeros: 2, 2.5, 0.25. */
+function soko_num( $n ) {
+	$n = round( (float) $n, 2 );
+	return rtrim( rtrim( number_format( $n, 2, '.', ',' ), '0' ), '.' );
+}
+
 function soko_phone_like( $q ) {
 	global $wpdb;
 	$raw = trim( (string) $q );

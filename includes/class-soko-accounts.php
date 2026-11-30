@@ -20,14 +20,18 @@ class Soko_Accounts {
 			array( '1000', 'Cash on hand', 'asset', 'cash' ),
 			array( '1010', 'M-Pesa', 'asset', 'mpesa' ),
 			array( '1020', 'Bank', 'asset', 'bank' ),
+			array( self::kc( 'bank_usd', '1021' ), 'Bank USD', 'asset', 'bank_usd' ),
 			array( '1100', 'Accounts receivable (customers)', 'asset', 'ar' ),
 			array( '1200', 'Stock (inventory)', 'asset', 'stock' ),
+			array( self::kc( 'wip', '1210' ), 'Work in progress (jobs)', 'asset', 'wip' ),
 			array( '1300', 'VAT on purchases (input VAT)', 'asset', 'vat_in' ),
 			array( '1500', 'Equipment and vehicles', 'asset', 'fixed' ),
 			array( '2000', 'Accounts payable (suppliers)', 'liability', 'ap' ),
 			array( '2100', 'VAT on sales (output VAT)', 'liability', 'vat_out' ),
 			array( '2200', 'Customer payments not yet matched', 'liability', 'unalloc' ),
+			array( self::kc( 'advance', '2250' ), 'Income received in advance', 'liability', 'advance' ),
 			array( '2300', 'Loans', 'liability', 'loan' ),
+			array( self::kc( 'claims', '2400' ), 'Staff claims payable', 'liability', 'claims' ),
 			array( '3000', "Owner's capital", 'equity', 'capital' ),
 			array( '3050', 'Opening balances', 'equity', 'opening' ),
 			array( '3100', "Owner's drawings", 'equity', 'drawings' ),
@@ -37,9 +41,24 @@ class Soko_Accounts {
 			array( '4030', 'Training', 'income', 'sales_training' ),
 			array( '4900', 'Sales returns and credit notes', 'income', 'returns' ),
 			array( '4950', 'Other income', 'income', 'other_income' ),
+			array( self::kc( 'fx', '4960' ), 'Exchange gains and losses', 'income', 'fx' ),
 			array( '5000', 'Cost of goods sold', 'expense', 'cogs' ),
 			array( '5100', 'Stock adjustments and losses', 'expense', 'stock_adj' ),
+			array( self::kc( 'equip_loss', '5150' ), 'Tools and equipment lost or damaged', 'expense', 'equip_loss' ),
 		);
+	}
+
+	/** Code for an account added in 1.10, moved to a free code by the upgrade if hers was already taken. */
+	public static function kc( $key, $default ) {
+		$m = (array) soko_setting( 'acct_codes', array() );
+		return isset( $m[ $key ] ) && preg_match( '/^\d{4}$/', (string) $m[ $key ] ) ? (string) $m[ $key ] : $default;
+	}
+
+	/** Currency: KES per unit on a document or payment (1 for KES). */
+	public static function rate_of( $row ) {
+		$c = isset( $row['currency'] ) ? strtoupper( (string) $row['currency'] ) : 'KES';
+		$r = isset( $row['rate'] ) ? (float) $row['rate'] : 1;
+		return ( 'KES' === $c || '' === $c || $r <= 0 ) ? 1.0 : $r;
 	}
 
 	/** All accounts, keyed by code: [code, name, type, key]. */
@@ -247,7 +266,7 @@ class Soko_Accounts {
 
 		// 1. Invoices: customer owes us; sales and VAT on sales; cost of goods sold.
 		$C     = soko_t( 'customers' );
-		$lines = $wpdb->get_results( "SELECT l.doc_id, l.qty, l.price, l.vatable, l.income_account, d.number, d.date, c.name AS cname FROM $L l JOIN $D d ON d.id = l.doc_id LEFT JOIN $C c ON c.id = d.customer_id WHERE d.type = 'invoice' AND d.status <> 'void' AND " . self::confirmed_sql( 'd' ), ARRAY_A ); // phpcs:ignore
+		$lines = $wpdb->get_results( "SELECT l.doc_id, l.qty, l.price, l.vatable, l.income_account, d.number, d.date, d.currency, d.rate, c.name AS cname FROM $L l JOIN $D d ON d.id = l.doc_id LEFT JOIN $C c ON c.id = d.customer_id WHERE d.type = 'invoice' AND d.status <> 'void' AND " . self::confirmed_sql( 'd' ), ARRAY_A ); // phpcs:ignore
 		$inv   = array();
 		$chart = self::chart();
 		foreach ( $lines as $l ) {
@@ -255,7 +274,7 @@ class Soko_Accounts {
 			if ( ! isset( $inv[ $k ] ) ) {
 				$inv[ $k ] = array( 'n' => $l['number'], 'd' => $l['date'], 'c' => $l['cname'], 'net' => 0, 'vat' => 0, 'acc' => array() );
 			}
-			$amt = $l['qty'] * $l['price'];
+			$amt = $l['qty'] * $l['price'] * self::rate_of( $l ); // documents in USD are booked in KES at their own rate
 			$v   = $l['vatable'] ? ( $incl ? $amt * $rate / ( 100 + $rate ) : $amt * $rate / 100 ) : 0;
 			$net = $incl ? $amt - $v : $amt;
 			$a   = (string) $l['income_account'];
@@ -267,7 +286,7 @@ class Soko_Accounts {
 		// Cost of goods sold is matched to the sale: posted on the invoice date, at the cost on the invoice line.
 		$P      = soko_t( 'products' );
 		$costed = array();
-		foreach ( $wpdb->get_results( "SELECT d.id AS did, d.number, d.date, l.qty, l.cost AS lcost, p.cost AS pcost, p.name, (SELECT MAX(m.cost) FROM " . soko_t( 'moves' ) . " m WHERE m.ref = d.number AND m.product_id = l.product_id AND m.reason = 'Sold') AS mcost FROM $L l JOIN $D d ON d.id = l.doc_id JOIN $P p ON p.id = l.product_id WHERE d.type = 'invoice' AND d.status <> 'void' AND p.kind = 'product' AND " . self::confirmed_sql( 'd' ), ARRAY_A ) as $l ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( "SELECT d.id AS did, d.number, d.date, l.qty, l.cost AS lcost, p.cost AS pcost, p.name, (SELECT MAX(m.cost) FROM " . soko_t( 'moves' ) . " m WHERE m.ref = d.number AND m.product_id = l.product_id AND m.reason = 'Sold') AS mcost FROM $L l JOIN $D d ON d.id = l.doc_id JOIN $P p ON p.id = l.product_id WHERE d.type = 'invoice' AND d.status <> 'void' AND d.job_costed = 0 AND p.kind = 'product' AND " . self::confirmed_sql( 'd' ), ARRAY_A ) as $l ) { // phpcs:ignore
 			$unit = (float) $l['lcost'] > 0 ? (float) $l['lcost'] : ( (float) $l['mcost'] > 0 ? (float) $l['mcost'] : (float) $l['pcost'] );
 			$val  = round( $l['qty'] * $unit, 2 );
 			$costed[ $l['number'] ] = true;
@@ -300,17 +319,29 @@ class Soko_Accounts {
 		}
 
 		// 3. Customer payments.
-		foreach ( $wpdb->get_results( 'SELECT p.id, p.method, p.code, p.amount, p.status, p.received, p.payer, d.number FROM ' . soko_t( 'payments' ) . " p LEFT JOIN $D d ON d.id = p.doc_id WHERE p.method <> 'credit' AND p.status NOT IN ('void','pending')", ARRAY_A ) as $p ) { // phpcs:ignore
+		$fx = self::code( 'fx' );
+		foreach ( $wpdb->get_results( 'SELECT p.id, p.method, p.code, p.amount, p.status, p.received, p.payer, p.currency, p.rate, d.number, d.currency AS dcur, d.rate AS drate FROM ' . soko_t( 'payments' ) . " p LEFT JOIN $D d ON d.id = p.doc_id WHERE p.method <> 'credit' AND p.status NOT IN ('void','pending')", ARRAY_A ) as $p ) { // phpcs:ignore
 			$against = 'matched' === $p['status'] ? '1100' : '2200';
 			$memo    = ( 'matched' === $p['status'] ? 'Payment from ' : 'Payment not yet matched, from ' ) . ( $p['payer'] ? $p['payer'] : 'customer' ) . ( 'matched' === $p['status'] && $p['number'] ? ' for ' . $p['number'] : '' );
-			self::add( $out, $p['received'], $memo, $p['code'], 'payment', $p['id'], array( array( self::money_account( $p['method'] ), $p['amount'] ), array( $against, -$p['amount'] ) ) );
+			$kes     = round( $p['amount'] * self::rate_of( $p ), 2 );
+			// A foreign-currency payment clears the invoice at the invoice's rate; the difference is an exchange gain or loss.
+			$clears  = 'matched' === $p['status'] && 'KES' !== strtoupper( (string) $p['dcur'] ) && $p['dcur'] ? round( $p['amount'] * self::rate_of( array( 'currency' => $p['dcur'], 'rate' => $p['drate'] ) ), 2 ) : $kes;
+			self::add( $out, $p['received'], $memo, $p['code'], 'payment', $p['id'], array( array( self::money_account( $p['method'] ), $kes ), array( $against, -$clears ), array( $fx, $clears - $kes ) ) );
 		}
 
 		// 4. Expenses.
 		$ex = self::expense_accounts();
-		foreach ( $wpdb->get_results( 'SELECT id, date, category, description, amount, vat, method, reference FROM ' . soko_t( 'expenses' ), ARRAY_A ) as $e ) { // phpcs:ignore
+		$claims = self::code( 'claims' );
+		$wip    = self::code( 'wip' );
+		foreach ( $wpdb->get_results( 'SELECT id, date, category, description, amount, vat, method, reference, status, claimant, job_id, currency, rate FROM ' . soko_t( 'expenses' ), ARRAY_A ) as $e ) { // phpcs:ignore
+			if ( in_array( $e['status'], array( 'Draft', 'Submitted', 'Rejected' ), true ) ) {
+				continue; // a staff claim posts only once it is approved
+			}
+			$r   = self::rate_of( $e );
 			$acc = preg_match( '/\(kept as an asset\)/i', $e['category'] ) ? '1500' : ( isset( $ex[ trim( $e['category'] ) ] ) ? $ex[ trim( $e['category'] ) ] : '6000' );
-			self::add( $out, $e['date'], trim( $e['category'] . ': ' . $e['description'], ': ' ), $e['reference'], 'expense', $e['id'], array( array( $acc, $e['amount'] - $e['vat'] ), array( '1300', $e['vat'] ), array( self::is_unpaid_method( $e['method'] ) ? '2000' : self::money_account( $e['method'] ), -$e['amount'] ) ) );
+			// An approved claim is money the company owes the staff member, not money out of its own account.
+			$from = (int) $e['claimant'] > 0 && in_array( $e['status'], array( 'Approved', 'Reimbursed' ), true ) ? $claims : ( self::is_unpaid_method( $e['method'] ) ? '2000' : self::money_account( $e['method'] ) );
+			self::add( $out, $e['date'], trim( $e['category'] . ': ' . $e['description'], ': ' ), $e['reference'], 'expense', $e['id'], array( array( $acc, ( $e['amount'] - $e['vat'] ) * $r ), array( '1300', $e['vat'] * $r ), array( $from, -$e['amount'] * $r ) ) );
 		}
 
 		// 5. Supplier purchases: a received order is a bill we owe.
@@ -346,7 +377,22 @@ class Soko_Accounts {
 		foreach ( $pos as $po ) {
 			$when = $po['received'] ? $po['received'] : $po['date'];
 			if ( 'received' === $po['status'] ) {
-				self::add( $out, $when, 'Bill ' . $po['number'] . ( $po['supplier'] ? ', ' . $po['supplier'] : '' ), $po['number'], 'bill', $po['id'], array( array( '1200', $po['total'] - $po['vat'] ), array( '1300', $po['vat'] ), array( '2000', -$po['total'] ) ) );
+				// Lines bought straight for a job (no stocked product) are work in progress on that job, not stock.
+				$net    = (float) $po['total'] - (float) $po['vat'];
+				$direct = 0;
+				if ( (int) $po['job_id'] > 0 ) {
+					$gross = 0;
+					$dir   = 0;
+					foreach ( (array) json_decode( (string) $po['items'], true ) as $it ) {
+						$v      = (float) ( isset( $it['qty'] ) ? $it['qty'] : 0 ) * (float) ( isset( $it['cost'] ) ? $it['cost'] : ( isset( $it['price'] ) ? $it['price'] : 0 ) );
+						$gross += $v;
+						if ( empty( $it['product_id'] ) ) {
+							$dir += $v;
+						}
+					}
+					$direct = $gross > 0 ? round( $net * $dir / $gross, 2 ) : 0;
+				}
+				self::add( $out, $when, 'Bill ' . $po['number'] . ( $po['supplier'] ? ', ' . $po['supplier'] : '' ), $po['number'], 'bill', $po['id'], array( array( '1200', $net - $direct ), array( $wip, $direct ), array( '1300', $po['vat'] ), array( '2000', -$po['total'] ) ) );
 			}
 			// Payments made before the supplier-payment record existed.
 			$rest = (float) $po['paid'] - ( isset( $paidby[ $po['number'] ] ) ? $paidby[ $po['number'] ] : 0 );
@@ -370,7 +416,11 @@ class Soko_Accounts {
 			if ( 'Returned to supplier' === $m['reason'] ) {
 				continue; // posted with its supplier credit journal
 			}
-			if ( 'Opening stock' === $m['reason'] ) {
+			if ( 'Issued to job' === $m['reason'] ) {
+				self::add( $out, $m['created'], 'Issued to job, ' . $m['name'] . ( $m['ref'] ? ' (' . $m['ref'] . ')' : '' ), $m['ref'], 'job_issue', $m['id'], array( array( $wip, -$val ), array( '1200', $val ) ) );
+			} elseif ( 'Returned from job' === $m['reason'] ) {
+				self::add( $out, $m['created'], 'Returned from job, ' . $m['name'] . ( $m['ref'] ? ' (' . $m['ref'] . ')' : '' ), $m['ref'], 'job_issue', $m['id'], array( array( '1200', $val ), array( $wip, -$val ) ) );
+			} elseif ( 'Opening stock' === $m['reason'] ) {
 				self::add( $out, $m['created'], 'Opening stock, ' . $m['name'], '', 'stock', $m['id'], array( array( '1200', $val ), array( '3050', -$val ) ) );
 			} elseif ( 'Sold' === $m['reason'] ) {
 				if ( isset( $costed[ $m['ref'] ] ) ) {
@@ -400,6 +450,13 @@ class Soko_Accounts {
 			self::add( $out, substr( $when, 0, 10 ) < '2000-01-01' ? soko_today() : $when, 'Opening stock (no earlier record), ' . $u['name'], '', 'stock_open', $u['id'], array( array( '1200', $val ), array( '3050', -$val ) ) );
 		}
 
+		// 6b. Completed jobs: everything held in work in progress for the job becomes cost of goods sold on the completion date.
+		foreach ( self::job_wip() as $jid => $w ) {
+			if ( ! empty( $w['completed'] ) && abs( $w['value'] ) >= 0.005 ) {
+				self::add( $out, $w['completed'], 'Job completed, materials and direct costs (' . $w['title'] . ')', 'JOB-' . $jid, 'job_cogs', $jid, array( array( '5000', $w['value'] ), array( $wip, -$w['value'] ) ) );
+			}
+		}
+
 		// 7. Journals: opening balances, manual entries, supplier payments.
 		foreach ( $wpdb->get_results( "SELECT * FROM $J ORDER BY date, id", ARRAY_A ) as $j ) { // phpcs:ignore
 			$ls = array();
@@ -410,6 +467,43 @@ class Soko_Accounts {
 		}
 
 		usort( $out, function ( $a, $b ) { return strcmp( $a[0], $b[0] ); } );
+		return $out;
+	}
+
+	/** Work in progress per job: stock issued less returned, plus bills bought straight for the job. */
+	public static function job_wip() {
+		global $wpdb;
+		$out = array();
+		foreach ( $wpdb->get_results( 'SELECT id, title, completed FROM ' . soko_t( 'jobs' ), ARRAY_A ) as $j ) { // phpcs:ignore
+			$out[ (int) $j['id'] ] = array( 'title' => $j['title'], 'completed' => $j['completed'] ? substr( $j['completed'], 0, 10 ) : '', 'value' => 0, 'materials' => 0, 'direct' => 0 );
+		}
+		foreach ( $wpdb->get_results( 'SELECT m.job_id, m.qty, m.cost AS mcost, p.cost FROM ' . soko_t( 'moves' ) . ' m JOIN ' . soko_t( 'products' ) . " p ON p.id = m.product_id WHERE m.job_id > 0 AND m.reason IN ('Issued to job','Returned from job')", ARRAY_A ) as $m ) { // phpcs:ignore
+			if ( ! isset( $out[ (int) $m['job_id'] ] ) ) {
+				continue;
+			}
+			$unit = (float) $m['mcost'] > 0 ? (float) $m['mcost'] : (float) $m['cost'];
+			$v    = round( -1 * (float) $m['qty'] * $unit, 2 ); // issues are negative stock movements
+			$out[ (int) $m['job_id'] ]['materials'] += $v;
+			$out[ (int) $m['job_id'] ]['value']     += $v;
+		}
+		foreach ( $wpdb->get_results( 'SELECT job_id, items, total, vat FROM ' . soko_t( 'purchases' ) . " WHERE job_id > 0 AND status = 'received'", ARRAY_A ) as $po ) { // phpcs:ignore
+			if ( ! isset( $out[ (int) $po['job_id'] ] ) ) {
+				continue;
+			}
+			$net   = (float) $po['total'] - (float) $po['vat'];
+			$gross = 0;
+			$dir   = 0;
+			foreach ( (array) json_decode( (string) $po['items'], true ) as $it ) {
+				$v      = (float) ( isset( $it['qty'] ) ? $it['qty'] : 0 ) * (float) ( isset( $it['cost'] ) ? $it['cost'] : ( isset( $it['price'] ) ? $it['price'] : 0 ) );
+				$gross += $v;
+				if ( empty( $it['product_id'] ) ) {
+					$dir += $v;
+				}
+			}
+			$d = $gross > 0 ? round( $net * $dir / $gross, 2 ) : 0;
+			$out[ (int) $po['job_id'] ]['direct'] += $d;
+			$out[ (int) $po['job_id'] ]['value']  += $d;
+		}
 		return $out;
 	}
 

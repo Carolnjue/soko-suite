@@ -16,7 +16,7 @@
 defined( 'ABSPATH' ) || exit;
 
 define( 'SOKO_VERSION', '1.9.9' );
-define( 'SOKO_DB_VERSION', '20' );
+define( 'SOKO_DB_VERSION', '21' );
 define( 'SOKO_FILE', __FILE__ );
 define( 'SOKO_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOKO_URL', plugin_dir_url( __FILE__ ) );
@@ -35,6 +35,9 @@ require_once SOKO_DIR . 'includes/class-soko-xlsx.php';
 require_once SOKO_DIR . 'includes/class-soko-accounts.php';
 require_once SOKO_DIR . 'includes/class-soko-reports.php';
 require_once SOKO_DIR . 'includes/class-soko-api.php';
+require_once SOKO_DIR . 'includes/class-soko-qr.php';
+require_once SOKO_DIR . 'includes/class-soko-ops.php';
+require_once SOKO_DIR . 'includes/class-soko-ops-pdf.php';
 require_once SOKO_DIR . 'includes/class-soko-sections.php';
 require_once SOKO_DIR . 'includes/class-soko-store.php';
 require_once SOKO_DIR . 'includes/class-soko-desk.php';

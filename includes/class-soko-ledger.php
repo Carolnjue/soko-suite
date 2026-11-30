@@ -227,11 +227,12 @@ final class Soko_Ledger {
 	}
 
 	/** Record a stock movement and update the product. */
-	public static function move( $product_id, $qty, $reason, $ref = '', $apply = true, $cost = null, $date = null ) {
+	public static function move( $product_id, $qty, $reason, $ref = '', $apply = true, $cost = null, $date = null, $job_id = 0 ) {
 		global $wpdb;
 		$wpdb->insert(
 			soko_t( 'moves' ),
 			array(
+				'job_id'     => (int) $job_id,
 				'product_id' => $product_id,
 				'qty'        => $qty,
 				'reason'     => $reason,
@@ -252,6 +253,11 @@ final class Soko_Ledger {
 		global $wpdb;
 		$t = soko_t( 'customers' );
 		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t WHERE id = %d", $id ), ARRAY_A );
+	}
+
+	public static function supplier( $id ) {
+		global $wpdb;
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . soko_t( 'suppliers' ) . ' WHERE id = %d', $id ), ARRAY_A ); // phpcs:ignore
 	}
 
 	/** Find a customer by phone or create one. */
@@ -327,6 +333,10 @@ final class Soko_Ledger {
 		}
 		$d['id']          = (int) $d['id'];
 		$d['customer_id'] = (int) $d['customer_id'];
+		$d['currency']    = isset( $d['currency'] ) && $d['currency'] ? strtoupper( $d['currency'] ) : 'KES';
+		$d['rate']        = isset( $d['rate'] ) ? (float) $d['rate'] : 1;
+		$d['job_costed']  = isset( $d['job_costed'] ) ? (int) $d['job_costed'] : 0;
+		$d['job_id']      = isset( $d['job_id'] ) ? (int) $d['job_id'] : 0;
 		$d['parent_id']   = (int) $d['parent_id'];
 		$d['meta']        = soko_json( $d['meta'] );
 		$d['balance']     = 'void' === $d['status'] || 'invoice' !== $d['type'] ? 0 : max( 0, round( $d['total'] - $d['paid'], 2 ) );
@@ -334,7 +344,7 @@ final class Soko_Ledger {
 		if ( 'invoice' === $d['type'] ) {
 			$d['credited'] = (float) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(SUM(total),0) FROM ' . soko_t( 'docs' ) . " WHERE type = 'credit' AND status <> 'void' AND parent_id = %d", $d['id'] ) ); // phpcs:ignore
 		}
-		if ( $with_lines && 'invoice' === $d['type'] ) {
+		if ( $with_lines && 'invoice' === $d['type'] && ! $d['job_id'] ) {
 			$d['job_id'] = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . soko_t( 'jobs' ) . ' WHERE doc_id = %d ORDER BY id LIMIT 1', $d['id'] ) ); // phpcs:ignore
 		}
 		if ( $with_lines && 'invoice' === $d['type'] && $d['customer_id'] && $d['balance'] > 0 ) {
@@ -489,6 +499,16 @@ final class Soko_Ledger {
 			'notes'       => isset( $d['notes'] ) ? sanitize_textarea_field( $d['notes'] ) : '',
 			'updated'     => soko_now(),
 		);
+		// Currency: KES, or USD at the rate of the day (KES per USD) used for the books.
+		$cur = strtoupper( isset( $d['currency'] ) ? (string) $d['currency'] : ( $prev ? (string) $prev['currency'] : 'KES' ) );
+		$cur = in_array( $cur, array( 'KES', 'USD' ), true ) ? $cur : 'KES';
+		$row['currency'] = $cur;
+		$rate            = isset( $d['rate'] ) ? (float) $d['rate'] : ( $prev && $prev['currency'] === $cur ? (float) $prev['rate'] : 0 );
+		$row['rate']     = 'KES' === $cur ? 1 : ( $rate > 0 ? round( $rate, 6 ) : (float) soko_setting( 'usd_rate', 0 ) );
+		if ( $row['rate'] <= 0 ) {
+			$row['currency'] = 'KES'; // no rate known: the API refuses this before it gets here
+			$row['rate']     = 1;
+		}
 		$days       = 'quote' === $type ? (int) soko_setting( 'quote_valid', 14 ) : (int) soko_setting( 'invoice_due', 14 );
 		$row['due'] = ! empty( $d['due'] ) && ( ! $prev || $prev['date'] === $row['date'] || $d['due'] !== $prev['due'] ) ? sanitize_text_field( $d['due'] ) : gmdate( 'Y-m-d', strtotime( $row['date'] . ' +' . $days . ' days' ) );
 		$meta = isset( $d['meta'] ) ? (array) $d['meta'] : ( $prev ? soko_json( $prev['meta'] ) : array() );
@@ -757,10 +777,18 @@ final class Soko_Ledger {
 				'lines'       => $q['lines'],
 				'notes'       => $q['notes'],
 				'parent_id'   => $q['id'],
+				'currency'    => $q['currency'],
+				'rate'        => $q['rate'],
 				'meta'        => array_merge( array( 'quote' => $q['number'], 'deposit' => $deposit && empty( $q['meta']['advance'] ) ? (int) soko_setting( 'deposit_percent', 60 ) : 0 ), self::contact_meta( $q ), array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install' ) ) ), array( 'prepared_by' => ! empty( $q['meta']['prepared_by'] ) ? (int) $q['meta']['prepared_by'] : (int) $q['created_by'] ) ),
 			)
 		);
 		global $wpdb;
+		// Installation work is job costed from the start: materials leave stock when issued to the job.
+		$jc = ! empty( $q['meta']['install'] ) ? 1 : 0;
+		if ( $jc || ! empty( $q['job_id'] ) ) {
+			$wpdb->update( soko_t( 'docs' ), array( 'job_costed' => $jc, 'job_id' => (int) ( isset( $q['job_id'] ) ? $q['job_id'] : 0 ) ), array( 'id' => $inv['id'] ) );
+			$inv = self::doc( $inv['id'] );
+		}
 		$meta               = $q['meta'];
 		$meta['invoice_id'] = $inv['id'];
 		$wpdb->update( soko_t( 'docs' ), array( 'status' => 'accepted', 'meta' => wp_json_encode( $meta ) ), array( 'id' => $q['id'] ) );
@@ -846,6 +874,8 @@ final class Soko_Ledger {
 		$row = array(
 			'method'      => isset( $p['method'] ) ? sanitize_key( $p['method'] ) : 'mpesa',
 			'code'        => $code,
+			'currency'    => isset( $p['currency'] ) && 'USD' === $p['currency'] ? 'USD' : 'KES',
+			'rate'        => isset( $p['rate'] ) && (float) $p['rate'] > 0 ? (float) $p['rate'] : 1,
 			'amount'      => (float) $p['amount'],
 			'phone'       => soko_phone( isset( $p['phone'] ) ? $p['phone'] : '' ),
 			'payer'       => sanitize_text_field( isset( $p['payer'] ) ? $p['payer'] : '' ),
@@ -1010,6 +1040,13 @@ final class Soko_Ledger {
 	public static function fulfil_stock( $inv, $date = null ) {
 		global $wpdb;
 		if ( ! empty( $inv['meta']['stock_done'] ) ) {
+			return;
+		}
+		if ( ! empty( $inv['job_costed'] ) ) {
+			// Job materials leave stock when they are issued to the job; the job's completion books their cost.
+			$meta               = $inv['meta'];
+			$meta['stock_done'] = 1;
+			$wpdb->update( soko_t( 'docs' ), array( 'meta' => wp_json_encode( $meta ) ), array( 'id' => $inv['id'] ) );
 			return;
 		}
 		foreach ( $inv['lines'] as $l ) {

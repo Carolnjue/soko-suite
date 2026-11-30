@@ -346,7 +346,7 @@ final class Soko_Sections {
 	}
 
 	public static function logistics_item() {
-		return array( 'icon' => 'truck', 'title' => 'Delivery and logistics', 'text' => 'We deliver to site for our own projects. Logistics and moving companies can lease our truck.', 'link' => '/contact/', 'cta' => 'Ask about leasing' );
+		return array( 'icon' => 'truck', 'title' => 'Delivery and truck hire', 'text' => 'Our own truck delivers every system we supply to site. Logistics and moving companies can also hire it on long-term contracts.', 'link' => '/contact/', 'cta' => 'Enquire about truck hire' );
 	}
 
 	public static function transport_section() {

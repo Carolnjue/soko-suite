@@ -856,7 +856,7 @@ final class Soko_Ops {
 		echo '<section class="phero sky slim"><div class="wrap"><div class="pcopy"><span class="kick">Your installation</span><h1>' . esc_html( $d['system'] ? $d['system'] : 'Your system' ) . '</h1><p>' . esc_html( trim( ( $first ? 'For ' . $first . ' · ' : '' ) . ( $d['size'] ? $d['size'] . ' · ' : '' ) . 'Installed ' . $date( $d['installed'] ), ' ·' ) ) . '</p></div></div></section>';
 		echo '<section class="band"><div class="wrap co"><div class="panel">';
 		if ( ! empty( $d['partner'] ) ) {
-			echo '<p class="ins-p">Installed by ' . esc_html( $d['partner'] ) . '. Support by Dynamic Smart Systems.</p>';
+			echo '<p class="ins-p">Installed by ' . esc_html( $d['partner'] ) . '. Support by Dynamic Smart Systems, 24/7.</p>';
 		}
 		echo '<h3>Warranty</h3><table class="ins-t"><thead><tr><th>Item</th><th>Warranty</th><th>Until</th></tr></thead><tbody>';
 		if ( ! empty( $d['workmanship'] ) ) {
@@ -882,7 +882,7 @@ final class Soko_Ops {
 		}
 		echo '</ul>';
 		echo '<h3>How did we do?</h3><form data-review-form novalidate><input type="hidden" name="code" value="' . esc_attr( $ins['code'] ) . '"><div class="f"><label for="rRate">Your rating</label><select id="rRate" name="rating" required><option value="">Choose</option><option value="5">5, excellent</option><option value="4">4, good</option><option value="3">3, fair</option><option value="2">2, poor</option><option value="1">1, very poor</option></select></div><div class="f"><label for="rText">Comment</label><textarea id="rText" name="comment" rows="3"></textarea></div><div class="f"><label for="rName">Your name</label><input id="rName" name="name" autocomplete="name"></div><label class="chk"><input type="checkbox" name="consent" value="1"> You may show my review on your website</label><button class="btn b-line">Send review</button><p class="formmsg" role="status"></p></form>';
-		echo '</div><aside class="panel"><h3>Something not working?</h3><p>Tell us here and we will call you back.</p>';
+		echo '</div><aside class="panel"><h3>Something not working?</h3><p>Tell us here and we will call you back. Our support line is answered 24/7.</p>';
 		echo '<form data-problem-form novalidate><input type="hidden" name="code" value="' . esc_attr( $ins['code'] ) . '"><div class="f"><label for="pName">Your name</label><input id="pName" name="name" autocomplete="name" required></div><div class="f"><label for="pPhone">Phone</label><input id="pPhone" name="phone" inputmode="tel" autocomplete="tel" required></div><div class="f"><label for="pText">What is happening?</label><textarea id="pText" name="problem" rows="4" required></textarea></div><button class="btn b-sun">Report a problem</button><p class="formmsg" role="status"></p></form>';
 		$wa = preg_replace( '/\D/', '', (string) $s['whatsapp'] );
 		echo '<div class="row" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><a class="btn b-line" href="tel:' . esc_attr( preg_replace( '/\s/', '', $s['phone'] ) ) . '">Call ' . esc_html( $s['phone'] ) . '</a>' . ( $wa ? '<a class="btn b-line" href="https://wa.me/' . esc_attr( $wa ) . '?text=' . rawurlencode( 'Hello, about my installation ' . $ins['code'] ) . '">WhatsApp us</a>' : '' ) . '</div>';

@@ -325,7 +325,7 @@ final class Soko_Sections {
 
 	public static function support_band( $id ) {
 		return self::fixed( $id, 'columns', array( 'kicker' => 'Aftercare', 'title' => "Support that doesn't disappear", 'text' => "We don't just sell parts, we deliver working systems: designed, supplied, installed and then looked after.", 'items' => array(
-			array( 'icon' => 'support', 'title' => 'Support after installation', 'text' => 'Call or WhatsApp us and we fix it by phone or with a visit.' ),
+			array( 'icon' => 'support', 'title' => 'Calls answered 24/7', 'text' => 'Our support line is answered day and night.' ),
 			array( 'icon' => 'tools', 'title' => 'Back on site when needed', 'text' => 'When something goes wrong, our technicians come back and fix it.' ),
 			array( 'icon' => 'shield', 'title' => 'One team throughout', 'text' => 'The team that installs your system is the team that supports it.' ),
 		) ) );

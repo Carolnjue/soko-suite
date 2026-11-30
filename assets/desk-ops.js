@@ -464,7 +464,7 @@
       b.serials = pick('[data-s]').map(function (x) { return { item: x.a, value: x.b }; });
       K.api('partners/' + p.id + '/installs', { body: b }).then(function (r) {
         K.closeModal();
-        var mm = K.modal('Registered', '<p>' + esc(r.message) + '</p><div class="codebox">' + esc(r.url) + '</div>', (b.phone ? '<a class="btn sun" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(b.phone) + '?text=' + encodeURIComponent('Hello ' + String(b.name).split(' ')[0] + ', your solar system is now supported by Dynamic Smart Systems. Your warranty and support page: ' + r.url) + '">' + ic(I.wa) + 'Send to the customer</a>' : '') + '<button class="btn" data-mx>Close</button>');
+        var mm = K.modal('Registered', '<p>' + esc(r.message) + '</p><div class="codebox">' + esc(r.url) + '</div>', (b.phone ? '<a class="btn sun" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(b.phone) + '?text=' + encodeURIComponent('Hello ' + String(b.name).split(' ')[0] + ', your solar system now has 24/7 support from Dynamic Smart Systems. Your warranty and support page: ' + r.url) + '">' + ic(I.wa) + 'Send to the customer</a>' : '') + '<button class="btn" data-mx>Close</button>');
         if (done) done();
       }).catch(K.fail);
     };

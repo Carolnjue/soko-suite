@@ -311,7 +311,7 @@ final class Soko_Portal {
 		if ( $ins ) {
 			echo '<div class="panel" id="installs"><h3>Installations and warranties</h3><ul class="ins-l">' . implode( '', array_map( function ( $i ) use ( $day ) { $d = soko_json( $i['data'] ); return '<li><span><a href="' . esc_url( home_url( '/installation/?c=' . $i['code'] ) ) . '">' . esc_html( $d['system'] ? $d['system'] : 'Installation' ) . '</a> · installed ' . esc_html( $day( $d['installed'] ) ) . '</span><b>' . esc_html( $i['next_service'] ? 'Service ' . $day( $i['next_service'] ) : '' ) . '</b></li>'; }, $ins ) ) . '</ul></div>';
 		}
-		echo '<div class="panel" id="support"><h3>Support</h3>' . ( $tk ? '<ul class="ins-l">' . implode( '', array_map( function ( $t ) use ( $day ) { return '<li><span>' . esc_html( $t['number'] . ': ' . wp_trim_words( $t['problem'], 10 ) ) . '</span><b>' . esc_html( $t['closed'] ? 'Fixed ' . $day( $t['closed'] ) : $t['status'] ) . '</b></li>'; }, $tk ) ) . '</ul>' : '' ) . '<p>Something not working? Call ' . esc_html( soko_setting( 'phone' ) ) . '' . ( $ins ? ', or use Report a problem on your installation page' : '' ) . '.</p></div>';
+		echo '<div class="panel" id="support"><h3>Support</h3>' . ( $tk ? '<ul class="ins-l">' . implode( '', array_map( function ( $t ) use ( $day ) { return '<li><span>' . esc_html( $t['number'] . ': ' . wp_trim_words( $t['problem'], 10 ) ) . '</span><b>' . esc_html( $t['closed'] ? 'Fixed ' . $day( $t['closed'] ) : $t['status'] ) . '</b></li>'; }, $tk ) ) . '</ul>' : '' ) . '<p>Something not working? Call ' . esc_html( soko_setting( 'phone' ) ) . ', answered 24/7' . ( $ins ? ', or use Report a problem on your installation page' : '' ) . '.</p></div>';
 		echo '</div></section>';
 	}
 

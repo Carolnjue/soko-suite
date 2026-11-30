@@ -26,7 +26,7 @@ final class Soko_Reports {
 			'tb'          => 'Trial balance',
 			'gl'          => 'General ledger',
 			'payables'    => 'Bills owed to suppliers (aged payables)',
-			'job_profit'  => 'Job profitability',
+			'jobprofit'  => 'Job profitability',
 			'lines'       => 'Margin by service line',
 			'centres'     => 'Cost centres (e.g. the truck)',
 			'suppliers'   => 'Supplier performance',
@@ -523,7 +523,7 @@ final class Soko_Reports {
 				$out['sections'][] = array( 'title' => 'Installations', 'head' => array( 'Date', 'Customer', 'Work', 'Stage', 'Team' ), 'rows' => array_map( function ( $r ) { return array( $r['date'], $r['name'], $r['title'], $r['stage'], $r['techs'] ); }, $rows ), 'align' => array( 'L', 'L', 'L', 'L', 'L' ), 'widths' => array( 24, 45, 55, 26, 30 ) );
 				break;
 
-			case 'job_profit':
+			case 'jobprofit':
 				$rows = array_values( array_filter( Soko_Ops::costing_list( null ), function ( $r ) use ( $from, $to ) { return $r['completed'] && $r['completed'] >= $from && $r['completed'] <= $to; } ) );
 				$ag   = array_sum( wp_list_pluck( $rows, 'agreed' ) );
 				$pr   = array_sum( wp_list_pluck( $rows, 'actual_profit' ) );
@@ -626,7 +626,7 @@ final class Soko_Reports {
 				$line  = function ( $label, $k ) use ( $a, $b, $c ) { return array( $label, self::m( $a[ $k ] ), self::m( $b[ $k ] ), self::m( $c[ $k ] ), $b[ $k ] ? round( ( $a[ $k ] - $b[ $k ] ) / abs( $b[ $k ] ) * 100 ) . '%' : '' ); };
 				$out['kpis'] = array( array( 'Sales', soko_money( $a['sales'] ) ), array( 'Gross margin', $a['margin'] . '%' ), array( 'Net profit', soko_money( $a['net'] ) ) );
 				$out['sections'][] = array( 'title' => 'Profit and loss: this period, the one before, a year ago', 'head' => array( '', 'This period', 'Before', 'Last year', 'Change' ), 'rows' => array( $line( 'Sales', 'sales' ), $line( 'Cost of goods sold', 'cogs' ), $line( 'Gross profit', 'gross' ), $line( 'Other income', 'other' ), $line( 'Overheads', 'opex' ), $line( 'Net profit', 'net' ) ), 'align' => array( 'L', 'R', 'R', 'R', 'R' ), 'widths' => array( 60, 30, 30, 30, 30 ) );
-				foreach ( array( 'bs', 'cashflow', 'receivables', 'job_profit' ) as $sub ) {
+				foreach ( array( 'bs', 'cashflow', 'receivables', 'jobprofit' ) as $sub ) {
 					$r = self::run( $sub, $from, $to );
 					foreach ( $r['sections'] as $sec ) {
 						$sec['title'] = $r['title'] . ': ' . $sec['title'];

@@ -876,7 +876,7 @@
 
   /* ================================================================ REPORTS */
   var repState = { type: 'pl', p: 'month', from: '', to: '' };
-  var CAT = { pl: 'Profit and loss', cashflow: 'Cash flow', sales: 'Sales by product and category', customers: 'Sales by customer', receivables: 'Money owed', vat: 'VAT summary', stock: 'Stock valuation', payments: 'Payments received', expenses: 'Expenses', jobs: 'Installations', bs: 'Balance sheet', tb: 'Trial balance', gl: 'General ledger', payables: 'Bills owed to suppliers', job_profit: 'Job profitability', lines: 'Margin by service line', centres: 'Cost centres (truck)', suppliers: 'Supplier performance', losses: 'Damage and losses', mpack: 'Management pack', projection: '5-year projection' };
+  var CAT = { pl: 'Profit and loss', cashflow: 'Cash flow', sales: 'Sales by product and category', customers: 'Sales by customer', receivables: 'Money owed', vat: 'VAT summary', stock: 'Stock valuation', payments: 'Payments received', expenses: 'Expenses', jobs: 'Installations', bs: 'Balance sheet', tb: 'Trial balance', gl: 'General ledger', payables: 'Bills owed to suppliers', jobprofit: 'Job profitability', lines: 'Margin by service line', centres: 'Cost centres (truck)', suppliers: 'Supplier performance', losses: 'Damage and losses', mpack: 'Management pack', projection: '5-year projection' };
   K.V.reports = function (v) {
     var pr = repState.p === 'custom' ? [repState.from || K.today(), repState.to || K.today()] : period(repState.p);
     v.innerHTML = K.head('Reports', 'Every report downloads as Excel or PDF, ready for your accountant or KRA.', '') +

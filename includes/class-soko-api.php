@@ -1200,7 +1200,8 @@ final class Soko_API {
 		$names = array_filter( array_unique( array( strtolower( trim( $u->display_name ) ), $first, strtolower( $u->user_login ) ) ) );
 		$out   = array();
 		foreach ( $wpdb->get_results( 'SELECT id, doc_id, customer_id, techs FROM ' . soko_t( 'jobs' ), ARRAY_A ) as $j ) { // phpcs:ignore
-			$t = array_map( 'trim', explode( ',', strtolower( (string) $j['techs'] ) ) );
+			$t = array_filter( array_map( 'trim', preg_split( '/\s*(?:,|&|\band\b|\+\s*\d*)\s*/', strtolower( (string) $j['techs'] ) ) ) ); // "Kevin O. + 2", "Kevin & Dennis"
+			$t = array_merge( $t, array_map( function ( $x ) { return strtok( $x, ' ' ); }, $t ) );
 			if ( array_intersect( $names, $t ) ) {
 				$out[ (int) $j['id'] ] = $j;
 			}

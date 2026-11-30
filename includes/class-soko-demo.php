@@ -229,6 +229,11 @@ final class Soko_Demo {
 		// Sample money in the bank at the start, so the sample balance sheet reads like a real one.
 		$wpdb->insert( soko_t( 'journal' ), array( 'date' => $day( 90 ), 'memo' => 'Sample opening bank balance', 'ref' => 'DEMO', 'source' => 'demo', 'entries' => wp_json_encode( array( array( 'code' => '1020', 'debit' => 3500000, 'credit' => 0 ), array( 'code' => '3000', 'debit' => 0, 'credit' => 3500000 ) ) ), 'user_id' => $uid, 'created' => soko_now() ) );
 
+		// Two shop orders waiting at the store, so Orders to pack has something to show.
+		foreach ( array_slice( (array) $wpdb->get_col( 'SELECT id FROM ' . soko_t( 'docs' ) . " WHERE demo = 1 AND type = 'invoice' AND job_id = 0 AND currency = 'KES' AND ( meta IS NULL OR meta NOT LIKE '%kind%' ) ORDER BY id DESC LIMIT 2" ), 0, 2 ) as $k => $pid ) { // phpcs:ignore
+			$wpdb->update( soko_t( 'docs' ), array( 'fulfil' => $k ? 'packed' : 'to_pack' ), array( 'id' => (int) $pid ) );
+		}
+
 		// 2. A survey on the job still at the survey stage.
 		$sj = (int) $wpdb->get_var( 'SELECT id FROM ' . soko_t( 'jobs' ) . " WHERE demo = 1 AND stage = 'Survey' ORDER BY id LIMIT 1" ); // phpcs:ignore
 		if ( $sj ) {

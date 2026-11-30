@@ -391,7 +391,7 @@ final class Soko_Ops {
 
 	/** Average day rate of the technicians on the job (Team: day rate), for labour cost. */
 	public static function day_rate( $j ) {
-		$names = array_filter( array_map( 'trim', explode( ',', strtolower( (string) $j['techs'] ) ) ) );
+		$names = array_filter( array_map( 'trim', preg_split( '/\s*(?:,|&|\band\b|\+\s*\d*)\s*/', strtolower( (string) $j['techs'] ) ) ) );
 		$rates = array();
 		foreach ( get_users( array( 'meta_key' => 'soko_day_rate', 'meta_compare' => '>', 'meta_value' => 0, 'meta_type' => 'NUMERIC' ) ) as $u ) { // phpcs:ignore
 			if ( in_array( strtolower( $u->display_name ), $names, true ) || in_array( strtolower( strtok( (string) $u->display_name, ' ' ) ), $names, true ) ) {

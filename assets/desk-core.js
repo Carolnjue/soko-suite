@@ -299,9 +299,9 @@
       e.stopPropagation();
       var b = $('[data-me]'), p = $('.menu-pop', b);
       if (p) { p.remove(); return; }
-      b.insertAdjacentHTML('beforeend', '<div class="menu-pop"><a href="' + esc(D.site) + '" target="_blank" rel="noopener">View website</a>' + (K.me.admin ? '<a href="' + esc(D.site) + 'wp-admin/">WordPress admin</a>' : '') + '<button data-lock>Lock screen</button><button data-pw>Change my password</button><button data-thm class="mthm">Light or dark mode</button><a href="' + esc(D.logout) + '">Sign out</a></div>');
+      b.insertAdjacentHTML('beforeend', '<div class="menu-pop"><a href="' + esc(D.site) + '" target="_blank" rel="noopener">View website</a>' + (K.me.admin ? '<a href="' + esc(D.site) + 'wp-admin/">WordPress admin</a>' : '') + (+D.lock_min > 0 ? '<button data-lock>Lock screen</button>' : '') + '<button data-pw>Change my password</button><button data-thm class="mthm">Light or dark mode</button><a href="' + esc(D.logout) + '">Sign out</a></div>');
       $('[data-pw]', b).onclick = K.myPassword;
-      $('[data-lock]', b).onclick = function (ev) { ev.stopPropagation(); var pp = $('.menu-pop'); if (pp) pp.remove(); K.lockNow('manual'); };
+      if ($('[data-lock]', b)) $('[data-lock]', b).onclick = function (ev) { ev.stopPropagation(); var pp = $('.menu-pop'); if (pp) pp.remove(); K.lockNow('manual'); };
       $('[data-thm]', b).onclick = function (ev) { ev.stopPropagation(); var pp = $('.menu-pop'); if (pp) pp.remove(); $('[data-themebtn]').click(); };
       $('[data-pw]', b).onclick = function (ev) { ev.stopPropagation(); var pp = $('.menu-pop'); if (pp) pp.remove(); K.myPassword(); };
     };

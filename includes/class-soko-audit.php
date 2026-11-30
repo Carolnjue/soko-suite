@@ -55,7 +55,7 @@ class Soko_Audit {
 	}
 
 	public static function is_locked() {
-		return self::sid() && is_user_logged_in() && get_transient( self::lock_key() );
+		return (int) soko_setting( 'lock_on', 0 ) && self::sid() && is_user_logged_in() && get_transient( self::lock_key() );
 	}
 
 	public static function routes() {

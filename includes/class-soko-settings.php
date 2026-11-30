@@ -76,6 +76,7 @@ final class Soko_Settings {
 			),
 			'live_channel'    => '',
 			'margin_alert'    => 15,
+			'lock_on'         => 0,
 			'lock_minutes'    => 10,
 			'service_months'  => 6,
 			'partner_fee'     => 0,
@@ -170,7 +171,7 @@ final class Soko_Settings {
 		if ( ! $full ) {
 			unset( $s['mpesa']['secret'], $s['mpesa']['passkey'], $s['mpesa']['key'], $s['smtp'] );
 			// Staff without Settings access get only what their screens use.
-			$keep = array( 'business', 'kra_pin', 'payment_terms', 'legal_name', 'website', 'cheques_to', 'certifications', 'tagline', 'phone', 'email', 'currency', 'vat_registered', 'vat_rate', 'prices_incl_vat', 'quote_valid', 'invoice_due', 'deposit_percent', 'expense_cats', 'lead_stages', 'job_stages', 'checklist', 'etims', 'mpesa', 'delivery', 'pickup_address', 'bank', 'bank_usd', 'usd_rate', 'warranty_tiers', 'margin_alert', 'service_months', 'lock_minutes', 'lock_date', 'notify_email', 'reports', 'prefix_quote', 'prefix_invoice', 'prefix_receipt' );
+			$keep = array( 'business', 'kra_pin', 'payment_terms', 'legal_name', 'website', 'cheques_to', 'certifications', 'tagline', 'phone', 'email', 'currency', 'vat_registered', 'vat_rate', 'prices_incl_vat', 'quote_valid', 'invoice_due', 'deposit_percent', 'expense_cats', 'lead_stages', 'job_stages', 'checklist', 'etims', 'mpesa', 'delivery', 'pickup_address', 'bank', 'bank_usd', 'usd_rate', 'warranty_tiers', 'margin_alert', 'service_months', 'lock_on', 'lock_minutes', 'lock_date', 'notify_email', 'reports', 'prefix_quote', 'prefix_invoice', 'prefix_receipt' );
 			$s    = array_intersect_key( $s, array_flip( $keep ) );
 			// Payment, tax and report settings only for the office roles that use them.
 			if ( ! soko_office_sales() && ! soko_can( 'soko_payments' ) && ! soko_can( 'soko_reports' ) ) {

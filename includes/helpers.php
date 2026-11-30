@@ -146,6 +146,19 @@ function soko_has_role( $roles ) {
 	return (bool) array_intersect( (array) $roles, (array) $u->roles );
 }
 
+/** Is the current user in exactly this Desk role (administrators never are)? */
+function soko_role_is( $role ) {
+	if ( current_user_can( 'manage_options' ) ) {
+		return false;
+	}
+	return in_array( $role, (array) wp_get_current_user()->roles, true );
+}
+
+/** Office sales access: the store keeper has the sales screen only for orders to pack, without amounts. */
+function soko_office_sales() {
+	return soko_can( 'soko_sales' ) && ! soko_role_is( 'soko_store' );
+}
+
 /** Selling prices: everyone except technicians, store keepers and board-only accounts that have no sales, accounts or website work. */
 function soko_sees_price() {
 	return soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) || soko_can( 'soko_payments' ) || soko_can( 'soko_reports' ) || soko_can( 'soko_site' ) || soko_can( 'soko_board' );

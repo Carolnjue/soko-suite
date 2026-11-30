@@ -46,7 +46,7 @@ final class Soko_Ops {
 
 	/** Who may change a job's materials: the office, the store and the technicians on it. */
 	public static function can_work_job( $id ) {
-		if ( soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) || soko_can( 'soko_stock' ) || soko_can( 'soko_equipment' ) ) {
+		if ( soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) || ( soko_can( 'soko_stock' ) && soko_can( 'soko_purchases' ) ) || soko_can( 'soko_equipment' ) ) {
 			return true;
 		}
 		return soko_can( 'soko_jobs' ) && isset( Soko_API::my_job_ids()[ (int) $id ] );
@@ -73,8 +73,8 @@ final class Soko_Ops {
 		$r = function ( $path, $methods, $cb, $perm ) use ( $ns ) {
 			register_rest_route( $ns, $path, array( 'methods' => $methods, 'callback' => $cb, 'permission_callback' => $perm ) );
 		};
-		$jobs  = self::perm( array( 'soko_jobs', 'soko_schedule', 'soko_reports', 'soko_crm', 'soko_equipment', 'soko_stock', 'soko_board' ) );
-		$store = self::perm( array( 'soko_stock', 'soko_equipment', 'soko_settings' ) );
+		$jobs  = self::perm( array( 'soko_jobs', 'soko_schedule', 'soko_reports', 'soko_crm', 'soko_equipment', 'soko_purchases' ) );
+		$store = function () { return soko_can( 'soko_settings' ) || soko_can( 'soko_equipment' ) || ( soko_can( 'soko_stock' ) && soko_can( 'soko_purchases' ) ) ? true : self::err( 'Materials are issued by the store.', 403 ); };
 
 		$r( '/jobs/(?P<id>\d+)/file', 'GET', array( __CLASS__, 'file' ), $jobs );
 		$r( '/jobs/(?P<id>\d+)/issue', 'POST', array( __CLASS__, 'issue' ), $store );
@@ -86,7 +86,7 @@ final class Soko_Ops {
 		$r( '/jobs/(?P<id>\d+)/review', 'POST', array( __CLASS__, 'review' ), $jobs );
 		$r( '/jobs/(?P<id>\d+)/labour', 'POST', array( __CLASS__, 'labour' ), self::perm( array( 'soko_crm', 'soko_reports', 'soko_settings' ) ) );
 		$r( '/jobs/(?P<id>\d+)/(?P<what>sheet|report)\.pdf', 'GET', array( __CLASS__, 'pdf' ), $jobs );
-		$r( '/jobs/(?P<id>\d+)/(?P<what>card|sticker)\.pdf', 'GET', array( __CLASS__, 'pdf' ), self::perm( array( 'soko_jobs', 'soko_crm', 'soko_settings', 'soko_stock' ) ) );
+		$r( '/jobs/(?P<id>\d+)/(?P<what>card|sticker)\.pdf', 'GET', array( __CLASS__, 'pdf' ), self::perm( array( 'soko_jobs', 'soko_crm', 'soko_settings', 'soko_purchases' ) ) );
 		$r( '/costing', 'GET', array( __CLASS__, 'costing_list' ), function () { return soko_sees_profit() ? true : new WP_Error( 'soko_forbidden', 'Job profit is for the owner, manager, accountant and board.', array( 'status' => 403 ) ); } );
 
 		$r( '/claims', 'GET', array( __CLASS__, 'claims' ), self::perm( array( 'soko_jobs', 'soko_expenses' ) ) );
@@ -98,8 +98,8 @@ final class Soko_Ops {
 		$r( '/equipment/(?P<id>\d+)/(?P<what>out|in)', 'POST', array( __CLASS__, 'equip_move' ), self::perm( array( 'soko_equipment', 'soko_settings' ) ) );
 		$r( '/equipment/(?P<id>\d+)/log', 'GET', array( __CLASS__, 'equip_log' ), self::perm( array( 'soko_equipment', 'soko_settings' ) ) );
 
-		$r( '/incidents', 'GET', array( __CLASS__, 'incidents' ), self::perm( array( 'soko_equipment', 'soko_stock', 'soko_reports', 'soko_jobs', 'soko_purchases', 'soko_board' ) ) );
-		$r( '/incidents', 'POST', array( __CLASS__, 'add_incident' ), self::perm( array( 'soko_equipment', 'soko_stock', 'soko_jobs', 'soko_purchases' ) ) );
+		$r( '/incidents', 'GET', array( __CLASS__, 'incidents' ), self::perm( array( 'soko_equipment', 'soko_reports', 'soko_jobs', 'soko_purchases', 'soko_board' ) ) );
+		$r( '/incidents', 'POST', array( __CLASS__, 'add_incident' ), self::perm( array( 'soko_equipment', 'soko_jobs', 'soko_purchases' ) ) );
 		$r( '/incidents/(?P<id>\d+)', 'POST', array( __CLASS__, 'incident_action' ), self::perm( array( 'soko_reports', 'soko_settings', 'soko_purchases' ) ) );
 		$r( '/incidents/(?P<id>\d+)/debit-note\.pdf', 'GET', array( __CLASS__, 'debit_note_pdf' ), self::perm( array( 'soko_purchases', 'soko_reports' ) ) );
 
@@ -108,14 +108,14 @@ final class Soko_Ops {
 		$r( '/partners', 'POST', array( __CLASS__, 'save_partner' ), self::perm( array( 'soko_crm', 'soko_settings' ) ) );
 		$r( '/partners/(?P<id>\d+)/installs', 'GET', array( __CLASS__, 'partner_installs' ), self::perm( array( 'soko_support', 'soko_crm' ) ) );
 		$r( '/partners/(?P<id>\d+)/installs', 'POST', array( __CLASS__, 'register_install' ), self::perm( array( 'soko_support', 'soko_crm' ) ) );
-		$r( '/partners/invoice', 'POST', array( __CLASS__, 'partner_invoices' ), self::perm( array( 'soko_sales' ) ) );
+		$r( '/partners/invoice', 'POST', array( __CLASS__, 'partner_invoices' ), function () { return soko_office_sales() ? true : self::err( 'You do not have access to this.', 403 ); } );
 		$r( '/tickets', 'POST', array( __CLASS__, 'save_ticket' ), self::perm( array( 'soko_support' ) ) );
 		$r( '/tickets/(?P<id>\d+)', 'POST', array( __CLASS__, 'save_ticket' ), self::perm( array( 'soko_support' ) ) );
 
 		$r( '/sprices', 'GET', array( __CLASS__, 'sprices' ), self::perm( array( 'soko_purchases', 'soko_reports', 'soko_board' ) ) );
 		$r( '/sprices', 'POST', array( __CLASS__, 'add_sprice' ), self::perm( array( 'soko_purchases' ) ) );
 		$r( '/rfq', 'POST', array( __CLASS__, 'rfq' ), self::perm( array( 'soko_purchases' ) ) );
-		$r( '/suppliers/(?P<id>\d+)/rate', 'POST', array( __CLASS__, 'rate_supplier' ), self::perm( array( 'soko_purchases', 'soko_jobs', 'soko_crm', 'soko_equipment' ) ) );
+		$r( '/suppliers/(?P<id>\d+)/rate', 'POST', array( __CLASS__, 'rate_supplier' ), self::perm( array( 'soko_purchases', 'soko_jobs', 'soko_equipment' ) ) );
 		$r( '/suppliers/scores', 'GET', array( __CLASS__, 'supplier_scores' ), self::perm( array( 'soko_purchases', 'soko_reports', 'soko_board' ) ) );
 
 		$r( '/reviews', 'GET', array( __CLASS__, 'reviews' ), self::perm( array( 'soko_crm', 'soko_reports', 'soko_site', 'soko_board' ) ) );
@@ -128,7 +128,7 @@ final class Soko_Ops {
 		$r( '/claims/(?P<id>\d+)\.pdf', 'GET', array( __CLASS__, 'claim_pdf' ), self::perm( array( 'soko_jobs', 'soko_expenses' ) ) );
 		$r( '/equipment/record\.pdf', 'GET', array( __CLASS__, 'equip_pdf' ), self::perm( array( 'soko_equipment', 'soko_settings' ) ) );
 		$r( '/purchases/(?P<id>\d+)/po\.pdf', 'GET', array( __CLASS__, 'po_pdf' ), self::perm( array( 'soko_purchases' ) ) );
-		$r( '/pack/(?P<id>\d+)/note\.pdf', 'GET', array( __CLASS__, 'delivery_note_pdf' ), self::perm( array( 'soko_sales', 'soko_stock' ) ) );
+		$r( '/pack/(?P<id>\d+)/note\.pdf', 'GET', array( __CLASS__, 'delivery_note_pdf' ), self::perm( array( 'soko_sales' ) ) );
 
 		/* public: report a problem from the installation page; customer review */
 		$r( '/public/problem', 'POST', array( __CLASS__, 'public_problem' ), '__return_true' );

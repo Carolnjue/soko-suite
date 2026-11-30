@@ -150,6 +150,21 @@ final class Soko_API {
 		};
 	}
 
+	/** Sales screens for the office: the store keeper's sales access is for packing only. */
+	private static function office_sales( $also = array() ) {
+		return function () use ( $also ) {
+			if ( soko_office_sales() ) {
+				return true;
+			}
+			foreach ( $also as $c ) {
+				if ( soko_can( $c ) ) {
+					return true;
+				}
+			}
+			return new WP_Error( 'soko_forbidden', 'You do not have access to this.', array( 'status' => 403 ) );
+		};
+	}
+
 	public static function routes() {
 		Soko_Training::routes( self::NS );
 		Soko_Ops::routes( self::NS );
@@ -186,8 +201,11 @@ final class Soko_API {
 		foreach ( self::entities() as $name => $e ) {
 			$r( '/' . $name, 'GET', function ( $req ) use ( $name ) { return self::list_entity( $name, $req ); }, self::perm( $e[1], $e[4] ) );
 			$write = self::write_caps( $name, $e );
-			$r( '/' . $name, 'POST', function ( $req ) use ( $name ) { return self::save_entity( $name, $req ); }, self::perm( $e[1], $write ) );
-			$r( '/' . $name . '/(?P<id>\d+)', 'POST', function ( $req ) use ( $name ) { return self::save_entity( $name, $req, (int) $req['id'] ); }, self::perm( $e[1], $write ) );
+			// Customers are added and changed by the office (not the store's packing access); new jobs are opened by the office.
+			$wperm = 'customers' === $name ? self::office_sales( array( 'soko_crm' ) ) : self::perm( $e[1], $write );
+			$nperm = 'jobs' === $name ? self::perm( 'soko_crm', array( 'soko_settings' ) ) : $wperm;
+			$r( '/' . $name, 'POST', function ( $req ) use ( $name ) { return self::save_entity( $name, $req ); }, $nperm );
+			$r( '/' . $name . '/(?P<id>\d+)', 'POST', function ( $req ) use ( $name ) { return self::save_entity( $name, $req, (int) $req['id'] ); }, $wperm );
 			$r( '/' . $name . '/(?P<id>\d+)', 'DELETE', function ( $req ) use ( $name ) { return self::delete_entity( $name, (int) $req['id'] ); }, in_array( $name, array( 'jobs', 'events' ), true ) ? self::perm( 'soko_reports', array( 'soko_settings' ) ) : self::perm( $e[1] ) );
 		}
 
@@ -197,14 +215,14 @@ final class Soko_API {
 		$r( '/products/(?P<id>\d+)', 'POST', array( __CLASS__, 'save_product' ), $prod_edit );
 		$r( '/products/(?P<id>\d+)', 'DELETE', array( __CLASS__, 'delete_product' ), $prod_edit );
 		$r( '/products/(?P<id>\d+)/moves', 'GET', array( __CLASS__, 'moves' ), self::perm( 'soko_stock' ) );
-		$r( '/products/(?P<id>\d+)/adjust', 'POST', array( __CLASS__, 'adjust' ), self::perm( 'soko_stock' ) );
+		$r( '/products/(?P<id>\d+)/adjust', 'POST', array( __CLASS__, 'adjust' ), function () { return soko_can( 'soko_stock' ) && soko_can( 'soko_purchases' ); } );
 		$r( '/categories', 'GET', function () { return soko_categories(); }, $staff );
 		$r( '/categories', 'POST', array( __CLASS__, 'save_categories' ), $prod_edit );
 
 		$r( '/docs', 'GET', array( __CLASS__, 'docs' ), self::perm( 'soko_sales', array( 'soko_payments', 'soko_reports' ) ) );
-		$r( '/docs', 'POST', array( __CLASS__, 'save_doc' ), self::perm( 'soko_sales' ) );
+		$r( '/docs', 'POST', array( __CLASS__, 'save_doc' ), self::office_sales() );
 		$r( '/docs/(?P<id>\d+)', 'GET', array( __CLASS__, 'get_doc' ), self::perm( 'soko_sales', array( 'soko_payments', 'soko_reports', 'soko_jobs' ) ) );
-		$r( '/docs/(?P<id>\d+)', 'POST', array( __CLASS__, 'save_doc' ), self::perm( 'soko_sales' ) );
+		$r( '/docs/(?P<id>\d+)', 'POST', array( __CLASS__, 'save_doc' ), self::office_sales() );
 		$r( '/docs/(?P<id>\d+)/action', 'POST', array( __CLASS__, 'doc_action' ), self::perm( 'soko_sales', array( 'soko_payments' ) ) );
 		$r( '/docs/(?P<id>\d+)/pdf', 'GET', array( __CLASS__, 'doc_pdf' ), self::perm( 'soko_sales', array( 'soko_payments', 'soko_reports', 'soko_jobs' ) ) );
 
@@ -266,7 +284,7 @@ final class Soko_API {
 		$r( '/expenses/(?P<id>\d+)/pay', 'POST', array( __CLASS__, 'pay_expense' ), self::perm( 'soko_expenses' ) );
 		$r( '/accounts/transfer', 'POST', array( __CLASS__, 'transfer' ), self::perm( 'soko_reports' ) );
 		$r( '/accounts/depreciation', 'POST', array( __CLASS__, 'depreciation' ), self::perm( 'soko_reports' ) );
-		$r( '/customers/(?P<id>\d+)/statement', 'GET', array( __CLASS__, 'statement' ), self::perm( 'soko_sales', array( 'soko_payments', 'soko_reports' ) ) );
+		$r( '/customers/(?P<id>\d+)/statement', 'GET', array( __CLASS__, 'statement' ), self::office_sales( array( 'soko_payments', 'soko_reports' ) ) );
 		$r( '/purchases/(?P<id>\d+)/receive', 'POST', array( __CLASS__, 'receive_purchase' ), self::perm( 'soko_purchases' ) );
 
 		$r( '/reports/(?P<type>[a-z]+)', 'GET', array( __CLASS__, 'report' ), self::perm( 'soko_reports', array( 'soko_board' ) ) );
@@ -747,7 +765,7 @@ final class Soko_API {
 				$out[] = array( 'kind' => 'lead', 'id' => (int) $r['id'], 'title' => $r['name'], 'sub' => $r['stage'] );
 			}
 		}
-		if ( soko_can( 'soko_sales' ) ) {
+		if ( soko_office_sales() ) {
 			foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT d.id, d.type, d.number, d.total, c.name FROM ' . soko_t( 'docs' ) . ' d LEFT JOIN ' . soko_t( 'customers' ) . " c ON c.id = d.customer_id WHERE d.number LIKE %s OR REPLACE(d.number, '-', '') LIKE %s OR c.name LIKE %s OR c.phone LIKE %s ORDER BY d.id DESC LIMIT 8", $like, $nl, $like, $pl ), ARRAY_A ) as $r ) { // phpcs:ignore
 				$out[] = array( 'kind' => $r['type'], 'id' => (int) $r['id'], 'title' => $r['number'] . ' · ' . $r['name'], 'sub' => soko_money( $r['total'] ) );
 			}
@@ -1745,6 +1763,9 @@ final class Soko_API {
 		$d  = Soko_Ledger::doc( $id );
 		if ( ! $d ) {
 			return new WP_Error( 'soko', 'Not found', array( 'status' => 404 ) );
+		}
+		if ( ! soko_office_sales() && ! soko_can( 'soko_payments' ) && ( 'fulfil' !== ( isset( $b['action'] ) ? $b['action'] : '' ) || 'invoice' !== $d['type'] ) ) {
+			return new WP_Error( 'soko_forbidden', 'The store can mark orders packed and sent out; other changes are for the office.', array( 'status' => 403 ) );
 		}
 		if ( in_array( $b['action'], array( 'credit', 'apply_credit', 'refund' ), true ) && ! soko_can( 'soko_reports' ) && ! soko_can( 'soko_settings' ) ) {
 			return new WP_Error( 'soko', 'Only the owner or the accounts team can issue credits and refunds. Ask them to do this.', array( 'status' => 403 ) );

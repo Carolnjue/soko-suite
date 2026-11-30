@@ -562,12 +562,12 @@
     var stages = K.me.settings.job_stages || ['Survey', 'Scheduled', 'Installing', 'Commissioned', 'Maintenance'];
     var checklist = K.me.settings.checklist || [];
     K.api('jobs').then(function (jobs) {
-      v.innerHTML = K.head('Installations', 'From survey to handover to aftercare. Drag a job to move it; open it to tick the checklist.', '<button class="btn sun" data-nj>' + ic(I.plus) + 'New job</button>') +
+      v.innerHTML = K.head('Installations', 'From survey to handover to aftercare. Drag a job to move it; open it to tick the checklist.', (K.can('crm') || K.can('settings') ? '<button class="btn sun" data-nj>' + ic(I.plus) + 'New job</button>' : '')) +
         '<div class="board">' + stages.map(function (s) {
           var js = jobs.filter(function (j) { return j.stage === s; });
           return '<div class="lane" data-lane="' + esc(s) + '"><h4>' + esc(s) + '<span>' + js.length + '</span></h4>' + js.map(function (j) { var done = (j.checklist || []).length, pct = checklist.length ? Math.round(done / checklist.length * 100) : 0; return '<div class="ticket" draggable="' + (j.mine === 0 ? 'false' : 'true') + '" data-job="' + j.id + '"><b>' + esc(j.customer || j.title) + '</b><small>' + esc(j.title) + (j.size ? ' · ' + esc(j.size) : '') + '</small><small>' + esc(j.location) + '</small><div class="row"><small>' + esc(j.techs || 'Unassigned') + '</small><span class="st">' + (j.date ? K.ds(j.date) : 'No date') + '</span></div><div class="prog"><i style="width:' + pct + '%"></i></div></div>'; }).join('') + '</div>';
         }).join('') + '</div>';
-      $('[data-nj]', v).onclick = function () { K.editJob(null, stages, checklist); };
+      var nj = $('[data-nj]', v); if (nj) nj.onclick = function () { K.editJob(null, stages, checklist); };
       if (K.openJob) { var oj = jobs.filter(function (j) { return j.id == K.openJob; })[0]; K.openJob = 0; if (oj) K.editJob(oj, stages, checklist); }
       if (/^\d+$/.test(arg || '') && K.jobFile) K.jobFile(+arg);
       $$('[data-job]', v).forEach(function (t) {

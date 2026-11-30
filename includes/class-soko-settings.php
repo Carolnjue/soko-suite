@@ -167,7 +167,7 @@ final class Soko_Settings {
 			$keep = array( 'business', 'kra_pin', 'payment_terms', 'legal_name', 'website', 'cheques_to', 'certifications', 'tagline', 'phone', 'email', 'currency', 'vat_registered', 'vat_rate', 'prices_incl_vat', 'quote_valid', 'invoice_due', 'deposit_percent', 'expense_cats', 'lead_stages', 'job_stages', 'checklist', 'etims', 'mpesa', 'delivery', 'pickup_address', 'bank', 'bank_usd', 'usd_rate', 'warranty_tiers', 'margin_alert', 'service_months', 'lock_date', 'notify_email', 'reports', 'prefix_quote', 'prefix_invoice', 'prefix_receipt' );
 			$s    = array_intersect_key( $s, array_flip( $keep ) );
 			// Payment, tax and report settings only for the office roles that use them.
-			if ( ! soko_can( 'soko_sales' ) && ! soko_can( 'soko_payments' ) && ! soko_can( 'soko_reports' ) ) {
+			if ( ! soko_office_sales() && ! soko_can( 'soko_payments' ) && ! soko_can( 'soko_reports' ) ) {
 				unset( $s['bank'], $s['bank_usd'], $s['usd_rate'], $s['etims'], $s['mpesa'], $s['notify_email'], $s['reports'], $s['margin_alert'] );
 			}
 			if ( isset( $s['mpesa'] ) && is_array( $s['mpesa'] ) ) {

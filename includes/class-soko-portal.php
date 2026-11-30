@@ -40,7 +40,7 @@ final class Soko_Portal {
 		register_rest_route( $ns, '/public/quote-accept', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'accept' ), 'permission_callback' => '__return_true' ) );
 		register_rest_route( $ns, '/public/statement', array( 'methods' => 'GET', 'callback' => array( __CLASS__, 'statement_pdf' ), 'permission_callback' => '__return_true' ) );
 		register_rest_route( $ns, '/docs/(?P<id>\d+)/deposit', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'deposit_route' ), 'permission_callback' => function () { return soko_can( 'soko_payments' ) || soko_can( 'soko_sales' ) && soko_can( 'soko_crm' ) ? true : new WP_Error( 'soko_forbidden', 'Deposits are recorded by sales or accounts.', array( 'status' => 403 ) ); } ) );
-		register_rest_route( $ns, '/customers/(?P<id>\d+)/link', array( 'methods' => 'GET', 'callback' => function ( $req ) { return array( 'url' => self::cust_url( (int) $req['id'] ) ); }, 'permission_callback' => function () { return soko_can( 'soko_crm' ) || soko_can( 'soko_sales' ) || soko_can( 'soko_support' ); } ) );
+		register_rest_route( $ns, '/customers/(?P<id>\d+)/link', array( 'methods' => 'GET', 'callback' => function ( $req ) { return array( 'url' => self::cust_url( (int) $req['id'] ) ); }, 'permission_callback' => function () { return soko_can( 'soko_crm' ) || soko_office_sales(); } ) );
 	}
 
 	private static function quote_doc( $num, $tok ) {

@@ -346,7 +346,7 @@ final class Soko_Sections {
 	}
 
 	public static function logistics_item() {
-		return array( 'icon' => 'truck', 'title' => 'Logistics', 'text' => 'Need help moving equipment or goods? Talk to us about transport and logistics.', 'link' => '/contact/', 'cta' => 'Talk to us' );
+		return array( 'icon' => 'truck', 'title' => 'Logistics and transport', 'text' => 'Safe transport of solar equipment and project materials, with loading and offloading handled by our own team.', 'link' => '/contact/', 'cta' => 'Learn more' );
 	}
 
 	public static function transport_section() {

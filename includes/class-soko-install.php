@@ -159,7 +159,7 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '21', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_21' ), 20 ); // after tables exist
 			}
-			if ( version_compare( (string) get_option( 'soko_db_version' ), '28', '<' ) ) {
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '29', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_27' ), 27 );
 			}
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '26', '<' ) ) {
@@ -225,14 +225,15 @@ final class Soko_Install {
 			return;
 		}
 		$json = wp_json_encode( $site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
-		$new  = '"title":"Logistics","text":"Need help moving equipment or goods? Talk to us about transport and logistics.","link":"/contact/","cta":"Talk to us"';
+		$new  = '"title":"Logistics and transport","text":"Safe transport of solar equipment and project materials, with loading and offloading handled by our own team.","link":"/contact/","cta":"Learn more"';
 		$fix  = str_replace(
 			array(
 				'"title":"Delivery and logistics","text":"We deliver to site for our own projects. Logistics and moving companies can lease our truck.","link":"/contact/","cta":"Ask about leasing"',
 				'"title":"Delivery and truck hire","text":"Our own truck delivers every system we supply to site. Logistics and moving companies can also hire it on long-term contracts.","link":"/contact/","cta":"Enquire about truck hire"',
+				'"title":"Logistics","text":"Need help moving equipment or goods? Talk to us about transport and logistics.","link":"/contact/","cta":"Talk to us"',
 				'"title":"Logistics for solar products","text":"Delivery to site for our projects. Logistics and moving companies: ask us about partnering.","link":"/contact/","cta":"Ask about partnering"',
 			),
-			array( $new, $new, $new ),
+			array( $new, $new, $new, $new ),
 			$json
 		);
 		if ( $fix !== $json && is_array( json_decode( $fix, true ) ) ) {

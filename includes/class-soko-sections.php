@@ -305,7 +305,7 @@ final class Soko_Sections {
 			return 'https://wa.me/' . $n . '?text=' . rawurlencode( 'Hello, I would like to know more about ' . $what . '.' );
 		};
 		return self::fixed( 'training-programmes', 'services', array( 'kicker' => 'Training and community', 'title' => 'Our programmes', 'text' => 'Call, WhatsApp or email us to learn more about any of them.', 'items' => array(
-			array( 'icon' => 'tools', 'title' => 'Hands-on technical training', 'text' => 'Learn hands-on how every job is done, with our solar trainers. Safety gear and a certificate of completion are provided.', 'link' => '#training', 'cta' => 'Apply now' ),
+			array( 'icon' => 'tools', 'title' => 'Hands-on technical training', 'text' => 'Three months at our offices, learning hands-on how every job is done. Bring your academic certificates and testimonials when you apply. Safety gear and a certificate of completion are provided.', 'link' => '#training', 'cta' => 'Apply now' ),
 			array( 'icon' => 'support', 'title' => 'Training of trainers', 'text' => 'For people who will train others in solar and IT work.', 'link' => $wa( 'training of trainers' ), 'cta' => 'Ask about this' ),
 			array( 'icon' => 'chip', 'title' => 'Digital and AI skills for community groups', 'text' => 'Practical sessions for groups such as women\'s groups on using phones and simple AI tools.', 'link' => $wa( 'digital and AI skills for community groups' ), 'cta' => 'Ask about this' ),
 			array( 'icon' => 'bulb', 'title' => 'Live sessions and podcast', 'text' => 'Live talks and conversations on solar and IT, open to everyone.', 'link' => '#live', 'cta' => 'Watch', 'needs' => 'live_channel' ),

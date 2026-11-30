@@ -165,6 +165,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '31', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_30' ), 28 );
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '32', '<' ) ) {
+				add_action( 'init', array( __CLASS__, 'upgrade_32' ), 29 );
+			}
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '26', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_26' ), 26 );
 			}
@@ -255,6 +258,20 @@ final class Soko_Install {
 		$fix  = str_replace( '"title":"Support after installation","text":"Call or WhatsApp us and we fix it by phone or with a visit."', '"title":"Calls answered 24/7","text":"Our support line is answered day and night."', $json );
 		if ( $fix !== $json && is_array( json_decode( $fix, true ) ) ) {
 			Soko_Sections::remember( $site, 'Before 24/7 card restored' );
+			update_option( 'soko_site', json_decode( $fix, true ), false );
+		}
+	}
+
+	/** DB 32: training card gets the intake details from 29 Nov (where, what to bring). */
+	public static function upgrade_32() {
+		$site = get_option( 'soko_site' );
+		if ( ! is_array( $site ) || empty( $site['pages'] ) ) {
+			return;
+		}
+		$json = wp_json_encode( $site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		$fix  = str_replace( '"text":"Learn hands-on how every job is done, with our solar trainers. Safety gear and a certificate of completion are provided."', '"text":"Three months at our offices, learning hands-on how every job is done. Bring your academic certificates and testimonials when you apply. Safety gear and a certificate of completion are provided."', $json );
+		if ( $fix !== $json && is_array( json_decode( $fix, true ) ) ) {
+			Soko_Sections::remember( $site, 'Before training card details' );
 			update_option( 'soko_site', json_decode( $fix, true ), false );
 		}
 	}

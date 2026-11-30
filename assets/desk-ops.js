@@ -459,6 +459,20 @@
     K.api('jobs').then(function (jobs) { var s2 = $('[name=job_id]', host); if (!s2) return; s2.innerHTML += sel(jobs.filter(function (j) { return !j.completed || +j.id === +x.job_id; }).map(function (j) { return [j.id, j.title]; }), x.job_id); }).catch(function () {});
   };
 
+  /* ============================================================ DASHBOARD: tools overdue, open support */
+  var baseHome = K.V.home;
+  if (baseHome) K.V.home = function (v, arg) {
+    baseHome(v, arg);
+    var wants = [];
+    if (K.can('equipment')) wants.push(K.api('equipment').then(function (r) { var late = r.filter(function (e) { return +e.overdue; }); return late.length ? '<a class="notice" href="#equipment" style="display:block;text-decoration:none">' + late.length + ' tool' + (late.length > 1 ? 's are' : ' is') + ' overdue: ' + esc(late.slice(0, 3).map(function (e) { return e.name + ' (' + e.holder + ')'; }).join(', ')) + (late.length > 3 ? '…' : '') + '</a>' : ''; }).catch(function () { return ''; }));
+    if (K.can('tickets')) wants.push(K.api('tickets').then(function (r) { var u = r.filter(function (t) { return t.priority === 'Urgent' && ['Fixed', 'Closed'].indexOf(t.status) < 0; }); return u.length ? '<a class="notice" href="#tickets" style="display:block;text-decoration:none">' + u.length + ' urgent support ticket' + (u.length > 1 ? 's' : '') + ' open.</a>' : ''; }).catch(function () { return ''; }));
+    if (!wants.length) return;
+    Promise.all(wants).then(function (parts) {
+      var html = parts.join(''); if (!html) return;
+      var wait = setInterval(function () { if (!v.isConnected) { clearInterval(wait); return; } var hd = $('.head', v); if (!hd) return; clearInterval(wait); hd.insertAdjacentHTML('afterend', '<div>' + html + '</div>'); }, 120);
+    });
+  };
+
   /* ============================================================ JOBS TO SUPPLY (added to Products and stock for the store) */
   var baseStock = K.V.stock;
   if (baseStock) K.V.stock = function (v, arg) {

@@ -947,6 +947,19 @@ final class Soko_Install {
 			PRIMARY KEY  (id),
 			KEY source (source)
 		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'access' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			login varchar(60) NOT NULL DEFAULT '',
+			event varchar(30) NOT NULL DEFAULT '',
+			ip varchar(45) NOT NULL DEFAULT '',
+			agent varchar(190) NOT NULL DEFAULT '',
+			detail varchar(190) NOT NULL DEFAULT '',
+			created datetime NULL,
+			PRIMARY KEY  (id),
+			KEY user_id (user_id),
+			KEY created (created)
+		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'activity' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			user_id bigint(20) unsigned NOT NULL DEFAULT 0,

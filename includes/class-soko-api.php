@@ -297,6 +297,7 @@ final class Soko_API {
 		$r( '/journal', 'GET', array( __CLASS__, 'journals' ), self::perm( 'soko_reports' ) );
 		$r( '/journal', 'POST', array( __CLASS__, 'save_journal' ), self::perm( 'soko_reports' ) );
 		$r( '/journal/(?P<id>\d+)', 'DELETE', array( __CLASS__, 'delete_journal' ), self::perm( 'soko_reports' ) );
+		$r( '/access-log', 'GET', array( 'Soko_Audit', 'log' ), self::perm( 'soko_users' ) );
 		$r( '/activity', 'GET', array( __CLASS__, 'activity' ), self::perm( 'soko_settings', array( 'soko_reports' ) ) );
 
 		$r( '/blog', 'GET', function () { return Soko_Blog::posts( array( 'publish', 'draft' ) ); }, self::perm( 'soko_site' ) );

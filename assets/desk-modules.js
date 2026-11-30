@@ -955,11 +955,41 @@
   };
 
   /* ================================================================ TEAM */
-  K.V.users = function (v) {
+  var logState = { user: '', kind: '', from: '', to: '' };
+  K.accessLog = function (v) {
+    v.innerHTML = K.head('Team and access', 'Every sign-in, failed sign-in, refused attempt and action, with the time, network address and device. Kept for two years; nobody can delete it.', '') +
+      K.tabs('team', [['people', 'People'], ['log', 'Sign-in log']], 'log') + '<div data-lg><div class="boot" style="height:30vh"><div class="spin"></div></div></div>';
+    $$('[data-tabs="team"] button', v).forEach(function (b) { b.onclick = function () { location.hash = b.dataset.t === 'log' ? '#users/log' : '#users'; }; });
+    var load = function () {
+      var q = 'access-log?user=' + encodeURIComponent(logState.user) + '&kind=' + encodeURIComponent(logState.kind) + '&from=' + encodeURIComponent(logState.from) + '&to=' + encodeURIComponent(logState.to);
+      K.api(q).then(function (r) {
+        logState.from = r.from; logState.to = r.to;
+        var EV = { signin: ['paid', 'Signed in'], signout: ['draft', 'Signed out'], failed: ['overdue', 'Failed sign-in'], refused: ['overdue', 'Refused'], password: ['partial', 'Password'], reset_asked: ['partial', 'Reset asked'], action: ['sent', 'Action'] };
+        var box = $('[data-lg]', v);
+        box.innerHTML = '<div class="box"><div class="toolbar" style="flex-wrap:wrap;gap:8px">' +
+          '<select data-lu style="max-width:200px"><option value="">Everyone</option>' + r.people.map(function (p) { return '<option value="' + p.id + '"' + (String(p.id) === String(logState.user) ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' +
+          '<select data-lk style="max-width:220px">' + [['', 'Sign-ins and actions'], ['access', 'Sign-ins only'], ['problems', 'Failed and refused only'], ['actions', 'Actions only']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === logState.kind ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+          '<input type="date" data-lf value="' + esc(r.from) + '" style="max-width:160px"><input type="date" data-lt value="' + esc(r.to) + '" style="max-width:160px">' +
+          '<button class="btn" data-lcsv>' + ic(I.dl) + 'Excel</button></div>' +
+          K.table([{ k: 'at', label: 'When', f: function (x) { return K.ds(x.at) + ' ' + x.at.slice(0, 4) + ', ' + K.t(x.at); } }, { k: 'who', label: 'Who', f: function (x) { return '<b>' + esc(x.who || '') + '</b>' + (x.login && x.login !== x.who ? '<br><small>' + esc(x.login) + '</small>' : ''); } }, { k: 'event', label: 'What', f: function (x) { var e = EV[x.event] || ['sent', x.event]; return K.badge(e[0], e[1]) + (x.detail ? '<br><small>' + esc(x.detail) + '</small>' : ''); } }, { k: 'device', label: 'Device', f: function (x) { return esc(x.device || '') + (x.ip ? '<br><small class="mono">' + esc(x.ip) + '</small>' : ''); } }], r.rows, { empty: 'Nothing in this period', stack: false }) + '</div>';
+        var re = function () { logState.user = $('[data-lu]', box).value; logState.kind = $('[data-lk]', box).value; logState.from = $('[data-lf]', box).value; logState.to = $('[data-lt]', box).value; load(); };
+        ['[data-lu]', '[data-lk]', '[data-lf]', '[data-lt]'].forEach(function (sel) { $(sel, box).onchange = re; });
+        $('[data-lcsv]', box).onclick = function () {
+          var cell = function (x) { x = String(x == null ? '' : x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+          var csv = [['When', 'Who', 'Username', 'What', 'Detail', 'Device', 'Network address']].concat(r.rows.map(function (x) { return [x.at, x.who, x.login, (EV[x.event] || [0, x.event])[1], x.detail, x.device, x.ip]; })).map(function (row) { return row.map(cell).join(','); }).join('\r\n');
+          var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = 'sign-in-log-' + r.from + '-to-' + r.to + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+        };
+      }).catch(function (e) { $('[data-lg]', v).innerHTML = '<div class="box"><p class="sub">' + esc(e.message) + '</p></div>'; });
+    };
+    load();
+  };
+  K.V.users = function (v, arg) {
+    if (arg === 'log') return K.accessLog(v);
     K.api('users').then(function (r) {
-      v.innerHTML = K.head('Team and access', 'Give each person their own sign-in. They see only the parts of the Desk their role allows.', '<button class="btn sun" data-nu>' + ic(I.plus) + 'Add team member</button>') +
+      v.innerHTML = K.head('Team and access', 'Give each person their own sign-in. They see only the parts of the Desk their role allows.', '<button class="btn sun" data-nu>' + ic(I.plus) + 'Add team member</button>') + K.tabs('team', [['people', 'People'], ['log', 'Sign-in log']], 'people') +
         '<div class="box">' + K.table([{ k: 'name', label: 'Name', f: function (u) { return '<b>' + esc(u.name) + '</b>' + (u.disabled ? ' ' + K.badge('void', 'Switched off') : ''); } }, { k: 'label', label: 'Role' }, { k: 'email', label: 'Email' }, { k: 'phone', label: 'Phone' }, { k: 'last', label: 'Last seen' }], r.users, { click: 1 }) + '</div>' +
         '<div class="box"><h3>What each role can open</h3><div class="scroll"><table class="matrix"><thead><tr><th>Area</th>' + r.roles.map(function (x) { return '<th>' + esc(x.label) + '</th>'; }).join('') + '</tr></thead><tbody>' + r.modules.map(function (m) { return '<tr><td>' + esc(m.label) + '</td>' + r.roles.map(function (x) { return '<td>' + (x.caps.indexOf(m.cap) > -1 ? '<span class="yes">✓</span>' : '<span class="no">—</span>') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div></div>';
+      $$('[data-tabs="team"] button', v).forEach(function (b) { b.onclick = function () { location.hash = b.dataset.t === 'log' ? '#users/log' : '#users'; }; });
       var edit = function (u) {
         u = u || { role: 'soko_sales' };
         if (u.role === 'administrator') { K.toast('This is the web team support account and cannot be changed here.', true); return; }

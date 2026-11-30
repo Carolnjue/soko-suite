@@ -3,7 +3,7 @@
  * Plugin Name:       Soko Suite
  * Plugin URI:        https://github.com/Carolnjue/soko-suite
  * Description:       Storefront, M-Pesa checkout, invoicing, CRM, stock, installations, accounting reports and a front-end business desk in one plugin.
- * Version:           1.10.4
+ * Version:           1.10.5
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Soko Suite
@@ -15,8 +15,8 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SOKO_VERSION', '1.10.4' );
-define( 'SOKO_DB_VERSION', '23' );
+define( 'SOKO_VERSION', '1.10.5' );
+define( 'SOKO_DB_VERSION', '24' );
 define( 'SOKO_FILE', __FILE__ );
 define( 'SOKO_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOKO_URL', plugin_dir_url( __FILE__ ) );
@@ -39,6 +39,7 @@ require_once SOKO_DIR . 'includes/class-soko-qr.php';
 require_once SOKO_DIR . 'includes/class-soko-ops.php';
 require_once SOKO_DIR . 'includes/class-soko-ops-pdf.php';
 require_once SOKO_DIR . 'includes/class-soko-portal.php';
+require_once SOKO_DIR . 'includes/class-soko-audit.php';
 require_once SOKO_DIR . 'includes/class-soko-sections.php';
 require_once SOKO_DIR . 'includes/class-soko-store.php';
 require_once SOKO_DIR . 'includes/class-soko-desk.php';
@@ -54,6 +55,7 @@ add_action( 'plugins_loaded', function () {
 	Soko_Install::maybe_upgrade();
 	Soko_Updater::init( SOKO_FILE );
 	Soko_API::init();
+	Soko_Audit::init();
 	Soko_Store::init();
 	Soko_Desk::init();
 	Soko_Cron::init();

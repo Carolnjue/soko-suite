@@ -509,7 +509,7 @@ final class Soko_PDF {
 		$foot = $pr ? (string) ( isset( $pr['footer'] ) ? $pr['footer'] : '' ) : $s['invoice_note'];
 		$note = trim( $d['notes'] . ( 'invoice' === $d['type'] ? "\n" . $foot : '' ) );
 		if ( $note ) {
-			$pdf->Ln( 2 );
+			$pdf->Ln( 1 );
 			$pdf->SetFont( 'Helvetica', '', 8.5 );
 			self::color( $pdf, self::SOFT );
 			$pdf->MultiCell( 0, 4.3, self::t( $note ) );

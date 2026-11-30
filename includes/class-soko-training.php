@@ -240,6 +240,12 @@ final class Soko_Training {
 		if ( isset( $b['notes'] ) ) {
 			$row['notes'] = sanitize_textarea_field( mb_substr( (string) $b['notes'], 0, 4000 ) );
 		}
+		if ( isset( $b['quote'] ) ) {
+			$row['quote'] = sanitize_textarea_field( mb_substr( (string) $b['quote'], 0, 400 ) );
+		}
+		if ( isset( $b['quote_ok'] ) ) {
+			$row['quote_ok'] = (int) ! empty( $b['quote_ok'] ); // only with the trainee's agreement
+		}
 		if ( $cur['cert_no'] && ( isset( $b['add_job'] ) || isset( $b['remove_job'] ) ) ) {
 			return new WP_Error( 'soko', 'Certificate ' . $cur['cert_no'] . ' has been issued, so the jobs attended are fixed.', array( 'status' => 400 ) );
 		}
@@ -372,6 +378,16 @@ final class Soko_Training {
 	}
 
 	/** Applications that never went ahead are not kept for more than 12 months. */
+	/** Testimonials for the training page: completed trainees who agreed to be quoted. */
+	public static function quotes() {
+		global $wpdb;
+		$out = array();
+		foreach ( (array) $wpdb->get_results( 'SELECT name, school, course, quote FROM ' . self::t() . " WHERE quote_ok = 1 AND quote <> '' AND stage = 'Completed' ORDER BY finished DESC LIMIT 6", ARRAY_A ) as $r ) { // phpcs:ignore
+			$out[] = array( 'quote' => $r['quote'], 'name' => strtok( (string) $r['name'], ' ' ) . ( strpos( $r['name'], ' ' ) ? ' ' . mb_substr( trim( strstr( $r['name'], ' ' ) ), 0, 1 ) . '.' : '' ), 'role' => trim( ( $r['course'] ? $r['course'] . ', ' : '' ) . $r['school'], ', ' ) );
+		}
+		return $out;
+	}
+
 	public static function tidy() {
 		global $wpdb;
 		$cut = gmdate( 'Y-m-d H:i:s', strtotime( soko_now() . ' -12 months' ) );

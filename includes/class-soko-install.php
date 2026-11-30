@@ -159,6 +159,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '21', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_21' ), 20 ); // after tables exist
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '23', '<' ) ) {
+				add_action( 'init', array( __CLASS__, 'upgrade_23' ), 25 );
+			}
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '22', '<' ) && get_option( 'soko_demo' ) ) {
 				add_action( 'init', array( 'Soko_Demo', 'load_ops' ), 30 ); // sample data for the new screens, removed with the rest
 			}
@@ -185,6 +188,38 @@ final class Soko_Install {
 	 * - Existing quotations and invoices are linked to their job (job_id) so both deposit and balance count to it.
 	 * - Existing documents and payments are in KES at rate 1. Old invoices are never job costed, so closed months keep their figures.
 	 */
+	/** DB 23: the support line for other solar companies has its own section on the Services page (added once, after transport). */
+	public static function upgrade_23() {
+		$site = get_option( 'soko_site' );
+		if ( ! is_array( $site ) || empty( $site['pages']['services']['sections'] ) || get_option( 'soko_up23_done' ) ) {
+			return;
+		}
+		foreach ( $site['pages']['services']['sections'] as $sec ) {
+			if ( isset( $sec['id'] ) && 'services-partners' === $sec['id'] ) {
+				update_option( 'soko_up23_done', 1, false );
+				return;
+			}
+		}
+		Soko_Sections::remember( $site, 'Before the support line section' );
+		$list = $site['pages']['services']['sections'];
+		$at   = count( $list );
+		if ( $at && isset( $list[ $at - 1 ]['type'] ) && 'cta_band' === $list[ $at - 1 ]['type'] ) {
+			$at--; // keep the closing call-to-action last
+		}
+		array_splice( $site['pages']['services']['sections'], $at, 0, array( Soko_Sections::partner_support() ) );
+		if ( ! empty( $site['pages']['training']['sections'] ) && ! in_array( 'training-alumni', wp_list_pluck( $site['pages']['training']['sections'], 'id' ), true ) ) {
+			$at = count( $site['pages']['training']['sections'] ) - 1;
+			foreach ( $site['pages']['training']['sections'] as $i => $sec ) {
+				if ( isset( $sec['id'] ) && in_array( $sec['id'], array( 'training-live', 'training-programmes' ), true ) ) {
+					$at = $i;
+				}
+			}
+			array_splice( $site['pages']['training']['sections'], $at + 1, 0, array( Soko_Sections::training_alumni() ) );
+		}
+		update_option( 'soko_site', $site, false );
+		update_option( 'soko_up23_done', 1, false );
+	}
+
 	public static function upgrade_21() {
 		global $wpdb;
 		if ( get_option( 'soko_up21_done' ) ) {
@@ -935,6 +970,8 @@ final class Soko_Install {
 			jobs longtext NULL,
 			started date NULL,
 			finished date NULL,
+			quote text NULL,
+			quote_ok tinyint(1) NOT NULL DEFAULT 0,
 			cert_no varchar(30) NOT NULL DEFAULT '',
 			consent datetime NULL,
 			created datetime NULL,
@@ -1026,6 +1063,8 @@ final class Soko_Install {
 			name varchar(120) NOT NULL DEFAULT '',
 			phone varchar(30) NOT NULL DEFAULT '',
 			problem text NULL,
+			install_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			partner_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			priority varchar(20) NOT NULL DEFAULT 'Normal',
 			status varchar(20) NOT NULL DEFAULT 'Open',
 			assigned varchar(120) NOT NULL DEFAULT '',
@@ -1076,6 +1115,7 @@ final class Soko_Install {
 			job_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			customer_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			code varchar(40) NOT NULL DEFAULT '',
+			partner_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			data longtext NULL,
 			optin tinyint(1) NOT NULL DEFAULT 0,
 			next_service date NULL,

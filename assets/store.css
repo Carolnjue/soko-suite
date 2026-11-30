@@ -1279,3 +1279,4 @@ html[data-theme=dark] .netart .nn.hub{fill:#2c6fd1;stroke:#f7941d}html[data-them
 .acct-tabs a{padding:8px 14px;border:1px solid var(--line,#dbe3ef);border-radius:999px;text-decoration:none;font-weight:600;font-size:14px;color:var(--head,#0f2554);background:var(--card,#fff)}
 .acct-tabs a:hover{border-color:var(--head,#0f2554)}
 .acct .panel{scroll-margin-top:110px}
+.ins-p{background:#eef4fd;border-radius:10px;padding:10px 14px;margin:0 0 12px;font-size:15px}

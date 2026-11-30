@@ -575,7 +575,7 @@ final class Soko_API {
 		}
 		// The form decides what kind of enquiry this is, on the server: the browser can't relabel it.
 		$form  = isset( $b['form'] ) ? sanitize_key( $b['form'] ) : '';
-		$kinds = array( 'it' => array( 'IT', 'IT enquiry' ), 'transport' => array( 'Transport', 'Transport request' ) );
+		$kinds = array( 'it' => array( 'IT', 'IT enquiry' ), 'transport' => array( 'Transport', 'Transport request' ), 'partner' => array( 'Support partner', 'Support line enquiry' ) );
 		$srcs  = array( 'Website quote form', 'Solar calculator', 'Call-me-back request' );
 		$kind  = isset( $kinds[ $form ] ) ? $kinds[ $form ][0] : 'Solar';
 		$src   = isset( $kinds[ $form ] ) ? $kinds[ $form ][1] : ( isset( $b['source'] ) && in_array( $b['source'], $srcs, true ) ? $b['source'] : 'Website quote form' );
@@ -596,6 +596,9 @@ final class Soko_API {
 		}
 		if ( 'it' === $form && empty( $b['interest'] ) ) {
 			$b['interest'] = ! empty( $b['service'] ) ? sanitize_text_field( $b['service'] ) : 'IT enquiry';
+		}
+		if ( 'partner' === $form ) {
+			$b['interest'] = 'Support line for ' . sanitize_text_field( mb_substr( (string) ( ! empty( $b['company'] ) ? $b['company'] : 'a solar provider' ), 0, 100 ) ) . ( ! empty( $b['volume'] ) ? ', about ' . sanitize_text_field( mb_substr( (string) $b['volume'], 0, 30 ) ) . ' installations a month' : '' );
 		}
 		if ( 'transport' === $form ) {
 			$b['interest'] = 'Transport: ' . sanitize_text_field( mb_substr( (string) ( isset( $b['load'] ) ? $b['load'] : 'solar products' ), 0, 120 ) );
@@ -620,7 +623,7 @@ final class Soko_API {
 			)
 		);
 		Soko_Cron::notify( 'New enquiry from ' . sanitize_text_field( $b['name'] ), sprintf( "%s (%s) asked about: %s\n\n%s\n\nOpen Dynamic Desk → Customers and leads.", sanitize_text_field( $b['name'] ), sanitize_text_field( $b['phone'] ), sanitize_text_field( isset( $b['interest'] ) ? $b['interest'] : '' ), sanitize_textarea_field( isset( $b['message'] ) ? $b['message'] : '' ) ) );
-		$next = array( 'IT' => 'We will call you on %s to discuss your needs.', 'Transport' => 'We will call you on %s with a transport quote.', 'Solar' => 'An engineer will call you on %s, usually within one working day.' );
+		$next = array( 'Support partner' => 'We will call you on %s to explain how the support line works for your customers.', 'IT' => 'We will call you on %s to discuss your needs.', 'Transport' => 'We will call you on %s with a transport quote.', 'Solar' => 'An engineer will call you on %s, usually within one working day.' );
 		if ( ! empty( $b['email'] ) && is_email( $b['email'] ) ) {
 			soko_mail( sanitize_email( $b['email'] ), 'We have your request · ' . soko_setting( 'business' ), sprintf( "Hello %s,\n\nThank you for getting in touch. We have your request. %s\n\n%s\n%s", sanitize_text_field( strtok( $b['name'], ' ' ) ), sprintf( $next[ $kind ], soko_phone_display( soko_phone( $b['phone'] ) ) ), soko_setting( 'business' ), soko_setting( 'phone' ) ) );
 		}
@@ -1604,6 +1607,9 @@ final class Soko_API {
 		}
 		if ( isset( $pj['install'] ) ) {
 			$m['install'] = (int) ! empty( $pj['install'] );
+		}
+		if ( isset( $pj['workmanship'] ) ) {
+			$m['workmanship'] = mb_substr( sanitize_text_field( (string) $pj['workmanship'] ), 0, 40 ); // auto, none, or the period agreed for this job
 		}
 		// Terms other than cash on delivery, and the warranty, are company commitments: office roles only.
 		foreach ( array( 'terms' => 120, 'warranty' => 400 ) as $pk => $len ) {

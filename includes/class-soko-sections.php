@@ -284,6 +284,7 @@ final class Soko_Sections {
 				self::fixed( 'training-who', 'text_image', array( 'kicker' => 'Who it is for', 'title' => 'Learn the work by doing it', 'text' => '<p>For technicians from school and technical colleges, aged 18 and over.</p><p>You learn hands-on how every job is done, with our trainers.</p>', 'image' => 'soko:seed/team-roof.jpg', 'side' => 'right', 'cta_label' => 'Apply now', 'cta_link' => '#training' ) ),
 				self::training_programmes(),
 				self::fixed( 'training-live', 'video', array( 'kicker' => 'Live sessions', 'title' => 'Watch our latest session', 'text' => 'Live talks on solar and IT, such as what a server does and how to look after a solar system.', 'url' => '' ) ),
+				self::training_alumni(),
 				self::fixed( 'training-learn', 'columns', array( 'kicker' => 'The programme', 'title' => 'What you learn', 'text' => 'How everything is done across our solar and IT work.', 'items' => $learn ) ),
 				self::fixed( 'training-steps', 'steps', array( 'title' => 'How the three months run', 'text' => '', 'items' => array(
 					array( 'icon' => 'tools', 'title' => 'Month 1: tools and safety', 'text' => 'Tools, equipment and safe working, before going on site.' ),
@@ -312,6 +313,16 @@ final class Soko_Sections {
 	}
 
 	/** After-sales support: what the company is known for. */
+	/** For other solar companies: their customers call our support line; we handle it and keep them informed. */
+	public static function partner_support() {
+		return self::fixed( 'services-partners', 'enquiry', array( 'kicker' => 'For solar companies', 'title' => 'A support line for your customers', 'text' => 'Register the systems you install and your customers get our 24/7 support line, a QR label with their warranty, and technicians who come back when something goes wrong. You are told about every call.', 'form' => 'partner', 'next_title' => 'How it works', 'items' => array( array( 'title' => 'You register each installation', 'text' => 'Customer, system, serial numbers and warranties, in a few minutes.' ), array( 'title' => 'Your customer calls us or scans the label', 'text' => 'We log it, fix it by phone or visit, and keep the history.' ), array( 'title' => 'You see every ticket', 'text' => 'A monthly report of calls, visits and time to fix.' ) ) ) );
+	}
+
+	/** Words from trainees who finished and agreed to be quoted; the section stays hidden until there is one. */
+	public static function training_alumni() {
+		return self::fixed( 'training-alumni', 'testimonials', array( 'kicker' => 'Our trainees', 'title' => 'In their own words', 'items' => array() ) );
+	}
+
 	public static function support_band( $id ) {
 		return self::fixed( $id, 'columns', array( 'kicker' => 'Aftercare', 'title' => "Support that doesn't disappear", 'text' => "We don't just sell parts, we deliver working systems: designed, supplied, installed and then looked after.", 'items' => array(
 			array( 'icon' => 'support', 'title' => 'Calls answered 24/7', 'text' => 'Our support line is answered day and night.' ),
@@ -445,6 +456,7 @@ final class Soko_Sections {
 						$sec( 'text_image', array( 'kicker' => 'Hot water', 'title' => 'Solar water heating', 'text' => '<p>Pressurised flat-plate heaters with stainless steel tanks, from 150 to 300 litres. We install, pressure-test and hand over, with an electric backup for cloudy days.</p>', 'image' => $img . 'team-heater.jpg', 'side' => 'left', 'cta_label' => 'See water heaters', 'cta_link' => '/shop/heaters/' ) ),
 						$sec( 'steps', array( 'title' => 'How we work', 'text' => '', 'items' => $steps ) ),
 						self::transport_section(),
+						self::partner_support(),
 						$sec( 'cta_band', $cta ),
 					),
 				),
@@ -680,6 +692,9 @@ final class Soko_Sections {
 		}
 		if ( ! empty( $p['items'] ) && is_array( $p['items'] ) ) {
 			$p['items'] = array_values( array_filter( $p['items'], function ( $it ) { return empty( $it['needs'] ) || '' !== trim( (string) soko_setting( $it['needs'], '' ) ); } ) );
+		}
+		if ( 'training-alumni' === $sid && class_exists( 'Soko_Training' ) ) {
+			$p['items'] = Soko_Training::quotes();
 		}
 		if ( 'training-hero' === $sid ) {
 			$in = (array) soko_setting( 'training_intake', array() );
@@ -1200,7 +1215,7 @@ final class Soko_Sections {
 
 	/** IT enquiry, transport request or training application: details beside a form that lands in the Desk. */
 	private static function r_enquiry( $p ) {
-		$form  = isset( $p['form'] ) && in_array( $p['form'], array( 'it', 'transport', 'training' ), true ) ? $p['form'] : 'it';
+		$form  = isset( $p['form'] ) && in_array( $p['form'], array( 'it', 'transport', 'training', 'partner' ), true ) ? $p['form'] : 'it';
 		$s     = Soko_Settings::all();
 		$f     = function ( $id, $label, $input ) { return '<div class="f"><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>' . $input . '</div>'; };
 		$in    = function ( $id, $name, $extra = '' ) { return '<input id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" ' . $extra . '>'; };
@@ -1216,6 +1231,10 @@ final class Soko_Sections {
 			$body = '<h3>Tell us what you need</h3><div class="f2">' . $who . '</div><div class="f2">' . $f( 'e' . $k . 'c', 'Company or organisation', $in( 'e' . $k . 'c', 'company', 'autocomplete="organization"' ) ) . $mail . '</div>' . $f( 'e' . $k . 's', 'What do you need help with?', '<select id="e' . $k . 's" name="service" required>' . $o . '</select>' ) . $f( 'e' . $k . 'm', 'Tell us a little more (optional)', '<textarea id="e' . $k . 'm" name="message" placeholder="e.g. 25 staff, need backups and email security"></textarea>' );
 			$btn  = 'Send enquiry';
 			$thx  = 'We will call you to discuss your needs.';
+		} elseif ( 'partner' === $form ) {
+			$body = '<h3>Ask about the support line</h3><div class="f2">' . $who . '</div><div class="f2">' . $f( 'e' . $k . 'c', 'Company', $in( 'e' . $k . 'c', 'company', 'autocomplete="organization" required' ) ) . $mail . '</div>' . $f( 'e' . $k . 'v', 'Installations you do a month (about)', $in( 'e' . $k . 'v', 'volume', 'inputmode="numeric" placeholder="e.g. 20"' ) ) . $f( 'e' . $k . 'm', 'Anything else (optional)', '<textarea id="e' . $k . 'm" name="message"></textarea>' );
+			$btn  = 'Send enquiry';
+			$thx  = 'We will call you to explain how it works.';
 		} elseif ( 'transport' === $form ) {
 			$body = '<h3>Request transport</h3><div class="f2">' . $who . '</div><div class="f2">' . $f( 'e' . $k . 'c', 'Company (optional)', $in( 'e' . $k . 'c', 'company', 'autocomplete="organization"' ) ) . $mail . '</div><div class="f2">' . $f( 'e' . $k . 'f', 'Collect from', $in( 'e' . $k . 'f', 'from', 'placeholder="Town or area" required' ) ) . $f( 'e' . $k . 't', 'Deliver to', $in( 'e' . $k . 't', 'to', 'placeholder="Town or area" required' ) ) . '</div><div class="f2">' . $f( 'e' . $k . 'l', 'What is being carried', $in( 'e' . $k . 'l', 'load', 'placeholder="e.g. 20 panels and 4 batteries"' ) ) . $f( 'e' . $k . 'd', 'Preferred date', $in( 'e' . $k . 'd', 'when', 'type="date" min="' . esc_attr( gmdate( 'Y-m-d', strtotime( soko_today() . ' +1 day' ) ) ) . '"' ) ) . '</div>' . $f( 'e' . $k . 'm', 'Notes (optional)', '<textarea id="e' . $k . 'm" name="message"></textarea>' );
 			$btn  = 'Request a quote';
@@ -1239,7 +1258,7 @@ final class Soko_Sections {
 		$ico = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>';
 		$info = ( $pts ? '<div class="nexts"><h3>' . self::e( ! empty( $p['next_title'] ) ? $p['next_title'] : 'What happens next' ) . '</h3><ol>' . $pts . '</ol></div>' : '' )
 			. '<a href="tel:+' . esc_attr( soko_phone( $s['phone'] ) ) . '">' . $ico . '<span><b>Prefer to call?</b>' . self::e( $s['phone'] ) . '</span></a>'
-			. ( ! empty( $p['image'] ) ? '<div class="simg enq-art"><img src="' . esc_url( $p['image'] ) . '" alt="" loading="lazy"></div>' : '<div class="simg art enq-art" aria-hidden="true"><i class="ag"></i>' . soko_icon( array( 'it' => 'support', 'transport' => 'truck', 'training' => 'cap' )[ $form ], 64 ) . '</div>' );
+			. ( ! empty( $p['image'] ) ? '<div class="simg enq-art"><img src="' . esc_url( $p['image'] ) . '" alt="" loading="lazy"></div>' : '<div class="simg art enq-art" aria-hidden="true"><i class="ag"></i>' . soko_icon( array( 'it' => 'support', 'transport' => 'truck', 'training' => 'cap', 'partner' => 'support' )[ $form ], 64 ) . '</div>' );
 		return '<section class="band" id="' . esc_attr( $form ) . '"><div class="wrap contact">' . self::head( $p ) . '<div class="cinfo">' . $info . '</div>' . $form_html . '</div></section>';
 	}
 

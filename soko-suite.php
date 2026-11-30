@@ -16,7 +16,7 @@
 defined( 'ABSPATH' ) || exit;
 
 define( 'SOKO_VERSION', '1.10.2' );
-define( 'SOKO_DB_VERSION', '22' );
+define( 'SOKO_DB_VERSION', '23' );
 define( 'SOKO_FILE', __FILE__ );
 define( 'SOKO_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOKO_URL', plugin_dir_url( __FILE__ ) );

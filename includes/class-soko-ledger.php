@@ -665,7 +665,7 @@ final class Soko_Ledger {
 		return 0;
 	}
 
-	public static function warranty_text( $lines, $kva = 0 ) {
+	public static function warranty_text( $lines, $kva = 0, $choice = '' ) {
 		$names = array();
 		foreach ( (array) get_option( 'soko_categories', array() ) as $c ) {
 			if ( isset( $c['id'] ) ) {
@@ -705,11 +705,20 @@ final class Soko_Ledger {
 			$short = count( $ws ) === count( array_filter( $ws, function ( $x ) { return (bool) preg_match( '/^\d+\s*(years?|yrs?|months?)$/i', $x ); } ) );
 			$out[] = $short ? implode( ' or ', $ws ) . ' on ' . strtolower( $cat ) : $cat . ': ' . implode( '; ', $ws );
 		}
-		$wk = $install ? self::workmanship( $kva ) : '';
+		$wk = $install ? self::workmanship_for( $kva, $choice ) : '';
 		if ( $wk ) {
 			$out[] = $wk . ' on workmanship';
 		}
 		return $out ? 'Warranty: ' . implode( ', ', $out ) . '.' : '';
+	}
+
+	/** Workmanship warranty for a job: chosen on the quotation, or from the size bands in Settings when left on automatic. */
+	public static function workmanship_for( $kva, $choice = '' ) {
+		$choice = trim( (string) $choice );
+		if ( 'none' === $choice ) {
+			return '';
+		}
+		return ( '' !== $choice && 'auto' !== $choice ) ? $choice : self::workmanship( $kva );
 	}
 
 	/** Everything a quotation or invoice prints from settings, saved on the document so it never changes later. */
@@ -717,7 +726,7 @@ final class Soko_Ledger {
 		$s     = Soko_Settings::all();
 		$web   = 'web' === $source;
 		$terms = isset( $meta['terms'] ) && '' !== trim( (string) $meta['terms'] ) ? trim( (string) $meta['terms'] ) : ( $web ? '' : (string) $s['payment_terms'] );
-		$war   = isset( $meta['warranty'] ) && '' !== trim( (string) $meta['warranty'] ) ? trim( (string) $meta['warranty'] ) : self::warranty_text( $lines, isset( $meta['kva'] ) ? (float) $meta['kva'] : 0 );
+		$war   = isset( $meta['warranty'] ) && '' !== trim( (string) $meta['warranty'] ) ? trim( (string) $meta['warranty'] ) : self::warranty_text( $lines, isset( $meta['kva'] ) ? (float) $meta['kva'] : 0, isset( $meta['workmanship'] ) ? $meta['workmanship'] : '' );
 		$prep  = array();
 		if ( ! $web ) {
 			$pid = ! empty( $meta['prepared_by'] ) ? (int) $meta['prepared_by'] : (int) $uid;
@@ -777,7 +786,7 @@ final class Soko_Ledger {
 			return self::doc( $q['meta']['invoice_id'] );
 		}
 		$less = ! empty( $q['meta']['install'] ) ? Soko_Portal::less_deposit_lines( $q ) : array();
-		$qmeta = array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install' ) ) );
+		$qmeta = array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install', 'workmanship' ) ) );
 		if ( $less ) {
 			unset( $qmeta['advance'], $qmeta['terms'] ); // the deposit is already invoiced: this one is the balance, due now
 			$qmeta['terms'] = 'Balance due on completion';

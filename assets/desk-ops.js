@@ -405,9 +405,10 @@
       var list = tkState.f === 'open' ? open : rows;
       v.innerHTML = K.head('Support', 'Every call, WhatsApp or report from an installation page, until it is fixed.', K.can('tickets') ? '<button class="btn sun" data-nt>' + ic(I.plus) + 'New ticket</button>' : '') +
         '<div class="kpis"><div class="kpi"><small>Open</small><b>' + open.length + '</b></div><div class="kpi"><small>Urgent or high</small><b class="' + (open.some(function (t) { return t.priority === 'Urgent'; }) ? 'down' : '') + '">' + open.filter(function (t) { return t.priority === 'Urgent' || t.priority === 'High'; }).length + '</b></div><div class="kpi"><small>Visits booked</small><b>' + open.filter(function (t) { return t.status === 'Visit booked'; }).length + '</b></div><div class="kpi"><small>Average time to fix</small><b>' + (fixed.length ? (avg < 48 ? avg + ' h' : Math.round(avg / 24) + ' days') : '-') + '</b></div></div>' +
-        K.tabs('tk', [['open', 'Open', open.length || ''], ['all', 'All']], tkState.f) +
-        '<div class="box">' + K.table([{ k: 'number', label: 'Ticket', f: function (t) { return '<b class="mono">' + esc(t.number) + '</b><br><small>' + ds(t.created) + '</small>'; } }, { k: 'name', label: 'Customer', f: function (t) { return esc(t.customer || t.name) + (t.job ? '<br><small>' + esc(t.job) + '</small>' : ''); } }, { k: 'problem', label: 'Problem' }, { k: 'priority', label: 'Priority', f: function (t) { return K.badge({ Urgent: 'overdue', High: 'partial', Normal: 'sent', Low: 'draft' }[t.priority] || 'sent', t.priority); } }, { k: 'assigned', label: 'With' }, { k: 'status', label: 'Status', f: function (t) { return K.badge(t.status === 'Fixed' || t.status === 'Closed' ? 'paid' : 'pending', t.status) + (t.visit && t.status === 'Visit booked' ? '<br><small>' + ds(t.visit) + ' ' + K.t(t.visit) + '</small>' : ''); } }], list, { click: K.can('tickets'), empty: tkState.f === 'open' ? 'No open tickets' : 'No tickets yet', stack: false }) + '</div>';
+        K.tabs('tk', [['open', 'Open', open.length || ''], ['all', 'All'], ['partners', 'Partner companies']], tkState.f) +
+        '<div class="box">' + K.table([{ k: 'number', label: 'Ticket', f: function (t) { return '<b class="mono">' + esc(t.number) + '</b><br><small>' + ds(t.created) + '</small>'; } }, { k: 'name', label: 'Customer', f: function (t) { return esc(t.customer || t.name) + (t.job ? '<br><small>' + esc(t.job) + '</small>' : '') + (t.partner ? '<br><small>Installed by ' + esc(t.partner) + '</small>' : ''); } }, { k: 'problem', label: 'Problem' }, { k: 'priority', label: 'Priority', f: function (t) { return K.badge({ Urgent: 'overdue', High: 'partial', Normal: 'sent', Low: 'draft' }[t.priority] || 'sent', t.priority); } }, { k: 'assigned', label: 'With' }, { k: 'status', label: 'Status', f: function (t) { return K.badge(t.status === 'Fixed' || t.status === 'Closed' ? 'paid' : 'pending', t.status) + (t.visit && t.status === 'Visit booked' ? '<br><small>' + ds(t.visit) + ' ' + K.t(t.visit) + '</small>' : ''); } }], list, { click: K.can('tickets'), empty: tkState.f === 'open' ? 'No open tickets' : 'No tickets yet', stack: false }) + '</div>';
       $$('[data-tabs="tk"] button', v).forEach(function (b) { b.onclick = function () { tkState.f = b.dataset.t; K.V.tickets(v); }; });
+      if (tkState.f === 'partners') { var bx = $('.box', v); bx.innerHTML = ''; partnersBox(bx, rows); return; }
       var nt = $('[data-nt]', v); if (nt) nt.onclick = function () { K.editTicket(null, {}); };
       $$('[data-row]', v).forEach(function (tr) { tr.onclick = function () { K.editTicket(rows.filter(function (t) { return t.id == tr.dataset.row; })[0]); }; });
     }).catch(K.fail);
@@ -430,6 +431,43 @@
       var tj = $('[data-tjf]', m2); if (tj) tj.onclick = function () { K.closeModal(); K.jobFile(+t.job_id, 'support'); };
       $('[data-go]', m2).onclick = function () { K.api('tickets/' + t.id, { body: K.read(m2) }).then(function (r) { K.closeModal(); K.toast(r.message); K.route(); }).catch(K.fail); };
     });
+  };
+
+  /* ------------------------------------------------------------ partner companies: their customers use our support line */
+  var partnersBox = function (host, tickets) {
+    K.api('partners').then(function (r) {
+      var ps = r.partners, fee = r.fee;
+      host.innerHTML = '<h3>Partner companies</h3><p class="sub">Solar companies whose customers use your support line. Each installation they register gets an installation page and QR label; calls about it become tickets here, and the company is emailed about each one.' + (fee > 0 ? ' Monthly fee: <b>' + money(fee) + '</b> a company.' : ' The monthly fee is not set yet (Settings, Jobs and warranty).') + '</p>' +
+        '<div class="acts" style="margin-bottom:10px">' + (K.can('crm') || K.can('settings') ? '<button class="btn" data-np>' + ic(I.plus) + 'Add a partner company</button>' : '') + (K.can('sales') && fee > 0 ? '<button class="btn" data-pinv>Invoice this month</button>' : '') + '</div>' +
+        K.table([{ k: 'name', label: 'Company', f: function (p) { return '<b>' + esc(p.name) + '</b><br><small>' + esc(K.phone(p.phone)) + (p.email ? ' · ' + esc(p.email) : '') + '</small>'; } }, { k: 'installs', label: 'Installations', n: 1 }, { k: 'month', label: 'Calls this month', n: 1 }, { k: 'open', label: 'Open', n: 1 }, { k: 'avg_fix_h', label: 'Average time to fix', n: 1, f: function (p) { return p.avg_fix_h == null ? '' : (p.avg_fix_h < 48 ? p.avg_fix_h + ' h' : Math.round(p.avg_fix_h / 24) + ' days'); } }, { k: 'x', label: '', f: function (p) { return '<button class="btn sm sun" data-reg="' + p.id + '">Register installation</button><button class="btn sm" data-list="' + p.id + '">Installations</button>'; } }], ps, { empty: 'No partner companies yet', emptySub: 'Add the first one when a company signs up for the support line.', stack: false });
+      var np = $('[data-np]', host);
+      if (np) np.onclick = function () { var m = K.modal('Add a partner company', '<div class="grid2">' + K.field('Company name', 'name', '', 'text') + K.field('Support contact phone', 'phone', '', 'tel') + '</div><div class="grid2">' + K.field('Email (told about every call)', 'email', '', 'email') + K.field('Town', 'county', '', 'text') + '</div>' + K.field('Notes', 'notes', '', 'textarea', { ph: 'Agreement, start date, contact person' }), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Add</button>'); $('[data-go]', m).onclick = function () { K.api('partners', { body: K.read(m) }).then(function (x) { K.closeModal(); K.toast(x.message); partnersBox(host, tickets); }).catch(K.fail); }; };
+      var pi = $('[data-pinv]', host);
+      if (pi) pi.onclick = function () { K.confirm('Raise this month\'s support line invoice for every partner company with installations? Companies already invoiced for this month are skipped.', 'Raise invoices').then(function (y) { if (y) K.api('partners/invoice', { body: {} }).then(function (x) { K.toast(x.message); }).catch(K.fail); }); };
+      $$('[data-list]', host).forEach(function (b) { b.onclick = function () { var p = ps.filter(function (x) { return x.id == b.dataset.list; })[0]; K.api('partners/' + p.id + '/installs').then(function (list) { K.modal('Installations by ' + esc(p.name), K.table([{ k: 'name', label: 'Customer', f: function (i) { return esc(i.name) + '<br><small>' + esc(K.phone(i.phone)) + '</small>'; } }, { k: 'system', label: 'System' }, { k: 'installed', label: 'Installed', f: function (i) { return ds(i.installed); } }, { k: 'x', label: '', f: function (i) { return '<a class="btn sm" target="_blank" rel="noopener" href="' + esc(i.url) + '">' + ic(I.ext) + 'Page</a>'; } }], list, { empty: 'None registered yet', stack: false }), '<button class="btn" data-mx>Close</button>', true); }).catch(K.fail); }; });
+      $$('[data-reg]', host).forEach(function (b) { b.onclick = function () { regInstall(ps.filter(function (x) { return x.id == b.dataset.reg; })[0], function () { partnersBox(host, tickets); }); }; });
+    }).catch(K.fail);
+  };
+  var regInstall = function (p, done) {
+    var row = function (k, a, b2) { return '<div class="grid2 rrow" data-' + k + '><input data-a placeholder="' + a + '"><input data-b placeholder="' + b2 + '"></div>'; };
+    var m = K.modal('Register an installation by ' + esc(p.name), '<p class="sub">The customer gets an installation page and a QR label; calls about the system come to your support line and ' + esc(p.name) + ' is told.</p>' +
+      '<div class="grid2">' + K.field('Customer name', 'name', '', 'text') + K.field('Customer phone', 'phone', '', 'tel') + '</div><div class="grid2">' + K.field('Customer email (optional)', 'email', '', 'email') + K.field('Town or area', 'county', '', 'text') + '</div>' +
+      '<div class="grid3">' + K.field('System', 'system', '', 'text', { ph: 'e.g. 5 kVA hybrid system' }) + K.field('Size', 'size', '', 'text', { ph: 'e.g. 5 kVA' }) + K.field('Installed on', 'installed', K.today(), 'date') + '</div>' +
+      K.field('Their workmanship warranty', 'workmanship', '', 'text', { ph: 'e.g. 1 year' }) +
+      '<div class="flabel">Main items and their manufacturer warranty</div><div data-comps>' + row('c', 'Item, e.g. Hybrid inverter 5 kW', 'Warranty, e.g. 5 years') + row('c', 'Item, e.g. Lithium battery 5 kWh', 'Warranty, e.g. 6 years') + row('c', 'Item, e.g. Solar panels', 'Warranty, e.g. 25 years') + '</div>' +
+      '<div class="flabel" style="margin-top:10px">Serial numbers</div><div data-sers>' + row('s', 'Item', 'Serial number') + row('s', 'Item', 'Serial number') + '</div>' +
+      K.field('The customer agrees to service reminders', 'optin', 0, 'toggle'),
+      '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go>Register</button>', true);
+    $('[data-go]', m).onclick = function () {
+      var b = K.read(m), pick = function (sel2) { return $$(sel2, m).map(function (r) { return { a: $('[data-a]', r).value.trim(), b: $('[data-b]', r).value.trim() }; }).filter(function (x) { return x.a || x.b; }); };
+      b.components = pick('[data-c]').map(function (x) { return { item: x.a, warranty: x.b }; });
+      b.serials = pick('[data-s]').map(function (x) { return { item: x.a, value: x.b }; });
+      K.api('partners/' + p.id + '/installs', { body: b }).then(function (r) {
+        K.closeModal();
+        var mm = K.modal('Registered', '<p>' + esc(r.message) + '</p><div class="codebox">' + esc(r.url) + '</div>', (b.phone ? '<a class="btn sun" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(b.phone) + '?text=' + encodeURIComponent('Hello ' + String(b.name).split(' ')[0] + ', your solar system now has 24/7 support from Dynamic Smart Systems. Your warranty and support page: ' + r.url) + '">' + ic(I.wa) + 'Send to the customer</a>' : '') + '<button class="btn" data-mx>Close</button>');
+        if (done) done();
+      }).catch(K.fail);
+    };
   };
 
   /* ============================================================ SUPPLIER PRICES (added to Purchases) */

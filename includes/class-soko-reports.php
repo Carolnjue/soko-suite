@@ -33,6 +33,7 @@ final class Soko_Reports {
 			'losses'      => 'Damage and losses',
 			'mpack'       => 'Management pack',
 			'projection'  => '5-year projection',
+			'partners'    => 'Support line: partner companies',
 		);
 	}
 
@@ -633,6 +634,19 @@ final class Soko_Reports {
 						$out['sections'][] = $sec;
 					}
 				}
+				break;
+
+			case 'partners':
+				$T    = soko_t( 'tickets' );
+				$rows = array();
+				foreach ( Soko_Ops::partners( null )['partners'] as $p ) {
+					$tk   = $wpdb->get_results( $wpdb->prepare( "SELECT created, closed, status FROM $T WHERE partner_id = %d AND DATE(created) BETWEEN %s AND %s", $p['id'], $from, $to ), ARRAY_A ); // phpcs:ignore
+					$fix  = array_filter( $tk, function ( $t ) { return $t['closed']; } );
+					$avg  = $fix ? round( array_sum( array_map( function ( $t ) { return ( strtotime( $t['closed'] ) - strtotime( $t['created'] ) ) / 3600; }, $fix ) ) / count( $fix ) ) : '';
+					$rows[] = array( $p['name'], $p['installs'], count( $tk ), count( $fix ), count( $tk ) - count( $fix ), '' === $avg ? '' : $avg . ' h' );
+				}
+				$out['kpis'] = array( array( 'Partner companies', count( $rows ) ), array( 'Installations covered', array_sum( array_column( $rows, 1 ) ) ), array( 'Calls in the period', array_sum( array_column( $rows, 2 ) ) ) );
+				$out['sections'][] = array( 'title' => 'By partner company', 'head' => array( 'Company', 'Installations', 'Calls', 'Fixed', 'Open', 'Average time to fix' ), 'rows' => $rows, 'align' => array( 'L', 'R', 'R', 'R', 'R', 'R' ), 'widths' => array( 60, 24, 22, 22, 22, 30 ) );
 				break;
 
 			case 'projection':

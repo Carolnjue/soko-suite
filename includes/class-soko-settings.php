@@ -72,6 +72,7 @@ final class Soko_Settings {
 			'live_channel'    => '',
 			'margin_alert'    => 15,
 			'service_months'  => 6,
+			'partner_fee'     => 0,
 			'acct_codes'      => array(),
 			'mpesa'           => array(
 				'env'       => 'sandbox',

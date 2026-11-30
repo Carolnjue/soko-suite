@@ -104,6 +104,11 @@ final class Soko_Ops {
 		$r( '/incidents/(?P<id>\d+)/debit-note\.pdf', 'GET', array( __CLASS__, 'debit_note_pdf' ), self::perm( array( 'soko_purchases', 'soko_reports' ) ) );
 
 		$r( '/tickets', 'GET', array( __CLASS__, 'tickets' ), self::perm( array( 'soko_support', 'soko_board' ) ) );
+		$r( '/partners', 'GET', array( __CLASS__, 'partners' ), self::perm( array( 'soko_support', 'soko_crm', 'soko_board' ) ) );
+		$r( '/partners', 'POST', array( __CLASS__, 'save_partner' ), self::perm( array( 'soko_crm', 'soko_settings' ) ) );
+		$r( '/partners/(?P<id>\d+)/installs', 'GET', array( __CLASS__, 'partner_installs' ), self::perm( array( 'soko_support', 'soko_crm' ) ) );
+		$r( '/partners/(?P<id>\d+)/installs', 'POST', array( __CLASS__, 'register_install' ), self::perm( array( 'soko_support', 'soko_crm' ) ) );
+		$r( '/partners/invoice', 'POST', array( __CLASS__, 'partner_invoices' ), self::perm( array( 'soko_sales' ) ) );
 		$r( '/tickets', 'POST', array( __CLASS__, 'save_ticket' ), self::perm( array( 'soko_support' ) ) );
 		$r( '/tickets/(?P<id>\d+)', 'POST', array( __CLASS__, 'save_ticket' ), self::perm( array( 'soko_support' ) ) );
 
@@ -804,7 +809,13 @@ final class Soko_Ops {
 				$parts[ $p['id'] ] = array( 'item' => $p['name'], 'qty' => ( isset( $parts[ $p['id'] ] ) ? $parts[ $p['id'] ]['qty'] : 0 ) + (float) $l['qty'], 'warranty' => $w, 'until' => $add( $mo ), 'kind' => 'manufacturer' );
 			}
 		}
-		$wk   = Soko_Ledger::workmanship( $kva );
+		$choice = '';
+		foreach ( self::job_docs( $j ) as $d ) {
+			if ( ! empty( $d['meta']['workmanship'] ) ) {
+				$choice = $d['meta']['workmanship']; // what was agreed on the quotation or invoice
+			}
+		}
+		$wk   = Soko_Ledger::workmanship_for( $kva, $choice );
 		$data = array(
 			'system'      => trim( preg_replace( '/\s*·\s*(INV|QUO|Q)-?\d+\s*$/u', '', (string) $j['title'] ) ),
 			'size'        => $j['size'] ? $j['size'] : ( $kva ? soko_num( $kva ) . ' kVA' : '' ),
@@ -839,14 +850,17 @@ final class Soko_Ops {
 		$d    = soko_json( $ins['data'] );
 		$j    = self::job( (int) $ins['job_id'] );
 		$c    = $ins['customer_id'] ? Soko_Ledger::customer( (int) $ins['customer_id'] ) : null;
-		$tk   = $wpdb->get_results( $wpdb->prepare( 'SELECT number, status, created, closed FROM ' . soko_t( 'tickets' ) . ' WHERE job_id = %d ORDER BY id DESC LIMIT 10', $ins['job_id'] ), ARRAY_A ); // phpcs:ignore
+		$tk   = $wpdb->get_results( $wpdb->prepare( 'SELECT number, status, created, closed FROM ' . soko_t( 'tickets' ) . ' WHERE ( install_id = %d ) OR ( job_id > 0 AND job_id = %d ) ORDER BY id DESC LIMIT 10', $ins['id'], $ins['job_id'] ), ARRAY_A ); // phpcs:ignore
 		$date = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
 		$first = $c ? strtok( (string) $c['name'], ' ' ) : '';
 		echo '<section class="phero sky slim"><div class="wrap"><div class="pcopy"><span class="kick">Your installation</span><h1>' . esc_html( $d['system'] ? $d['system'] : 'Your system' ) . '</h1><p>' . esc_html( trim( ( $first ? 'For ' . $first . ' · ' : '' ) . ( $d['size'] ? $d['size'] . ' · ' : '' ) . 'Installed ' . $date( $d['installed'] ), ' ·' ) ) . '</p></div></div></section>';
 		echo '<section class="band"><div class="wrap co"><div class="panel">';
+		if ( ! empty( $d['partner'] ) ) {
+			echo '<p class="ins-p">Installed by ' . esc_html( $d['partner'] ) . '. Support by Dynamic Smart Systems, 24/7.</p>';
+		}
 		echo '<h3>Warranty</h3><table class="ins-t"><thead><tr><th>Item</th><th>Warranty</th><th>Until</th></tr></thead><tbody>';
 		if ( ! empty( $d['workmanship'] ) ) {
-			echo '<tr><td><b>Workmanship warranty</b><br><small>Dynamic Smart Systems</small></td><td>' . esc_html( $d['workmanship']['warranty'] ) . '</td><td>' . esc_html( $date( $d['workmanship']['until'] ) ) . '</td></tr>';
+			echo '<tr><td><b>Workmanship warranty</b><br><small>' . esc_html( ! empty( $d['workmanship']['by'] ) ? $d['workmanship']['by'] : 'Dynamic Smart Systems' ) . '</small></td><td>' . esc_html( $d['workmanship']['warranty'] ) . '</td><td>' . esc_html( $date( $d['workmanship']['until'] ) ) . '</td></tr>';
 		}
 		foreach ( (array) $d['components'] as $p ) {
 			echo '<tr><td>' . esc_html( ( $p['qty'] > 1 ? soko_num( $p['qty'] ) . ' × ' : '' ) . $p['item'] ) . '<br><small>Manufacturer warranty</small></td><td>' . esc_html( $p['warranty'] ? $p['warranty'] : '-' ) . '</td><td>' . esc_html( $date( $p['until'] ) ) . '</td></tr>';
@@ -895,7 +909,13 @@ final class Soko_Ops {
 		if ( mb_strlen( $name ) < 2 || ! soko_phone_valid( $phone ) || mb_strlen( $text ) < 5 ) {
 			return self::err( 'Please give your name, a phone number we can call, and what is happening.' );
 		}
-		$id = self::new_ticket( array( 'customer_id' => (int) $ins['customer_id'], 'job_id' => (int) $ins['job_id'], 'name' => $name, 'phone' => soko_phone( $phone ), 'problem' => $text, 'source' => 'Installation page', 'priority' => 'Normal' ) );
+		$id = self::new_ticket( array( 'customer_id' => (int) $ins['customer_id'], 'job_id' => (int) $ins['job_id'], 'install_id' => (int) $ins['id'], 'partner_id' => (int) $ins['partner_id'], 'name' => $name, 'phone' => soko_phone( $phone ), 'problem' => $text, 'source' => 'Installation page', 'priority' => 'Normal' ) );
+		if ( $ins['partner_id'] ) {
+			$pp = Soko_Ledger::customer( (int) $ins['partner_id'] );
+			if ( $pp && is_email( $pp['email'] ) ) {
+				soko_mail( $pp['email'], 'Your customer ' . $name . ' has asked for support', "Hello,\n\n$name reported a problem with the system you installed:\n\n$text\n\nWe are handling it and will keep you informed. Ticket " . sprintf( 'TCK-%04d', $id ) . ".\n\n" . soko_setting( 'business' ) . "\n" . soko_setting( 'phone' ) );
+			}
+		}
 		$to = soko_setting( 'notify_email' );
 		if ( $to ) {
 			wp_mail( $to, 'New support request from an installation page', "Name: $name\nPhone: $phone\n\n$text\n\n" . home_url( '/desk/#tickets/' . $id ) );
@@ -1327,6 +1347,8 @@ final class Soko_Ops {
 			array(
 				'customer_id' => (int) ( isset( $a['customer_id'] ) ? $a['customer_id'] : 0 ),
 				'job_id'      => (int) ( isset( $a['job_id'] ) ? $a['job_id'] : 0 ),
+				'install_id'  => (int) ( isset( $a['install_id'] ) ? $a['install_id'] : 0 ),
+				'partner_id'  => (int) ( isset( $a['partner_id'] ) ? $a['partner_id'] : 0 ),
 				'name'        => mb_substr( (string) ( isset( $a['name'] ) ? $a['name'] : '' ), 0, 120 ),
 				'phone'       => mb_substr( (string) ( isset( $a['phone'] ) ? $a['phone'] : '' ), 0, 30 ),
 				'problem'     => (string) ( isset( $a['problem'] ) ? $a['problem'] : '' ),
@@ -1348,7 +1370,7 @@ final class Soko_Ops {
 
 	public static function tickets( $req ) {
 		global $wpdb;
-		$rows = $wpdb->get_results( 'SELECT t.*, j.title AS job, c.name AS customer FROM ' . soko_t( 'tickets' ) . ' t LEFT JOIN ' . soko_t( 'jobs' ) . ' j ON j.id = t.job_id LEFT JOIN ' . soko_t( 'customers' ) . ' c ON c.id = t.customer_id ORDER BY FIELD(t.status,\'Open\',\'Visit booked\',\'Waiting\',\'Fixed\',\'Closed\'), FIELD(t.priority,\'Urgent\',\'High\',\'Normal\',\'Low\'), t.id DESC LIMIT 400', ARRAY_A ); // phpcs:ignore
+		$rows = $wpdb->get_results( 'SELECT t.*, j.title AS job, c.name AS customer, pc.name AS partner FROM ' . soko_t( 'tickets' ) . ' t LEFT JOIN ' . soko_t( 'jobs' ) . ' j ON j.id = t.job_id LEFT JOIN ' . soko_t( 'customers' ) . ' c ON c.id = t.customer_id LEFT JOIN ' . soko_t( 'customers' ) . ' pc ON pc.id = t.partner_id ORDER BY FIELD(t.status,\'Open\',\'Visit booked\',\'Waiting\',\'Fixed\',\'Closed\'), FIELD(t.priority,\'Urgent\',\'High\',\'Normal\',\'Low\'), t.id DESC LIMIT 400', ARRAY_A ); // phpcs:ignore
 		foreach ( $rows as &$r ) {
 			$r['id']  = (int) $r['id'];
 			$r['log'] = soko_json( $r['log'] );
@@ -1773,5 +1795,123 @@ final class Soko_Ops {
 			return self::err( 'Order not found.', 404 );
 		}
 		self::send_pdf( Soko_Ops_PDF::purchase_order( $po ), 'Purchase order ' . $po['number'] );
+	}
+
+	/* ================================================================ support line for other solar companies */
+
+	const PARTNER = 'Support partner';
+
+	/** Solar companies whose customers use our support line, with what it has meant this month. */
+	public static function partners( $req ) {
+		global $wpdb;
+		$C    = soko_t( 'customers' );
+		$I    = soko_t( 'installs' );
+		$T    = soko_t( 'tickets' );
+		$m0   = gmdate( 'Y-m-01', strtotime( soko_today() ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, name, phone, email, county, notes FROM $C WHERE type = %s ORDER BY name", self::PARTNER ), ARRAY_A ); // phpcs:ignore
+		foreach ( $rows as &$r ) {
+			$id                = (int) $r['id'];
+			$r['installs']     = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $I WHERE partner_id = %d", $id ) ); // phpcs:ignore
+			$r['open']         = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $T WHERE partner_id = %d AND status NOT IN ('Fixed','Closed')", $id ) ); // phpcs:ignore
+			$r['month']        = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $T WHERE partner_id = %d AND created >= %s", $id, $m0 ) ); // phpcs:ignore
+			$fix               = $wpdb->get_results( $wpdb->prepare( "SELECT created, closed FROM $T WHERE partner_id = %d AND closed IS NOT NULL", $id ), ARRAY_A ); // phpcs:ignore
+			$r['avg_fix_h']    = $fix ? round( array_sum( array_map( function ( $x ) { return ( strtotime( $x['closed'] ) - strtotime( $x['created'] ) ) / 3600; }, $fix ) ) / count( $fix ) ) : null;
+			$r['id']           = $id;
+		}
+		return array( 'partners' => $rows, 'fee' => (float) soko_setting( 'partner_fee', 0 ) );
+	}
+
+	public static function save_partner( $req ) {
+		global $wpdb;
+		$b    = (array) $req->get_json_params();
+		$name = sanitize_text_field( isset( $b['name'] ) ? $b['name'] : '' );
+		if ( mb_strlen( $name ) < 2 || ! soko_phone_valid( isset( $b['phone'] ) ? $b['phone'] : '' ) ) {
+			return self::err( 'Give the company name and a phone number for their support contact.' );
+		}
+		$id = Soko_Ledger::customer_for( array( 'name' => $name, 'phone' => $b['phone'], 'email' => isset( $b['email'] ) ? $b['email'] : '', 'county' => isset( $b['county'] ) ? $b['county'] : '' ) );
+		$wpdb->update( soko_t( 'customers' ), array( 'type' => self::PARTNER, 'notes' => sanitize_textarea_field( isset( $b['notes'] ) ? $b['notes'] : '' ) ), array( 'id' => $id ) );
+		return array( 'message' => $name . ' is set up as a support partner.', 'id' => $id );
+	}
+
+	public static function partner_installs( $req ) {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT i.id, i.code, i.data, i.created, i.next_service, c.name, c.phone FROM ' . soko_t( 'installs' ) . ' i LEFT JOIN ' . soko_t( 'customers' ) . ' c ON c.id = i.customer_id WHERE i.partner_id = %d ORDER BY i.id DESC', (int) $req['id'] ), ARRAY_A ); // phpcs:ignore
+		foreach ( $rows as &$r ) {
+			$d          = soko_json( $r['data'] );
+			$r['system'] = isset( $d['system'] ) ? $d['system'] : '';
+			$r['installed'] = isset( $d['installed'] ) ? $d['installed'] : '';
+			$r['url']   = home_url( '/installation/?c=' . $r['code'] );
+			unset( $r['data'] );
+		}
+		return $rows;
+	}
+
+	/**
+	 * A partner registers a system they installed: the end customer, the system, serial numbers and warranties.
+	 * The customer gets an installation page and QR label like our own, and their calls become tickets on the partner.
+	 */
+	public static function register_install( $req ) {
+		global $wpdb;
+		$pid = (int) $req['id'];
+		$p   = Soko_Ledger::customer( $pid );
+		if ( ! $p || self::PARTNER !== $p['type'] ) {
+			return self::err( 'Choose the partner company first.' );
+		}
+		$b = (array) $req->get_json_params();
+		if ( mb_strlen( trim( isset( $b['name'] ) ? (string) $b['name'] : '' ) ) < 2 || ! soko_phone_valid( isset( $b['phone'] ) ? $b['phone'] : '' ) ) {
+			return self::err( 'Give the customer\'s name and phone number.' );
+		}
+		$on = isset( $b['installed'] ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $b['installed'] ) ? $b['installed'] : soko_today();
+		if ( $on > soko_today() ) {
+			return self::err( 'The installation date cannot be in the future.' );
+		}
+		$cid  = Soko_Ledger::customer_for( array( 'name' => sanitize_text_field( $b['name'] ), 'phone' => $b['phone'], 'email' => isset( $b['email'] ) ? $b['email'] : '', 'county' => isset( $b['county'] ) ? $b['county'] : '', 'address' => isset( $b['site'] ) ? $b['site'] : '' ) );
+		$add  = function ( $txt ) use ( $on ) { $mo = self::months_of( $txt ); return $mo > 0 ? gmdate( 'Y-m-d', strtotime( $on . ' +' . $mo . ' months' ) ) : ''; };
+		$comp = array();
+		foreach ( (array) ( isset( $b['components'] ) ? $b['components'] : array() ) as $c ) {
+			$item = sanitize_text_field( isset( $c['item'] ) ? $c['item'] : '' );
+			if ( '' === $item ) {
+				continue;
+			}
+			$w      = sanitize_text_field( isset( $c['warranty'] ) ? $c['warranty'] : '' );
+			$comp[] = array( 'item' => $item, 'qty' => max( 1, (float) ( isset( $c['qty'] ) ? $c['qty'] : 1 ) ), 'warranty' => $w, 'until' => $add( $w ), 'kind' => 'manufacturer' );
+		}
+		$ser = array();
+		foreach ( (array) ( isset( $b['serials'] ) ? $b['serials'] : array() ) as $r ) {
+			if ( ! empty( $r['item'] ) || ! empty( $r['value'] ) ) {
+				$ser[] = array( 'item' => sanitize_text_field( $r['item'] ), 'value' => sanitize_text_field( $r['value'] ) );
+			}
+		}
+		$wk   = sanitize_text_field( isset( $b['workmanship'] ) ? $b['workmanship'] : '' );
+		$mo   = (int) soko_setting( 'service_months', 6 );
+		$data = array( 'system' => sanitize_text_field( isset( $b['system'] ) ? $b['system'] : 'Solar system' ), 'size' => sanitize_text_field( isset( $b['size'] ) ? $b['size'] : '' ), 'site' => sanitize_text_field( isset( $b['county'] ) ? $b['county'] : '' ), 'installed' => $on, 'components' => $comp, 'workmanship' => $wk ? array( 'warranty' => $wk, 'until' => $add( $wk ), 'by' => $p['name'] ) : null, 'serials' => $ser, 'service_months' => $mo, 'partner' => $p['name'] );
+		$code = strtolower( wp_generate_password( 14, false, false ) );
+		$wpdb->insert( soko_t( 'installs' ), array( 'job_id' => 0, 'customer_id' => $cid, 'partner_id' => $pid, 'code' => $code, 'data' => wp_json_encode( $data ), 'optin' => (int) ! empty( $b['optin'] ), 'next_service' => $mo > 0 ? $add( $mo . ' months' ) : null, 'created' => soko_now() ) );
+		soko_log( 'Partner installation registered for ' . $p['name'], 'install', $code );
+		return array( 'message' => 'Registered. Print the label or send the customer their installation page.', 'id' => (int) $wpdb->insert_id, 'code' => $code, 'url' => home_url( '/installation/?c=' . $code ) );
+	}
+
+	/** One invoice per partner for the month, at the monthly fee in Settings. Never twice for the same month. */
+	public static function partner_invoices( $req ) {
+		global $wpdb;
+		$fee = (float) soko_setting( 'partner_fee', 0 );
+		if ( $fee <= 0 ) {
+			return self::err( 'Set the monthly support line fee in Settings, Jobs and warranty, first.' );
+		}
+		$month = preg_match( '/^\d{4}-\d{2}$/', (string) $req->get_param( 'month' ) ) ? $req->get_param( 'month' ) : gmdate( 'Y-m', strtotime( soko_today() ) );
+		$label = date_i18n( 'F Y', strtotime( $month . '-01' ) );
+		$made  = array();
+		foreach ( self::partners( $req )['partners'] as $p ) {
+			if ( ! $p['installs'] ) {
+				continue;
+			}
+			$done = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . soko_t( 'docs' ) . " WHERE customer_id = %d AND type = 'invoice' AND status <> 'void' AND meta LIKE %s", $p['id'], '%"partner_month":"' . $month . '"%' ) ); // phpcs:ignore
+			if ( $done ) {
+				continue;
+			}
+			$inv    = Soko_Ledger::save_doc( array( 'type' => 'invoice', 'customer_id' => $p['id'], 'lines' => array( array( 'description' => 'Support line for your customers, ' . $label . ' (' . $p['installs'] . ' installations registered, ' . $p['month'] . ' calls this month)', 'qty' => 1, 'price' => $fee, 'vatable' => 1 ) ), 'meta' => array( 'partner_month' => $month ) ) );
+			$made[] = $inv['number'];
+		}
+		return array( 'message' => $made ? 'Invoices raised: ' . implode( ', ', $made ) . '.' : 'Every partner with installations already has an invoice for ' . $label . '.', 'invoices' => $made );
 	}
 }

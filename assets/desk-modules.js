@@ -1056,7 +1056,6 @@
       var drawT = function () { return tiers.map(function (t, i) { return '<div class="grid3 rrow"><div class="f"><label>Systems up to (kVA)</label><input type="number" step="0.1" min="0" data-tu="' + i + '" value="' + esc(+t.upto ? t.upto : '') + '" placeholder="Leave blank for anything bigger"></div><div class="f"><label>Workmanship warranty</label><input data-tw="' + i + '" value="' + esc(t.label) + '" placeholder="e.g. 3 months"></div><div class="f"><label>&nbsp;</label><button class="btn ghost" type="button" data-tx="' + i + '">Remove</button></div></div>'; }).join(''); };
       b.innerHTML = '<h3>Workmanship warranty</h3><p class="sub">The system size (kVA) on a quotation picks the warranty printed on it and on the installation page. Smallest first.</p><div data-tiers>' + drawT() + '</div><button class="btn sm" type="button" data-ta>' + ic(I.plus) + 'Add a size band</button>' +
         '<h3 style="margin-top:22px">Jobs</h3><div class="grid2">' + K.field('Warn me when a job\'s margin falls below (%)', 'margin_alert', s.margin_alert, 'number', { min: 0, hint: 'An email goes to the notification address when costs eat into a job.' }) + K.field('Service reminder after (months)', 'service_months', s.service_months, 'number', { min: 0, hint: 'Shown on the installation page. 0 for none.' }) + '</div>' +
-        '<h3 style="margin-top:22px">Support line for other solar companies</h3><div class="grid2">' + K.field('Monthly fee per partner company (KES, excl. VAT)', 'partner_fee', s.partner_fee || '', 'number', { min: 0, hint: 'Leave at 0 until the price is decided. Used for the monthly partner invoices in Support.' }) + '<div></div></div>' +
         '<h3 style="margin-top:22px">Training page</h3><div class="grid2">' + K.field('Next intake', 'ti_text', ti.text || '', 'text', { ph: 'e.g. Next group starts January' }) + K.field('Show it until', 'ti_until', ti.until || '', 'date') + '</div>' + K.field('YouTube channel or live link', 'live_channel', s.live_channel || '', 'text', { hint: 'When set, the training page shows the live sessions section and the "Watch live sessions" card.' }) +
         '<div class="acts" style="margin-top:16px"><button class="btn pri" data-s>Save</button></div>';
       var bindT = function () { $$('[data-tx]', b).forEach(function (x) { x.onclick = function () { tiers.splice(+x.dataset.tx, 1); $('[data-tiers]', b).innerHTML = drawT(); bindT(); }; }); };
@@ -1065,7 +1064,7 @@
       $('[data-s]', b).onclick = function () {
         var f = K.read(b), t2 = $$('[data-tw]', b).map(function (w) { var i = w.dataset.tw; return { upto: +$('[data-tu="' + i + '"]', b).value || 0, label: w.value.trim() }; }).filter(function (t) { return t.label; });
         t2.sort(function (a, z) { return (a.upto || 1e9) - (z.upto || 1e9); });
-        save({ warranty_tiers: t2, margin_alert: +f.margin_alert || 0, service_months: +f.service_months || 0, partner_fee: +f.partner_fee || 0, training_intake: { text: f.ti_text, until: f.ti_until }, live_channel: f.live_channel }).then(function () { tiers = t2; });
+        save({ warranty_tiers: t2, margin_alert: +f.margin_alert || 0, service_months: +f.service_months || 0, partner_fee: +s.partner_fee || 0, training_intake: { text: f.ti_text, until: f.ti_until }, live_channel: f.live_channel }).then(function () { tiers = t2; });
       };
     }
     if (tab === 'shop') {

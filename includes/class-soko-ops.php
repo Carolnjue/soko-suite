@@ -36,7 +36,15 @@ final class Soko_Ops {
 		return soko_can( 'soko_jobs' ) && isset( Soko_API::my_job_ids()[ (int) $id ] );
 	}
 
-	/** Who may change a job's materials, sheet and reports: the office, the store and the technicians on it. */
+	/** The client-facing record of a job (sheet, review, completion, claims): the office and the technicians on it. */
+	public static function can_sheet( $id ) {
+		if ( soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) ) {
+			return true;
+		}
+		return soko_can( 'soko_jobs' ) && isset( Soko_API::my_job_ids()[ (int) $id ] );
+	}
+
+	/** Who may change a job's materials: the office, the store and the technicians on it. */
 	public static function can_work_job( $id ) {
 		if ( soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) || soko_can( 'soko_stock' ) || soko_can( 'soko_equipment' ) ) {
 			return true;
@@ -79,7 +87,7 @@ final class Soko_Ops {
 		$r( '/jobs/(?P<id>\d+)/labour', 'POST', array( __CLASS__, 'labour' ), self::perm( array( 'soko_crm', 'soko_reports', 'soko_settings' ) ) );
 		$r( '/jobs/(?P<id>\d+)/(?P<what>sheet|report)\.pdf', 'GET', array( __CLASS__, 'pdf' ), $jobs );
 		$r( '/jobs/(?P<id>\d+)/(?P<what>card|sticker)\.pdf', 'GET', array( __CLASS__, 'pdf' ), self::perm( array( 'soko_jobs', 'soko_crm', 'soko_settings', 'soko_stock' ) ) );
-		$r( '/costing', 'GET', array( __CLASS__, 'costing_list' ), self::perm( array( 'soko_reports', 'soko_board', 'soko_crm' ) ) );
+		$r( '/costing', 'GET', array( __CLASS__, 'costing_list' ), function () { return soko_sees_profit() ? true : new WP_Error( 'soko_forbidden', 'Job profit is for the owner, manager, accountant and board.', array( 'status' => 403 ) ); } );
 
 		$r( '/claims', 'GET', array( __CLASS__, 'claims' ), self::perm( array( 'soko_jobs', 'soko_expenses' ) ) );
 		$r( '/claims/(?P<id>\d+)/(?P<what>approve|reject|reimburse)', 'POST', array( __CLASS__, 'claim_action' ), self::perm( array( 'soko_expenses' ) ) );
@@ -458,7 +466,8 @@ final class Soko_Ops {
 			'reviews'   => $wpdb->get_results( $wpdb->prepare( 'SELECT r.*, s.name AS supplier FROM ' . soko_t( 'reviews' ) . ' r LEFT JOIN ' . soko_t( 'suppliers' ) . ' s ON s.id = r.supplier_id WHERE r.job_id = %d ORDER BY r.id', $id ), ARRAY_A ), // phpcs:ignore
 			'install'   => $wpdb->get_row( $wpdb->prepare( 'SELECT id, code, optin, next_service FROM ' . soko_t( 'installs' ) . ' WHERE job_id = %d', $id ), ARRAY_A ), // phpcs:ignore
 			'timeline'  => self::timeline( $j, $docs ),
-			'can_work'  => self::can_work_job( $id ) ? 1 : 0,
+			'can_work'  => self::can_sheet( $id ) ? 1 : 0,
+			'can_return' => self::can_work_job( $id ) ? 1 : 0,
 			'can_issue' => ( soko_can( 'soko_stock' ) || soko_can( 'soko_equipment' ) || soko_can( 'soko_settings' ) ) ? 1 : 0,
 		);
 		// What the quotation planned, so the store knows what to issue.
@@ -484,7 +493,7 @@ final class Soko_Ops {
 			}
 			$out['planned'] = array_values( $out['planned'] );
 		}
-		if ( soko_sees_profit() || Soko_API::sees_cost() ) {
+		if ( soko_sees_profit() ) {
 			$out['costing'] = self::costing( $j );
 		}
 		if ( ! soko_sees_price() ) {
@@ -575,7 +584,7 @@ final class Soko_Ops {
 	public static function save_sheet( $req ) {
 		global $wpdb;
 		$id = (int) $req['id'];
-		if ( ! self::can_work_job( $id ) ) {
+		if ( ! self::can_sheet( $id ) ) {
 			return self::err( 'You can update only the jobs you are on.', 403 );
 		}
 		$j = self::job( $id );
@@ -666,7 +675,7 @@ final class Soko_Ops {
 	public static function complete( $req ) {
 		global $wpdb;
 		$id   = (int) $req['id'];
-		if ( ! self::can_work_job( $id ) ) {
+		if ( ! self::can_sheet( $id ) ) {
 			return self::err( 'You can complete only the jobs you are on.', 403 );
 		}
 		$j    = self::job( $id );
@@ -898,7 +907,7 @@ final class Soko_Ops {
 	public static function claim( $req ) {
 		global $wpdb;
 		$id = (int) $req['id'];
-		if ( ! self::can_work_job( $id ) ) {
+		if ( ! self::can_sheet( $id ) ) {
 			return self::err( 'You can claim only for the jobs you are on.', 403 );
 		}
 		$b   = (array) $req->get_json_params();
@@ -1585,7 +1594,7 @@ final class Soko_Ops {
 	public static function review( $req ) {
 		global $wpdb;
 		$id = (int) $req['id'];
-		if ( ! self::can_work_job( $id ) ) {
+		if ( ! self::can_sheet( $id ) ) {
 			return self::err( 'You can update only the jobs you are on.', 403 );
 		}
 		$b = (array) $req->get_json_params();

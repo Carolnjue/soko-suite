@@ -19,7 +19,7 @@ final class Soko_API {
 			'jobs'      => array( 'jobs', 'soko_jobs', array( 'title', 'customer_id', 'doc_id', 'stage', 'techs', 'date', 'location', 'size', 'kva', 'checklist', 'notes' ), array( 'title', 'location', 'techs' ), array( 'soko_schedule', 'soko_reports' ) ),
 			'events'    => array( 'events', 'soko_schedule', array( 'title', 'kind', 'start', 'who', 'location', 'job_id', 'remind', 'done' ), array( 'title', 'who', 'location' ), array( 'soko_jobs' ) ),
 			'suppliers' => array( 'suppliers', 'soko_purchases', array( 'name', 'contact', 'phone', 'email', 'kra', 'notes' ), array( 'name', 'phone' ), array( 'soko_expenses' ) ),
-			'expenses'  => array( 'expenses', 'soko_expenses', array( 'date', 'category', 'description', 'amount', 'vat', 'method', 'reference', 'supplier', 'supplier_pin', 'receipt' ), array( 'description', 'category', 'reference', 'supplier' ), array() ),
+			'expenses'  => array( 'expenses', 'soko_expenses', array( 'date', 'category', 'description', 'amount', 'vat', 'method', 'reference', 'supplier', 'supplier_pin', 'receipt', 'job_id', 'cost_centre' ), array( 'description', 'category', 'reference', 'supplier' ), array() ),
 			'licences'  => array( 'licences', 'soko_compliance', array( 'name', 'holder', 'number', 'expires', 'notes' ), array( 'name', 'holder', 'number' ), array() ),
 		);
 	}
@@ -3254,6 +3254,7 @@ final class Soko_API {
 				'last'     => $last ? wp_date( 'j M, H:i', is_numeric( $last ) ? (int) $last : strtotime( $last ) ) : 'Never',
 				'phone'    => get_user_meta( $u->ID, 'soko_phone', true ),
 				'doc_name' => get_user_meta( $u->ID, 'soko_doc_name', true ),
+				'day_rate' => self::sees_cost() ? (float) get_user_meta( $u->ID, 'soko_day_rate', true ) : null,
 				'doc_mobile' => get_user_meta( $u->ID, 'soko_doc_mobile', true ),
 				'disabled' => (bool) get_user_meta( $u->ID, 'soko_disabled', true ),
 			);
@@ -3278,6 +3279,9 @@ final class Soko_API {
 
 	/** How a team member appears on quotations and invoices. */
 	private static function save_doc_names( $id, $b ) {
+		if ( isset( $b['day_rate'] ) && ( soko_can( 'soko_settings' ) || soko_can( 'soko_reports' ) ) ) {
+			update_user_meta( $id, 'soko_day_rate', max( 0, round( (float) $b['day_rate'], 2 ) ) );
+		}
 		if ( isset( $b['doc_name'] ) ) {
 			update_user_meta( $id, 'soko_doc_name', mb_substr( trim( sanitize_text_field( $b['doc_name'] ) ), 0, 60 ) );
 		}

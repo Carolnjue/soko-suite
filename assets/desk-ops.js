@@ -114,7 +114,7 @@
         f.held.forEach(function (h) { if (!f.planned.some(function (p) { return p.product_id === h.product_id; })) rows.push({ product_id: h.product_id, name: h.name, planned: 0, issued: h.issued, returned: h.returned, used: h.qty, stock: '' }); });
         body.innerHTML = '<p class="sub">What the quotation planned, what the store issued and what came back. Items leave stock when issued; their cost counts to the job when it is completed.</p>' +
           '<div class="box">' + K.table([{ k: 'name', label: 'Item' }, { k: 'planned', label: 'Planned', n: 1, f: function (r) { return num(r.planned); } }, { k: 'issued', label: 'Issued', n: 1, f: function (r) { return num(r.issued); } }, { k: 'returned', label: 'Returned', n: 1, f: function (r) { return num(r.returned); } }, { k: 'used', label: 'On the job', n: 1, f: function (r) { return '<b>' + num(r.used) + '</b>'; } }, f.can_issue ? { k: 'stock', label: 'In store', n: 1, f: function (r) { return r.stock === '' ? '' : num(r.stock); } } : null], rows, { empty: 'No items planned or issued yet', stack: false }) + '</div>' +
-          (j.completed ? '<p class="tiny">This job is completed. Reopen it to change materials.</p>' : '<div class="acts">' + (f.can_issue ? '<button class="btn sun" data-iss>Issue items to the job</button>' : '') + (f.can_work && f.held.length ? '<button class="btn" data-ret>Return unused items</button>' : '') + (f.can_work ? '<button class="btn" data-brk>Report broken or missing</button>' : '') + '</div>') +
+          (j.completed ? '<p class="tiny">This job is completed. Reopen it to change materials.</p>' : '<div class="acts">' + (f.can_issue ? '<button class="btn sun" data-iss>Issue items to the job</button>' : '') + (f.can_return && f.held.length ? '<button class="btn" data-ret>Return unused items</button>' : '') + (f.can_return ? '<button class="btn" data-brk>Report broken or missing</button>' : '') + '</div>') +
           (f.purchases.length ? '<div class="box"><h3>Bought for this job</h3>' + K.table([{ k: 'number', label: 'Order' }, { k: 'supplier', label: 'Supplier' }, { k: 'status', label: 'Status', f: function (p) { return K.badge(p.status); } }], f.purchases, { stack: false }) + '</div>' : '');
         var iss = $('[data-iss]', body);
         if (iss) iss.onclick = function () {
@@ -447,6 +447,37 @@
     }, 120);
   };
 
+  /* ============================================================ EXPENSES: job and cost centre */
+  var baseEditExpense = K.editExpense;
+  if (baseEditExpense) K.editExpense = function (x) {
+    baseEditExpense(x);
+    x = x || {};
+    var m = $('.modal .mbox'); if (!m) return;
+    var host = document.createElement('div'); host.className = 'grid2';
+    var db = $('.db', m); db.appendChild(host);
+    host.innerHTML = '<div class="f"><label>For a job (optional)</label><select name="job_id"><option value="0">Not for a job</option></select></div>' + K.field('Cost centre (optional)', 'cost_centre', x.cost_centre || '', 'text', { list: 'ccl', hint: 'e.g. Truck: fuel, service, driver, insurance' }) + '<datalist id="ccl"><option value="Truck"><option value="Office"><option value="Training"></datalist>';
+    K.api('jobs').then(function (jobs) { var s2 = $('[name=job_id]', host); if (!s2) return; s2.innerHTML += sel(jobs.filter(function (j) { return !j.completed || +j.id === +x.job_id; }).map(function (j) { return [j.id, j.title]; }), x.job_id); }).catch(function () {});
+  };
+
+  /* ============================================================ JOBS TO SUPPLY (added to Products and stock for the store) */
+  var baseStock = K.V.stock;
+  if (baseStock) K.V.stock = function (v, arg) {
+    baseStock(v, arg);
+    if (!(K.can('equipment') || K.can('settings'))) return;
+    var wait = setInterval(function () {
+      if (!v.isConnected) { clearInterval(wait); return; }
+      if (!$('.head', v)) return;
+      clearInterval(wait);
+      K.api('jobs').then(function (jobs) {
+        jobs = jobs.filter(function (j) { return !j.completed && j.stage !== 'Maintenance'; }).sort(function (a, b) { return String(a.date || '9').localeCompare(String(b.date || '9')); });
+        if (!jobs.length) return;
+        var host = document.createElement('div'); $('.head', v).insertAdjacentElement('afterend', host);
+        host.innerHTML = '<div class="box"><h3>Jobs to supply</h3><p class="sub">Open the materials of a job to issue what the team takes, and to take back what they return.</p>' + K.table([{ k: 'date', label: 'Date', f: function (j) { return j.date ? ds(j.date) : '<span class="tiny">Not set</span>'; } }, { k: 'title', label: 'Job' }, { k: 'techs', label: 'Team' }, { k: 'stage', label: 'Stage' }, { k: 'x', label: '', f: function (j) { return '<button class="btn sm" data-jm="' + j.id + '">Materials</button>'; } }], jobs.slice(0, 12), { stack: false }) + '</div>';
+        $$('[data-jm]', host).forEach(function (b) { b.onclick = function () { K.jobFile(+b.dataset.jm, 'materials'); }; });
+      }).catch(function () {});
+    }, 120);
+  };
+
   /* ============================================================ ORDERS TO PACK (store keeper: no prices) */
   K.V.packing = function (v) {
     K.api('docs?type=invoice').then(function (rows) {
@@ -472,7 +503,7 @@
       var ag = sum(done, 'agreed'), pr = sum(done, 'actual_profit'), alert = +K.me.settings.margin_alert || 15;
       host.innerHTML = '<div class="box"><h3>Job profitability</h3><p class="sub">Each job\'s agreed price against what it actually cost (materials, things bought for it, job expenses, labour where tracked, and damage). Amounts exclude VAT.</p>' +
         '<div class="kpis"><div class="kpi"><small>Completed jobs</small><b>' + done.length + '</b></div><div class="kpi"><small>Their agreed value</small><b>' + money(ag) + '</b></div><div class="kpi"><small>Their profit</small><b class="' + (pr >= 0 ? 'up' : 'down') + '">' + money(pr) + '</b></div><div class="kpi"><small>Average margin</small><b>' + (ag ? pct(pr / ag * 100) : '-') + '</b></div><div class="kpi"><small>Below ' + alert + '% margin</small><b class="down">' + rows.filter(function (r) { return r.agreed > 0 && r.margin_pct < alert; }).length + '</b></div></div>' +
-        K.table([{ k: 'title', label: 'Job', f: function (r) { return '<b>' + esc(r.title) + '</b><br><small>' + esc(r.customer || '') + '</small>'; } }, { k: 'completed', label: 'Completed', f: function (r) { return r.completed ? ds(r.completed) : '<span class="tiny">' + esc(r.stage) + '</span>'; } }, { k: 'agreed', label: 'Agreed', n: 1, f: function (r) { return money(r.agreed); } }, { k: 'expected_profit', label: 'Expected profit', n: 1, f: function (r) { return money(r.expected_profit); } }, { k: 'actual_cost', label: 'Cost so far', n: 1, f: function (r) { return money(r.actual_cost); } }, { k: 'actual_profit', label: 'Profit', n: 1, f: function (r) { return '<b class="' + (r.actual_profit >= r.expected_profit - 0.5 ? 'up' : 'down') + '">' + money(r.actual_profit) + '</b>'; } }, { k: 'margin_pct', label: 'Margin', n: 1, f: function (r) { return '<span class="' + (r.margin_pct < alert ? 'down' : '') + '">' + pct(r.margin_pct) + '</span>'; } }], rows, { click: 1, empty: 'No jobs with prices yet', stack: false }) + '</div>';
+        K.table([{ k: 'title', label: 'Job', f: function (r) { return '<b>' + esc(r.title) + '</b><br><small>' + esc(r.customer || '') + '</small>'; } }, { k: 'completed', label: 'Completed', f: function (r) { return r.completed ? ds(r.completed) : '<span class="tiny">' + esc(r.stage) + '</span>'; } }, { k: 'agreed', label: 'Agreed', n: 1, f: function (r) { return money(r.agreed); } }, { k: 'expected_profit', label: 'Expected profit', n: 1, f: function (r) { return money(r.expected_profit); } }, { k: 'actual_cost', label: 'Cost so far', n: 1, f: function (r) { return money(r.actual_cost); } }, { k: 'actual_profit', label: 'Profit', n: 1, f: function (r) { return r.completed ? '<b class="' + (r.actual_profit >= r.expected_profit - 0.5 ? 'up' : 'down') + '">' + money(r.actual_profit) + '</b>' : '<span class="tiny">' + money(r.actual_profit) + ' so far</span>'; } }, { k: 'margin_pct', label: 'Margin', n: 1, f: function (r) { return '<span class="' + (r.margin_pct < alert ? 'down' : '') + '">' + pct(r.margin_pct) + '</span>'; } }], rows, { click: 1, empty: 'No jobs with prices yet', stack: false }) + '</div>';
       $$('[data-row]', host).forEach(function (tr) { tr.onclick = function () { K.jobFile(+tr.dataset.row, 'costs'); }; });
     }).catch(function (e) { host.innerHTML = '<div class="box"><p class="sub">' + esc(e.message) + '</p></div>'; });
   };
@@ -484,16 +515,5 @@
       $('[data-bsup]', v).innerHTML = '<div class="cols"><div class="box"><h3>Support</h3><dl class="kv"><dt>Open tickets</dt><dd>' + open.length + '</dd><dt>Fixed in total</dt><dd>' + tk.filter(function (t) { return t.closed; }).length + '</dd></dl></div><div class="box"><h3>Damage and loss</h3><dl class="kv"><dt>Reports</dt><dd>' + inc.length + '</dd>' + (r0(inc, 'cost') ? '<dt>Cost charged or written off</dt><dd>' + money(inc.filter(function (i) { return ['Charged to job', 'Written off'].indexOf(i.status) > -1; }).reduce(function (a, i) { return a + +i.cost; }, 0)) + '</dd>' : '') + '</dl></div></div>' +
         '<div class="box"><h3>Supplier scores</h3>' + K.table([{ k: 'name', label: 'Supplier' }, { k: 'overall', label: 'Score', n: 1, f: function (s) { return s.overall ? s.overall + ' / 5' : ''; } }, { k: 'on_time', label: 'On time', n: 1, f: function (s) { return s.on_time == null ? '' : s.on_time + '%'; } }, { k: 'broken', label: 'Broken or short', n: 1 }, { k: 'orders', label: 'Orders', n: 1 }], sc.filter(function (s) { return s.overall; }), { stack: false, empty: 'No supplier scores yet' }) + '</div>';
     });
-  };
-  var baseReports = K.V.reports;
-  if (baseReports) K.V.reports = function (v, arg) {
-    baseReports(v, arg);
-    var wait = setInterval(function () {
-      if (!v.isConnected) { clearInterval(wait); return; }
-      if (!$('.head', v)) return;
-      clearInterval(wait);
-      var host = document.createElement('div'); v.appendChild(host);
-      K.jobProfit(host);
-    }, 120);
   };
 })();

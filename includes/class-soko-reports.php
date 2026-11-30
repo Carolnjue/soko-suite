@@ -26,6 +26,13 @@ final class Soko_Reports {
 			'tb'          => 'Trial balance',
 			'gl'          => 'General ledger',
 			'payables'    => 'Bills owed to suppliers (aged payables)',
+			'job_profit'  => 'Job profitability',
+			'lines'       => 'Margin by service line',
+			'centres'     => 'Cost centres (e.g. the truck)',
+			'suppliers'   => 'Supplier performance',
+			'losses'      => 'Damage and losses',
+			'mpack'       => 'Management pack',
+			'projection'  => '5-year projection',
 		);
 	}
 
@@ -58,7 +65,12 @@ final class Soko_Reports {
 			}
 		}
 		$returns = $g( '4900' );
-		$other   = -$g( '4950' );
+		$other   = 0; // other income and exchange gains and losses: 4950 to 4999
+		foreach ( $m as $code => $v ) {
+			if ( (int) $code >= 4950 && (int) $code <= 4999 ) {
+				$other -= (float) $v;
+			}
+		}
 		$cogs    = $g( '5000' );
 		$exps    = array();
 		foreach ( $m as $code => $v ) {
@@ -509,6 +521,155 @@ final class Soko_Reports {
 				$undated = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $J WHERE date IS NULL OR date = ''" ); // phpcs:ignore
 				$out['kpis'] = array( array( 'Jobs', count( $rows ) ), array( 'Commissioned', count( array_filter( $rows, function ( $r ) { return 'Commissioned' === $r['stage']; } ) ) ), array( 'Not yet dated', $undated ) );
 				$out['sections'][] = array( 'title' => 'Installations', 'head' => array( 'Date', 'Customer', 'Work', 'Stage', 'Team' ), 'rows' => array_map( function ( $r ) { return array( $r['date'], $r['name'], $r['title'], $r['stage'], $r['techs'] ); }, $rows ), 'align' => array( 'L', 'L', 'L', 'L', 'L' ), 'widths' => array( 24, 45, 55, 26, 30 ) );
+				break;
+
+			case 'job_profit':
+				$rows = array_values( array_filter( Soko_Ops::costing_list( null ), function ( $r ) use ( $from, $to ) { return $r['completed'] && $r['completed'] >= $from && $r['completed'] <= $to; } ) );
+				$ag   = array_sum( wp_list_pluck( $rows, 'agreed' ) );
+				$pr   = array_sum( wp_list_pluck( $rows, 'actual_profit' ) );
+				$ex   = array_sum( wp_list_pluck( $rows, 'expected_profit' ) );
+				$out['kpis'] = array( array( 'Jobs completed', count( $rows ) ), array( 'Agreed value', soko_money( $ag ) ), array( 'Profit', soko_money( $pr ) ), array( 'Margin', $ag ? round( $pr / $ag * 100, 1 ) . '%' : '-' ), array( 'Against expected', soko_money( $pr - $ex ) ) );
+				$out['sections'][] = array( 'title' => 'Jobs completed in the period (excluding VAT)', 'head' => array( 'Completed', 'Job', 'Customer', 'Agreed', 'Expected profit', 'Actual cost', 'Profit', 'Margin' ), 'rows' => array_map( function ( $r ) { return array( $r['completed'], $r['title'], $r['customer'], self::m( $r['agreed'] ), self::m( $r['expected_profit'] ), self::m( $r['actual_cost'] ), self::m( $r['actual_profit'] ), $r['margin_pct'] . '%' ); }, $rows ), 'align' => array( 'L', 'L', 'L', 'R', 'R', 'R', 'R', 'R' ), 'widths' => array( 20, 44, 30, 18, 18, 18, 18, 14 ) );
+				$out['chart'] = array_map( function ( $r ) { return array( 'label' => $r['title'], 'value' => $r['actual_profit'] ); }, array_slice( $rows, 0, 8 ) );
+				break;
+
+			case 'lines':
+				// Income by service line from the ledger; cost of goods by line from what was sold or used on each line's invoices.
+				$pl    = self::pl_numbers( $from, $to );
+				$cost  = array();
+				foreach ( self::lines( $from, $to ) as $l ) {
+					$acc = ! empty( $l['income_account'] ) ? (string) $l['income_account'] : '4000';
+					$pc  = (float) $l['cost'] > 0 ? (float) $l['cost'] : 0;
+					if ( ! $pc && $l['product_id'] ) {
+						$p  = Soko_Ledger::product( (int) $l['product_id'] );
+						$pc = $p && 'product' === $p['kind'] ? (float) $p['cost'] : 0;
+					}
+					$cost[ $acc ] = ( isset( $cost[ $acc ] ) ? $cost[ $acc ] : 0 ) + (float) $l['qty'] * $pc;
+				}
+				$rows = array();
+				foreach ( $pl['sales_lines'] as $sl ) {
+					$c      = isset( $cost[ $sl['code'] ] ) ? $cost[ $sl['code'] ] : 0;
+					$rows[] = array( $sl['name'], self::m( $sl['net'] ), self::m( $c ), self::m( $sl['net'] - $c ), $sl['net'] ? round( ( $sl['net'] - $c ) / $sl['net'] * 100, 1 ) . '%' : '' );
+				}
+				usort( $rows, function ( $a, $b ) { return $b[1] <=> $a[1]; } );
+				$out['kpis'] = array( array( 'Sales', soko_money( $pl['sales'] ) ), array( 'Gross profit', soko_money( $pl['gross'] ) ), array( 'Gross margin', $pl['margin'] . '%' ) );
+				$out['sections'][] = array( 'title' => 'By service line (excluding VAT)', 'head' => array( 'Line', 'Sales', 'Cost of items', 'Gross profit', 'Margin' ), 'rows' => $rows, 'align' => array( 'L', 'R', 'R', 'R', 'R' ), 'widths' => array( 60, 30, 30, 30, 30 ) );
+				$out['chart'] = array_map( function ( $r ) { return array( 'label' => $r[0], 'value' => $r[3] ); }, $rows );
+				break;
+
+			case 'centres':
+				// A cost centre (the truck, the office, training) as its own small profit and loss: income tagged to it less its costs.
+				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT cost_centre, category, SUM(amount - vat) AS net FROM $E WHERE cost_centre <> '' AND date BETWEEN %s AND %s AND status NOT IN ('Draft','Submitted','Rejected') GROUP BY cost_centre, category ORDER BY cost_centre, net DESC", $from, $to ), ARRAY_A ); // phpcs:ignore
+				$mv    = Soko_Accounts::movements( $from, $to );
+				$inc   = array( 'Truck' => - (float) ( isset( $mv[ Soko_Accounts::code( 'sales_transport' ) ] ) ? $mv[ Soko_Accounts::code( 'sales_transport' ) ] : 0 ), 'Training' => - (float) ( isset( $mv[ Soko_Accounts::code( 'sales_training' ) ] ) ? $mv[ Soko_Accounts::code( 'sales_training' ) ] : 0 ) );
+				$by    = array();
+				foreach ( $rows as $r ) {
+					$by[ $r['cost_centre'] ][] = $r;
+				}
+				foreach ( array_keys( $inc ) as $c ) {
+					if ( $inc[ $c ] && ! isset( $by[ $c ] ) ) {
+						$by[ $c ] = array();
+					}
+				}
+				foreach ( $by as $c => $list ) {
+					$income = isset( $inc[ $c ] ) ? $inc[ $c ] : 0;
+					$cost   = array_sum( wp_list_pluck( $list, 'net' ) );
+					$sec    = array();
+					if ( isset( $inc[ $c ] ) ) {
+						$sec[] = array( 'Income (' . ( 'Truck' === $c ? 'Transport' : $c ) . ' sales)', self::m( $income ) );
+					}
+					foreach ( $list as $r ) {
+						$sec[] = array( $r['category'], self::m( -$r['net'] ) );
+					}
+					$sec[] = array( 'Result', self::m( $income - $cost ), '_b' => 1 );
+					$out['sections'][] = array( 'title' => $c, 'head' => array( 'Line', 'Amount' ), 'rows' => $sec, 'align' => array( 'L', 'R' ), 'widths' => array( 130, 50 ) );
+					$out['kpis'][]     = array( $c, soko_money( $income - $cost ) );
+				}
+				if ( ! $by ) {
+					$out['sections'][] = array( 'title' => 'No cost centres yet', 'head' => array( 'How to start' ), 'rows' => array( array( 'Choose a cost centre (for example Truck) on expenses such as fuel, service, driver and insurance. Loan repayments: enter the interest as an expense on the truck and the principal against Loans.' ) ), 'align' => array( 'L' ), 'widths' => array( 180 ) );
+				}
+				break;
+
+			case 'suppliers':
+				$sc   = array_values( array_filter( Soko_Ops::scores(), function ( $r ) { return $r['orders'] || $r['ratings']; } ) );
+				usort( $sc, function ( $a, $b ) { return $b['spend'] <=> $a['spend']; } );
+				$out['kpis'] = array( array( 'Suppliers used', count( $sc ) ), array( 'Rated', count( array_filter( $sc, function ( $r ) { return $r['ratings']; } ) ) ) );
+				$out['sections'][] = array( 'title' => 'Suppliers (all time)', 'head' => array( 'Supplier', 'Orders', 'Spent', 'On time', 'Broken or short', 'Quality', 'Delivery', 'Price', 'Score' ), 'rows' => array_map( function ( $r ) { return array( $r['name'], $r['orders'], self::m( $r['spend'] ), null === $r['on_time'] ? '' : $r['on_time'] . '%', $r['broken'], $r['quality'], $r['delivery'], $r['price'], $r['overall'] ); }, $sc ), 'align' => array( 'L', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R' ), 'widths' => array( 44, 14, 24, 16, 18, 16, 16, 14, 18 ) );
+				// Margin by supplier: completed jobs, grouped by the supplier who supplied most of the job's purchases.
+				$S = soko_t( 'sprices' );
+				$hist = $wpdb->get_results( "SELECT sp.product_id, p.name, s.name AS supplier, sp.price, sp.date FROM $S sp JOIN " . soko_t( 'suppliers' ) . ' s ON s.id = sp.supplier_id JOIN ' . soko_t( 'products' ) . ' p ON p.id = sp.product_id ORDER BY p.name, sp.date', ARRAY_A ); // phpcs:ignore
+				if ( $hist ) {
+					$out['sections'][] = array( 'title' => 'Price history', 'head' => array( 'Item', 'Supplier', 'Date', 'Price' ), 'rows' => array_map( function ( $h ) { return array( $h['name'], $h['supplier'], $h['date'], self::m( $h['price'] ) ); }, $hist ), 'align' => array( 'L', 'L', 'L', 'R' ), 'widths' => array( 70, 55, 25, 30 ) );
+				}
+				break;
+
+			case 'losses':
+				$rows = array_values( array_filter( Soko_Ops::incident_rows(), function ( $r ) use ( $from, $to ) { return $r['date'] >= $from && $r['date'] <= $to; } ) );
+				$cost = 0;
+				foreach ( $rows as $r ) {
+					$cost += in_array( $r['status'], array( 'Charged to job', 'Written off' ), true ) && isset( $r['cost'] ) ? (float) $r['cost'] : 0;
+				}
+				$out['kpis'] = array( array( 'Reports', count( $rows ) ), array( 'Cost charged or written off', soko_money( $cost ) ), array( 'Still open', count( array_filter( $rows, function ( $r ) { return in_array( $r['status'], array( 'Open', 'Claim from supplier' ), true ); } ) ) ) );
+				$out['sections'][] = array( 'title' => 'Damage, loss and shortages', 'head' => array( 'Date', 'What', 'Item', 'Job or supplier', 'Person', 'Cost', 'Outcome' ), 'rows' => array_map( function ( $r ) { return array( $r['date'], $r['label'], trim( ( $r['product'] ? $r['product'] : $r['equipment'] ) . ( (float) $r['qty'] ? ' x ' . soko_num( $r['qty'] ) : '' ) ), $r['job'] ? $r['job'] : $r['supplier'], $r['person'] ? $r['person'] : $r['by'], isset( $r['cost'] ) ? self::m( $r['cost'] ) : '', $r['status'] ); }, $rows ), 'align' => array( 'L', 'L', 'L', 'L', 'L', 'R', 'L' ), 'widths' => array( 20, 34, 34, 34, 22, 18, 18 ) );
+				break;
+
+			case 'mpack':
+				// This period against the one before and the same period last year.
+				$days  = (int) round( ( strtotime( $to ) - strtotime( $from ) ) / DAY_IN_SECONDS ) + 1;
+				$pf    = gmdate( 'Y-m-d', strtotime( $from . ' -' . $days . ' days' ) );
+				$pt    = gmdate( 'Y-m-d', strtotime( $from . ' -1 day' ) );
+				$yf    = gmdate( 'Y-m-d', strtotime( $from . ' -1 year' ) );
+				$yt    = gmdate( 'Y-m-d', strtotime( $to . ' -1 year' ) );
+				$a     = self::pl_numbers( $from, $to );
+				$b     = self::pl_numbers( $pf, $pt );
+				$c     = self::pl_numbers( $yf, $yt );
+				$line  = function ( $label, $k ) use ( $a, $b, $c ) { return array( $label, self::m( $a[ $k ] ), self::m( $b[ $k ] ), self::m( $c[ $k ] ), $b[ $k ] ? round( ( $a[ $k ] - $b[ $k ] ) / abs( $b[ $k ] ) * 100 ) . '%' : '' ); };
+				$out['kpis'] = array( array( 'Sales', soko_money( $a['sales'] ) ), array( 'Gross margin', $a['margin'] . '%' ), array( 'Net profit', soko_money( $a['net'] ) ) );
+				$out['sections'][] = array( 'title' => 'Profit and loss: this period, the one before, a year ago', 'head' => array( '', 'This period', 'Before', 'Last year', 'Change' ), 'rows' => array( $line( 'Sales', 'sales' ), $line( 'Cost of goods sold', 'cogs' ), $line( 'Gross profit', 'gross' ), $line( 'Other income', 'other' ), $line( 'Overheads', 'opex' ), $line( 'Net profit', 'net' ) ), 'align' => array( 'L', 'R', 'R', 'R', 'R' ), 'widths' => array( 60, 30, 30, 30, 30 ) );
+				foreach ( array( 'bs', 'cashflow', 'receivables', 'job_profit' ) as $sub ) {
+					$r = self::run( $sub, $from, $to );
+					foreach ( $r['sections'] as $sec ) {
+						$sec['title'] = $r['title'] . ': ' . $sec['title'];
+						$out['sections'][] = $sec;
+					}
+				}
+				break;
+
+			case 'projection':
+				// From the last 12 months: growth, gross margin and overheads, in three cases. Clearly a projection, not a forecast promise.
+				$end   = $to;
+				$l12   = self::pl_numbers( gmdate( 'Y-m-d', strtotime( $end . ' -1 year +1 day' ) ), $end );
+				$p12   = self::pl_numbers( gmdate( 'Y-m-d', strtotime( $end . ' -2 years +1 day' ) ), gmdate( 'Y-m-d', strtotime( $end . ' -1 year' ) ) );
+				$g     = $p12['sales'] > 0 ? ( $l12['sales'] - $p12['sales'] ) / $p12['sales'] : 0.15;
+				$gsrc  = $p12['sales'] > 0 ? 'from the last two years' : 'assumed: no earlier year to compare';
+				$g     = max( -0.2, min( 0.6, $g ) );
+				$gm    = $l12['sales'] > 0 ? ( $l12['gross'] + $l12['other'] ) / $l12['sales'] : 0.25;
+				// The owner can set their own growth and margin to test a plan (Reports, 5-year projection).
+				if ( isset( $_GET['growth'] ) && '' !== $_GET['growth'] ) { // phpcs:ignore
+					$g    = max( -0.5, min( 2, (float) $_GET['growth'] / 100 ) ); // phpcs:ignore
+					$gsrc = 'set by you';
+				}
+				if ( isset( $_GET['gm'] ) && '' !== $_GET['gm'] ) { // phpcs:ignore
+					$gm = max( 0, min( 0.95, (float) $_GET['gm'] / 100 ) ); // phpcs:ignore
+				}
+				$oh    = $l12['opex'];
+				$cases = array( 'Cautious' => array( $g * 0.5, 0.08 ), 'Expected' => array( $g, 0.07 ), 'Strong' => array( $g * 1.5 + 0.05, 0.06 ) );
+				$base  = $l12['sales'];
+				$rows  = array();
+				foreach ( $cases as $name => $cv ) {
+					$s = $base;
+					$o = $oh;
+					for ( $y = 1; $y <= 5; $y++ ) {
+						$s *= 1 + $cv[0];
+						$o *= 1 + $cv[1];
+						$gp     = $s * $gm;
+						$rows[] = array( $name, 'Year ' . $y, self::m( $s ), self::m( $gp ), self::m( $o ), self::m( $gp - $o ) );
+					}
+				}
+				$out['kpis'] = array( array( 'Last 12 months sales', soko_money( $base ) ), array( 'Growth used', round( $g * 100 ) . '% a year (' . $gsrc . ')' ), array( 'Gross margin used', round( $gm * 100 ) . '%' ), array( 'Overheads, last 12 months', soko_money( $oh ) ) );
+				$out['sections'][] = array( 'title' => 'Projection (estimates from the last 12 months; not a promise)', 'head' => array( 'Case', 'Year', 'Sales', 'Gross profit', 'Overheads', 'Net profit' ), 'rows' => $rows, 'align' => array( 'L', 'L', 'R', 'R', 'R', 'R' ), 'widths' => array( 26, 18, 34, 34, 34, 34 ) );
+				$out['sections'][] = array( 'title' => 'How it is worked out', 'head' => array( 'Assumption' ), 'rows' => array( array( 'Cautious: half the growth of the last year, overheads up 8% a year.' ), array( 'Expected: the same growth as the last year (between -20% and 60%), overheads up 7% a year.' ), array( 'Strong: one and a half times the growth plus 5 points, overheads up 6% a year.' ), array( 'Gross margin stays at the last 12 months\' level in every case.' ) ), 'align' => array( 'L' ), 'widths' => array( 180 ) );
+				$out['period'] = 'Based on the 12 months to ' . date_i18n( 'j M Y', strtotime( $end ) );
 				break;
 
 			case 'bs':

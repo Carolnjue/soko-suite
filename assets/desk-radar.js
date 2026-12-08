@@ -4,6 +4,7 @@
   var K = window.K, $ = K.$, $$ = K.$$, esc = K.esc, money = K.money, I = K.ICONS, ic = K.ic, d = K.d, ds = K.ds;
   I.radar = 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 12m-5 0a5 5 0 1 0 10 0a5 5 0 1 0-10 0M12 12l6-6';
   var S = { tab: 'board', f: 'open', q: '' };
+  if (!document.getElementById('rd-css')) { var st = document.createElement('style'); st.id = 'rd-css'; st.textContent = '.rd-t{white-space:normal;max-width:460px;overflow-wrap:anywhere}[data-tabs=rd],[data-tabs=rf]{flex-wrap:wrap;overflow:visible}@media(max-width:700px){.rd-t{max-width:none}[data-tabs=rd] button,[data-tabs=rf] button{flex:0 0 auto}}'; document.head.appendChild(st); }
   var STATUS = ['New', 'Reviewing', 'Bidding', 'Submitted', 'Won', 'Lost', 'Dropped'];
   var fitCls = function (f) { return f >= 70 ? 'paid' : (f >= 45 ? 'partial' : 'draft'); };
   var daysTxt = function (o) { if (o.days == null) return '<span class="tiny">No date</span>'; if (o.days < 0) return '<span class="tiny">Closed</span>'; return '<b' + (o.days <= 3 ? ' class="down"' : '') + '>' + (o.days === 0 ? 'Today' : o.days + ' day' + (o.days === 1 ? '' : 's')) + '</b><br><small>' + ds(o.closes) + ' ' + K.t(o.closes) + '</small>'; };
@@ -35,7 +36,7 @@
         '<div class="toolbar">' + K.tabs('rf', [['open', 'Open', open.length || ''], ['good', 'Good fit', good.length || ''], ['bid', 'Bidding', bid.length || ''], ['all', 'All']], S.f) + '<input type="search" placeholder="Search title, buyer or county" data-q value="' + esc(S.q) + '" style="max-width:260px"></div>' +
         '<div class="box">' + K.table([
           { k: 'fit', label: 'Fit', n: 1, f: function (o) { return '<span class="st ' + fitCls(o.fit) + '">' + o.fit + '</span>'; } },
-          { k: 'title', label: 'Opportunity', f: function (o) { return '<div style="white-space:normal;max-width:460px;overflow-wrap:anywhere"><b>' + esc(o.title) + '</b></div><small>' + esc([o.buyer, o.county, o.source].filter(Boolean).join(' · ')) + '</small><br><small class="tiny">' + esc(o.fit_why) + '</small>'; } },
+          { k: 'title', label: 'Opportunity', f: function (o) { return '<div class="rd-t"><b>' + esc(o.title) + '</b></div><small>' + esc([o.buyer, o.county, o.source].filter(Boolean).join(' · ')) + '</small><br><small class="tiny">' + esc(o.fit_why) + '</small>'; } },
           { k: 'closes', label: 'Closes', f: daysTxt },
           { k: 'status', label: 'Status', f: function (o) { return K.badge(o.status, o.status) + (o.owner ? '<br><small>' + esc(o.owner) + '</small>' : ''); } }
         ], list, { click: 1, empty: 'Nothing here yet', emptySub: ' Press Check now, or add one from a link.' }) + '</div>';

@@ -26,7 +26,7 @@ final class Soko_Radar {
 
 	public static function defaults() {
 		return array(
-			'keywords' => array( 'solar', 'photovoltaic', 'inverter', 'battery', 'batteries', 'street light', 'high mast', 'solar water', 'water heater', 'water pump', 'borehole', 'cctv', 'surveillance', 'access control', 'networking', 'ict', 'computer', 'ups', 'generator', 'power backup', 'electrical installation', 'haulage', 'transport', 'clean cooking' ),
+			'keywords' => array( 'solar', 'photovoltaic', 'inverter', 'battery', 'batteries', 'street light', 'street lights', 'high mast', 'highmast', 'floodlight', 'flood lighting', 'mini grid', 'mini-grid', 'solarization', 'solarisation', 'solar water', 'water heater', 'water pump', 'borehole', 'cctv', 'surveillance', 'access control', 'networking', 'ict', 'computer', 'ups', 'generator', 'power backup', 'electrical installation', 'haulage', 'transport', 'clean cooking' ),
 			'counties' => array(),
 			'agpo'     => 0,
 			'alert_pct' => 5,
@@ -216,7 +216,16 @@ final class Soko_Radar {
 	/** Source titles come in capitals: sentence case, keeping acronyms. */
 	public static function nice( $t ) {
 		$t = ucfirst( strtolower( trim( preg_replace( '/\s+/', ' ', $t ) ) ) );
-		return preg_replace_callback( '/\b(pv|cctv|ict|ups|kplc|kengen|rerec|led|kva|kw|kwh|ac|dc|ngo|undp|epra|nca|it|lpg)\b/', function ( $m ) { return 'kengen' === $m[1] ? 'KenGen' : strtoupper( $m[1] ); }, $t );
+		$t = preg_replace_callback( '/\b(pv|cctv|ict|ups|kplc|kengen|rerec|led|kva|kw|kwh|ac|dc|ngo|undp|epra|nca|lpg|ii|iii|iv)\b/', function ( $m ) { return 'kengen' === $m[1] ? 'KenGen' : strtoupper( $m[1] ); }, $t );
+		$t = preg_replace_callback( '/\b(' . self::COUNTIES . '|kenya|county|counties)\b/i', function ( $m ) { return ucwords( strtolower( $m[1] ) ); }, $t );
+		return ucfirst( $t );
+	}
+
+	const COUNTIES = 'Mombasa|Kwale|Kilifi|Tana River|Lamu|Taita Taveta|Garissa|Wajir|Mandera|Marsabit|Isiolo|Meru|Tharaka Nithi|Embu|Kitui|Machakos|Makueni|Nyandarua|Nyeri|Kirinyaga|Murang\'a|Kiambu|Turkana|West Pokot|Samburu|Trans Nzoia|Uasin Gishu|Elgeyo Marakwet|Nandi|Baringo|Laikipia|Nakuru|Narok|Kajiado|Kericho|Bomet|Kakamega|Vihiga|Bungoma|Busia|Siaya|Kisumu|Homa Bay|Migori|Kisii|Nyamira|Nairobi';
+
+	/** The first Kenyan county named in a text, in its proper spelling. */
+	public static function county( $t ) {
+		return preg_match( '/\b(' . self::COUNTIES . ')\b/i', $t, $m ) ? ucwords( strtolower( $m[1] ) ) : '';
 	}
 
 	private static function words( $s ) {
@@ -232,6 +241,7 @@ final class Soko_Radar {
 				$hits[] = $k;
 			}
 		}
+		$hits = array_values( array_filter( $hits, function ( $h ) use ( $hits ) { foreach ( $hits as $x ) { if ( $x !== $h && false !== strpos( $x, $h ) ) { return false; } } return true; } ) );
 		$fit = 0;
 		$why = array();
 		if ( $hits ) {
@@ -243,6 +253,11 @@ final class Soko_Radar {
 		} else {
 			$why[] = 'no DSS keyword in the title';
 		}
+		$cat = strtolower( $o['title'] ) . ( isset( $o['category'] ) && preg_match( '/^consultancy/i', $o['category'] ) ? ' consultancy' : '' );
+		if ( preg_match( '/consultan|training|mrv|feasibility|study|audit|survey|design of the|evaluation|recruitment|capacity|business development/', $cat ) && ! preg_match( '/supply|install/', $cat ) ) {
+			$fit  -= 25;
+			$why[] = 'consultancy work, not supply or installation';
+		}
 		$days = ! empty( $o['closes'] ) ? floor( ( strtotime( $o['closes'] ) - current_time( 'timestamp' ) ) / DAY_IN_SECONDS ) : null;
 		if ( null === $days ) {
 			$fit += 10;
@@ -253,7 +268,7 @@ final class Soko_Radar {
 			$fit  += 10;
 			$why[] = 'only ' . $days . ' days left';
 		} elseif ( $days >= 0 ) {
-			$why[] = 'closes in ' . max( 0, $days ) . ' days';
+			$why[] = 0 >= $days ? 'closes today' : 'closes in ' . $days . ( 1 == $days ? ' day' : ' days' );
 		} else {
 			$why[] = 'already closed';
 		}
@@ -301,7 +316,9 @@ final class Soko_Radar {
 		if ( ! empty( $o['buyer'] ) ) {
 			$l[] = 'Buyer: ' . $o['buyer'] . '.';
 		}
-		if ( null !== $days ) {
+		if ( null === $days ) {
+			$l[] = 'Closing date: see the tender document, then set it here so reminders work.';
+		} else {
 			$l[] = 'Closes ' . date_i18n( 'l j F Y, H:i', strtotime( $o['closes'] ) ) . ( $days >= 0 ? ' (' . $days . ' days).' : ' (closed).' );
 		}
 		$money = array();
@@ -421,7 +438,7 @@ final class Soko_Radar {
 						'title'        => self::nice( $t['title'] ),
 						'buyer'        => isset( $t['pe']['name'] ) ? $t['pe']['name'] : '',
 						'category'     => isset( $t['procurement_category']['title'] ) ? $t['procurement_category']['title'] : '',
-						'county'       => isset( $t['pe']['name'] ) && preg_match( '/^(.+?) County/i', $t['pe']['name'], $m ) ? $m[1] : '',
+						'county'       => self::county( ( isset( $t['pe']['name'] ) ? $t['pe']['name'] : '' ) . ' ' . $t['title'] ),
 						'published'    => isset( $t['published_at'] ) ? $t['published_at'] : null,
 						'closes'       => isset( $t['close_at'] ) ? $t['close_at'] : null,
 						'fee'          => (float) ( isset( $t['tender_fee'] ) ? $t['tender_fee'] : 0 ),
@@ -452,22 +469,29 @@ final class Soko_Radar {
 					return preg_match( '#data-label="' . $label . '">(.*?)</td>#s', $tr, $m ) ? trim( html_entity_decode( wp_strip_all_tags( $m[1] ) ) ) : '';
 				};
 				$title = $cell( 'Title' );
-				if ( ! preg_match( '/tender|rfx|quotation|invitation/i', $title ) || preg_match( '/termination|cancel|award|land/i', $title ) || false === stripos( $cell( 'Status' ), 'open' ) ) {
+				if ( preg_match( '/termination|cancel|award|land|disposal|addendum|notification|site visit form|clarification/i', $title ) || false === stripos( $cell( 'Status' ), 'open' ) ) {
+					continue;
+				}
+				$ref    = preg_match( '/(REREC[\/\w.-]*\d{4}[\w\/.-]*)/i', $title . ' ' . $cell( 'Reference' ), $m ) ? strtoupper( rtrim( $m[1], '.-' ) ) : '';
+				$clean  = trim( preg_replace( array( '/^(invitation to tender|tender notice|tender document|itt|tender|for proposed tender for|for proposed)\s*[-–:]?\s*(for\s+)?/i', '/[-–\s]*REREC[\/\w.-]*\d{4}[\w\/.-]*/i', '/[\s_-]*(updated|rerec website)\s*$/i', '/\s*\(\d\)\s*$/', '/[\s_–-]+\d?\s*$/', '/\.+$/' ), '', $title ) );
+				$pub    = strtotime( $cell( 'Date' ) );
+				if ( $pub && $pub < strtotime( '-45 days', current_time( 'timestamp' ) ) ) {
 					continue;
 				}
 				$pdf    = preg_match( '#href="([^"]+\.pdf)"#i', $tr, $m ) ? $m[1] : 'https://rerec.co.ke/tenders/';
 				$closes = $cell( 'Closing Date' );
+				$cl     = ( $closes && preg_match( '/\d/', $closes ) ) ? strtotime( $closes ) : 0;
 				$n     += self::add(
 					array(
 						'source'     => 'REREC',
 						'source_ref' => md5( $title ),
-						'ext_ref'    => $cell( 'Reference' ),
-						'title'      => self::nice( preg_replace( '/^(invitation to tender|tender document)\s*[-–:]?\s*/i', '', $title ) ),
+						'ext_ref'    => $ref,
+						'title'      => self::nice( $clean ? $clean : $title ),
 						'buyer'      => 'Rural Electrification and Renewable Energy Corporation (REREC)',
 						'category'   => 'Energy',
-						'county'     => preg_match( '/IN ([A-Z]+) COUNTY|LIGHTS ([A-Z]+)$/', strtoupper( $title ), $m ) ? ucfirst( strtolower( $m[1] ? $m[1] : $m[2] ) ) : '',
+						'county'     => self::county( $title ),
 						'published'  => ( $p = strtotime( $cell( 'Date' ) ) ) ? gmdate( 'Y-m-d H:i:s', $p ) : null,
-						'closes'     => ( $closes && ( $cl = strtotime( $closes ) ) ) ? gmdate( 'Y-m-d H:i:s', $cl ) : null,
+						'closes'     => $cl ? gmdate( 'Y-m-d H:i:s', $cl ) : null,
 						'url'        => $pdf,
 						'kind'       => 'tender',
 					)

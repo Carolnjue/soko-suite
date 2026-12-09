@@ -12,6 +12,11 @@
   var teamList = function () { if (team) return Promise.resolve(team); return K.api('team').then(function (t) { team = (t || []).map(function (u) { return [u.id, u.name || u.display_name]; }); return team; }).catch(function () { return []; }); };
 
   K.V.radar = function (v, arg) {
+    /* The Radar now runs as its own board at /radar/. */
+    var home = (window.SOKO_DESK && SOKO_DESK.home) || (location.origin + '/');
+    v.innerHTML = '<div class="empty" style="padding:48px 16px;text-align:center">Opening the Opportunity Radar…</div>';
+    location.href = home.replace(/\/?$/, '/') + 'radar/';
+    return;
     if (arg) S.tab = arg;
     v.innerHTML = K.head('Opportunity Radar', 'Tenders and projects found for Dynamic Smart Systems every morning, with a fit score, a short report and drafts that wait for you to send.', '<button class="btn" data-chk>Check now</button><button class="btn" data-lnk>Add from a link</button><button class="btn sun" data-add>' + ic(I.plus) + 'Add opportunity</button>') +
       K.tabs('rd', [['board', 'Opportunities'], ['repeat', 'Repeat customers'], ['prices', 'Prices'], ['drafts', 'Drafts'], ['docs', 'Bid documents'], ['setup', 'Keywords and sources']], S.tab) + '<div data-rb></div>';

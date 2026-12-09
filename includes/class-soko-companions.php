@@ -18,7 +18,22 @@ final class Soko_Companions {
 	public static function init() {
 		add_action( self::HOOK, array( __CLASS__, 'run' ) );
 		add_action( 'init', array( __CLASS__, 'maybe' ), 30 );
+		add_action( 'init', array( __CLASS__, 'canonical_host' ), 0 );
 		add_filter( 'upgrader_source_selection', array( __CLASS__, 'fix_source' ), 9, 4 );
+	}
+
+	/** Send www. visitors to the site's main address (one address for search engines and links). */
+	public static function canonical_host() {
+		if ( ( defined( 'WP_CLI' ) && WP_CLI ) || wp_doing_cron() || empty( $_SERVER['HTTP_HOST'] ) ) {
+			return;
+		}
+		$host = strtolower( (string) $_SERVER['HTTP_HOST'] );
+		$home = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+		if ( 0 === strpos( $host, 'www.' ) && substr( $host, 4 ) === $home ) {
+			$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/';
+			wp_redirect( 'https://' . $home . $uri, 301 );
+			exit;
+		}
 	}
 
 	private static function file( $slug ) {

@@ -19,6 +19,14 @@ final class Soko_Companions {
 		add_action( self::HOOK, array( __CLASS__, 'run' ) );
 		add_action( 'init', array( __CLASS__, 'maybe' ), 30 );
 		add_action( 'init', array( __CLASS__, 'canonical_host' ), 0 );
+		add_filter( 'xmlrpc_enabled', '__return_false' );
+		add_filter( 'wp_sitemaps_add_provider', function ( $p, $name ) { return 'users' === $name ? false : $p; }, 10, 2 );
+		add_action( 'template_redirect', function () {
+			if ( is_author() || isset( $_GET['author'] ) ) {
+				wp_safe_redirect( home_url( '/' ), 301 );
+				exit;
+			}
+		}, 1 );
 		add_filter( 'upgrader_source_selection', array( __CLASS__, 'fix_source' ), 9, 4 );
 	}
 
@@ -28,9 +36,14 @@ final class Soko_Companions {
 			return;
 		}
 		$host = strtolower( (string) $_SERVER['HTTP_HOST'] );
+		$uri  = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/';
+		/* The preview copy of the site now forwards visitors to the live address (admin stays reachable). */
+		if ( 'dss.pentarchcommunications.com' === $host && ! preg_match( '#^/(wp-admin|wp-login\.php|wp-json|wp-cron\.php)#', $uri ) && ! is_user_logged_in() ) {
+			wp_redirect( 'https://dynamicsmartsystems.com' . $uri, 301 );
+			exit;
+		}
 		$home = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
 		if ( 0 === strpos( $host, 'www.' ) && substr( $host, 4 ) === $home ) {
-			$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/';
 			wp_redirect( 'https://' . $home . $uri, 301 );
 			exit;
 		}

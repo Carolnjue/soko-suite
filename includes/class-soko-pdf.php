@@ -240,7 +240,7 @@ final class Soko_PDF {
 		$sale  = in_array( $d['type'], array( 'quote', 'invoice' ), true );
 		$cod   = 'invoice' === $d['type'] && ! empty( $pr['terms'] ) && Soko_Ledger::is_cod( $pr['terms'] );
 		$pending = 'invoice' === $d['type'] && 'web' === $d['source'] && (float) $d['paid'] <= 0 && ! in_array( $d['fulfil'], array( 'to_pack', 'packed', 'dispatched', 'delivered' ), true );
-		$titles  = array( 'quote' => 'Quotation', 'invoice' => $pending ? 'Order confirmation' : ( $s['vat_registered'] && ! empty( $s['kra_pin'] ) ? 'Tax invoice' : 'Invoice' ), 'receipt' => 'Receipt', 'credit' => 'Credit note' );
+		$titles  = array( 'quote' => 'Quotation', 'invoice' => $pending ? 'Order confirmation' : 'Invoice', 'receipt' => 'Receipt', 'credit' => 'Credit note' );
 		$right  = array( $d['number'], 'Date: ' . date_i18n( 'j M Y', strtotime( $d['date'] ) ) );
 		if ( 'quote' === $d['type'] && $d['due'] ) {
 			$right[] = 'Valid until: ' . date_i18n( 'j M Y', strtotime( $d['due'] ) );

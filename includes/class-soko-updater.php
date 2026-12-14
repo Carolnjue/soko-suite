@@ -157,7 +157,9 @@ final class Soko_Updater {
 			activate_plugin( self::$file );
 		}
 		$data = get_plugin_data( WP_PLUGIN_DIR . '/' . self::$file, false, false );
+		$companions = class_exists( 'Soko_Companions' ) ? Soko_Companions::refresh() : array();
 		return array(
+			'companions' => $companions,
 			'before'   => $before,
 			'remote'   => $remote,
 			'now'      => $data['Version'],

@@ -102,6 +102,30 @@ final class Soko_Companions {
 		}
 	}
 
+	/** Pull the latest of every installed companion right now (used by "Update now" in the Desk). */
+	public static function refresh() {
+		require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		require_once ABSPATH . 'wp-admin/includes/misc.php';
+		$done = array();
+		foreach ( self::APPS as $slug ) {
+			$file = self::file( $slug );
+			if ( ! file_exists( WP_PLUGIN_DIR . '/' . $file ) ) {
+				continue;
+			}
+			$active   = is_plugin_active( $file );
+			$upgrader = new Plugin_Upgrader( new Automatic_Upgrader_Skin() );
+			$upgrader->install( 'https://codeload.github.com/' . self::OWNER . '/' . $slug . '/zip/refs/heads/main', array( 'overwrite_package' => true ) );
+			if ( $active && ! is_plugin_active( $file ) ) {
+				activate_plugin( $file );
+			}
+			$data   = get_plugin_data( WP_PLUGIN_DIR . '/' . $file, false, false );
+			$done[] = $slug . ' ' . $data['Version'];
+		}
+		return $done;
+	}
+
 	/** GitHub zips unpack to "<repo>-main"; rename to the plugin's own folder. */
 	public static function fix_source( $source, $remote_source, $upgrader, $extra = array() ) {
 		global $wp_filesystem;

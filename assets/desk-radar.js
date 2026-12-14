@@ -38,7 +38,7 @@
       var list = S.f === 'open' ? open : (S.f === 'good' ? good : (S.f === 'bid' ? bid : rows));
       if (S.q) { var q = S.q.toLowerCase(); list = list.filter(function (o) { return (o.title + ' ' + o.buyer + ' ' + o.county).toLowerCase().indexOf(q) >= 0; }); }
       box.innerHTML = '<div class="kpis"><div class="kpi"><small>Open</small><b>' + open.length + '</b></div><div class="kpi"><small>Good fit (60+)</small><b>' + good.length + '</b></div><div class="kpi"><small>Closing in 7 days</small><b class="' + (soon.length ? 'down' : '') + '">' + soon.length + '</b></div><div class="kpi"><small>Won / lost</small><b>' + won + ' / ' + lost + '</b></div></div>' +
-        '<div class="toolbar">' + K.tabs('rf', [['open', 'Open', open.length || ''], ['good', 'Good fit', good.length || ''], ['bid', 'Bidding', bid.length || ''], ['all', 'All']], S.f) + '<input type="search" placeholder="Search title, buyer or county" data-q value="' + esc(S.q) + '" style="max-width:260px"></div>' +
+        '<div class="toolbar">' + K.tabs('rf', [['open', 'Open', open.length || ''], ['good', 'Good fit', good.length || ''], ['bid', 'Bidding', bid.length || ''], ['all', 'All', rows.length || '']], S.f) + '<input type="search" placeholder="Search title, buyer or county" data-q value="' + esc(S.q) + '" style="max-width:260px"></div>' +
         '<div class="box">' + K.table([
           { k: 'fit', label: 'Fit', n: 1, f: function (o) { return '<span class="st ' + fitCls(o.fit) + '">' + o.fit + '</span>'; } },
           { k: 'title', label: 'Opportunity', f: function (o) { return '<div class="rd-t"><b>' + esc(o.title) + '</b></div><small>' + esc([o.buyer, o.county, o.source].filter(Boolean).join(' · ')) + '</small><br><small class="tiny">' + esc(o.fit_why) + '</small>'; } },

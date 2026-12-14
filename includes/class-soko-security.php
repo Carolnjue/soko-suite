@@ -28,6 +28,7 @@ final class Soko_Security {
 		add_filter( 'xmlrpc_methods', '__return_empty_array' );
 		add_filter( 'rest_endpoints', array( __CLASS__, 'hide_users' ) );
 		add_action( 'send_headers', array( __CLASS__, 'headers' ) );
+		add_action( 'admin_init', array( __CLASS__, 'drop_readme' ) );
 		add_filter( 'the_generator', '__return_empty_string' );
 		remove_action( 'wp_head', 'wp_generator' );
 	}
@@ -90,6 +91,14 @@ final class Soko_Security {
 		header( 'Permissions-Policy: camera=(self), microphone=(), geolocation=(self)' );
 		if ( is_ssl() ) {
 			header( 'Strict-Transport-Security: max-age=31536000' );
+		}
+	}
+
+	/** WordPress core restores readme.html on each update; it shows the version, so remove it again. */
+	public static function drop_readme() {
+		$f = ABSPATH . 'readme.html';
+		if ( file_exists( $f ) && is_writable( $f ) ) {
+			@unlink( $f );
 		}
 	}
 }

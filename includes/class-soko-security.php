@@ -34,6 +34,7 @@ final class Soko_Security {
 		add_filter( 'rest_index', array( __CLASS__, 'quiet_index' ) );
 		add_filter( 'rest_namespace_index', array( __CLASS__, 'quiet_index' ) );
 		add_action( 'admin_init', array( __CLASS__, 'lock_uploads' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'no_attachment_pages' ), 1 );
 		remove_action( 'wp_head', 'wp_generator' );
 	}
 
@@ -95,7 +96,7 @@ final class Soko_Security {
 			return $endpoints;
 		}
 		foreach ( array_keys( $endpoints ) as $route ) {
-			if ( 0 === strpos( $route, '/wp/v2/users' ) ) {
+			if ( 0 === strpos( $route, '/wp/v2/users' ) || 0 === strpos( $route, '/wp/v2/media' ) ) { // staff names and the file library stay private
 				unset( $endpoints[ $route ] );
 			}
 		}
@@ -173,5 +174,23 @@ final class Soko_Security {
 			return 'Choose a password that is harder to guess.';
 		}
 		return '';
+	}
+
+	/** Uploaded documents (licences, certificates) are not reachable by guessing ?attachment_id= numbers. */
+	public static function no_attachment_pages() {
+		if ( is_user_logged_in() || ! ( is_attachment() || ! empty( $_GET['attachment_id'] ) ) ) { // phpcs:ignore
+			return;
+		}
+		global $wp_query;
+		$wp_query->set_404();
+		status_header( 404 );
+		nocache_headers();
+		$t = get_404_template();
+		if ( $t ) {
+			include $t;
+		} else {
+			echo 'Not found.';
+		}
+		exit;
 	}
 }

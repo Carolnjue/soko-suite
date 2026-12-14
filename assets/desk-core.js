@@ -324,15 +324,23 @@
   }
   K.setBadge = function (m, n) { var b = $('[data-badge="' + m + '"]'); if (b) { b.textContent = n; b.hidden = !n; } };
   K.refreshBadges = function () {
-    if (!K.can('home')) return;
-    K.api('dashboard').then(function (d) {
-      K.setBadge('payments', (d.unmatched || []).length);
-      K.setBadge('sales', (d.overdue || []).length + (d.to_pack || 0));
-      K.setBadge('crm', d.leads_new || 0);
-      K.setBadge('compliance', (d.etims && d.etims.pending) || 0);
+    return K.api('counts').then(function (c) {
+      K.counts = c;
+      K.setBadge('sales', c.overdue + c.web);
+      K.setBadge('payments', c.unmatched);
+      K.setBadge('crm', c.leads);
+      K.setBadge('compliance', c.etims + c.licences);
+      K.setBadge('stock', c.low);
+      K.setBadge('expenses', c.claims);
+      K.setBadge('tickets', c.tickets);
+      K.setBadge('equipment', c.tools);
+      K.fillTabCounts();
+      return c;
     }).catch(function () {});
   };
+  var lastCounts = 0;
   K.route = function () {
+    if (Date.now() - lastCounts > 15000) { lastCounts = Date.now(); K.refreshBadges(); }
     var h = location.hash.replace(/^#/, ''), parts = h.split('/'), m = parts[0] || '', arg = parts.slice(1).join('/');
     if (!K.can(m)) m = K.me.modules.length ? K.me.modules[0].id : '';
     // Leaving Site Studio with unpublished changes: ask first, so nothing is lost by accident.
@@ -363,6 +371,22 @@
   }, true);
   K.go = function (h) { if (location.hash === '#' + h) K.route(); else location.hash = h; };
   K.head = function (title, sub, acts) { return '<div class="head"><div><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div><div class="acts">' + (acts || '') + '</div></div>'; };
+  /* Tabs that show what needs attention: [tab key, count name, urgent]. Filled from K.counts. */
+  K.TABCOUNT = { sales: [['invoice', 'owed'], ['quote', 'quotes'], ['web', 'web', 1]] };
+  K.fillTabCounts = function () {
+    if (!K.counts) return;
+    Object.keys(K.TABCOUNT).forEach(function (key) {
+      $$('[data-tabs="' + key + '"]').forEach(function (bar) {
+        K.TABCOUNT[key].forEach(function (x) {
+          var b = bar.querySelector('[data-t="' + x[0] + '"]'); if (!b) return;
+          var e = b.querySelector('em'), n = +K.counts[x[1]] || 0;
+          if (!n) { if (e) e.remove(); return; }
+          if (!e) { e = document.createElement('em'); b.appendChild(e); }
+          e.textContent = n; e.classList.toggle('hot', !!x[2]);
+        });
+      });
+    });
+  };
   K.tabs = function (key, list, on) { return '<div class="tabs" data-tabs="' + key + '">' + list.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (on === t[0] ? 'on' : '') + '">' + esc(t[1]) + (t[2] ? '<em>' + t[2] + '</em>' : '') + '</button>'; }).join('') + '</div>'; };
 
   var app = document.getElementById('app');

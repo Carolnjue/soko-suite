@@ -197,6 +197,7 @@ final class Soko_API {
 		/* ---- desk ---- */
 		$r( '/me', 'GET', array( __CLASS__, 'me' ), $staff );
 		$r( '/dashboard', 'GET', function () { return Soko_Reports::dashboard(); }, self::perm( 'soko_dashboard' ) );
+		$r( '/counts', 'GET', array( __CLASS__, 'counts' ), $staff );
 		$r( '/search', 'GET', array( __CLASS__, 'search' ), $staff );
 
 		foreach ( self::entities() as $name => $e ) {
@@ -3517,6 +3518,31 @@ final class Soko_API {
 		$to = soko_setting( 'notify_email' );
 		$ok = soko_mail( $to, 'Dynamic Desk test email', 'Email from Dynamic Desk is working.' );
 		return array( 'ok' => $ok, 'message' => $ok ? 'Test email sent to ' . $to . '.' : 'Sending failed. Fill in Outgoing email below with your hosting mailbox, save, then try again.' );
+	}
+
+	/** What needs someone's attention, per menu item and tab. One light query each. */
+	public static function counts() {
+		global $wpdb;
+		$D   = soko_t( 'docs' );
+		$now = soko_today();
+		$ok  = Soko_Accounts::confirmed_sql( 'd' );
+		$n   = function ( $sql ) use ( $wpdb ) { return (int) $wpdb->get_var( $sql ); }; // phpcs:ignore
+		$out = array(
+			'owed'      => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'invoice' AND status <> 'void' AND total > paid + 0.5 AND $ok" ),
+			'overdue'   => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'invoice' AND status <> 'void' AND total > paid + 0.5 AND due <> '' AND due IS NOT NULL AND due < '$now' AND $ok" ),
+			'quotes'    => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'quote' AND status IN ('draft','sent') AND ( due IS NULL OR due = '' OR due >= '$now' )" ),
+			'web'       => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'invoice' AND source = 'web' AND status <> 'void' AND COALESCE(fulfil,'') IN ('','to_pack','packed')" ),
+			'unmatched' => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'payments' ) . " WHERE status = 'unmatched'" ),
+			'low'       => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'products' ) . " WHERE kind = 'product' AND reorder > 0 AND stock <= reorder" ),
+			'ordered'   => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'purchases' ) . " WHERE status = 'ordered'" ),
+			'claims'    => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'expenses' ) . " WHERE status = 'Submitted'" ),
+			'tickets'   => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'tickets' ) . " WHERE status NOT IN ('Fixed','Closed')" ),
+			'tools'     => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'equipment' ) . " WHERE holder <> '' AND due IS NOT NULL AND due < '$now'" ),
+			'leads'     => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'leads' ) . " WHERE stage = 'New'" ),
+			'etims'     => soko_setting( 'vat_registered' ) ? $n( "SELECT COUNT(*) FROM $D d WHERE type = 'invoice' AND status <> 'void' AND etims_status = 'pending' AND $ok" ) : 0,
+			'licences'  => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'licences' ) . " WHERE expires IS NOT NULL AND expires <= '" . gmdate( 'Y-m-d', strtotime( $now . ' +30 days' ) ) . "'" ),
+		);
+		return $out;
 	}
 
 	public static function demo( $req ) {

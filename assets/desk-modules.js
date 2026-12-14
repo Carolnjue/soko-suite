@@ -69,6 +69,7 @@
       K.tabs('sales', [['invoice', 'Invoices'], ['quote', 'Quotations'], ['receipt', 'Receipts'], ['credit', 'Credit notes'], ['web', 'Website orders']], t) + '<div data-list><div class="boot" style="height:30vh"><div class="spin"></div></div></div>';
     $('[data-nq]', v).onclick = function () { K.editDoc('quote'); };
     var niB = $('[data-ni]', v); if (niB) niB.onclick = function () { K.editDoc('invoice'); };
+    K.fillTabCounts();
     $$('[data-tabs] button', v).forEach(function (b) { b.onclick = function () { salesState.tab = b.dataset.t; salesState.state = ''; if (location.hash === '#sales') K.V.sales(v); else location.hash = 'sales'; }; });
     K.api(q).then(function (rows) {
       var host = $('[data-list]', v);

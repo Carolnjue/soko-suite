@@ -94,7 +94,7 @@ main{padding:0 clamp(14px,2.4vw,32px) 60px}
 .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
 .tabs button{border:0;background:transparent;padding:10px 14px;font-weight:600;color:var(--soft);border-bottom:2px solid transparent;white-space:nowrap}
 .tabs button.on{color:var(--brand);border-color:var(--brand)}
-.tabs button em{font-style:normal;background:var(--grey);border-radius:99px;padding:0 7px;font-size:12px;margin-left:4px}
+.tabs button em{font-style:normal;background:var(--grey);border-radius:99px;padding:0 7px;font-size:12px;margin-left:4px}.tabs button em.hot{background:var(--sun,#f39200);color:#fff}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .toolbar input[type=search]{max-width:280px}
 .toolbar select{width:auto}

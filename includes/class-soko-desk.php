@@ -159,12 +159,15 @@ JS;
 					is_ssl()
 				);
 				if ( is_wp_error( $user ) ) {
-					$error = 'soko_disabled' === $user->get_error_code() ? $user->get_error_message() : 'That email or password is not right.';
+					$error = in_array( $user->get_error_code(), array( 'soko_disabled', 'soko_locked_out' ), true ) ? $user->get_error_message() : 'That email or password is not right.';
 				} elseif ( ! soko_is_staff( $user ) ) {
 					wp_logout();
 					$error = 'This account does not have Desk access.';
 				} else {
-					wp_safe_redirect( home_url( '/desk/' ) );
+					// Back to where they were going (for example the Radar), only on this site.
+					$next = isset( $_GET['next'] ) ? '/' . ltrim( sanitize_text_field( wp_unslash( $_GET['next'] ) ), '/' ) : '/desk/'; // phpcs:ignore
+					$next = preg_match( '#^/(desk|radar)(/|$)#', $next ) ? $next : '/desk/';
+					wp_safe_redirect( home_url( $next ) );
 					exit;
 				}
 			}

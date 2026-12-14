@@ -348,8 +348,8 @@ final class Soko_PDF {
 			$pdf->Ln( 8 );
 			$part = isset( $meta['balance'] ) && (float) $meta['balance'] > 0.005;
 			$pdf->SetFont( 'Helvetica', 'B', $part ? 14 : 22 );
-			self::color( $pdf, $part ? self::BLUE : array( 17, 128, 79 ) );
-			self::color( $pdf, $part ? self::BLUE : array( 17, 128, 79 ), 'draw' );
+			self::color( $pdf, self::BLUE );
+			self::color( $pdf, self::BLUE, 'draw' );
 			$pdf->SetLineWidth( 0.9 );
 			$pdf->Cell( $part ? 70 : 40, 14, $part ? 'PART PAYMENT' : 'PAID', 1, 1, 'C' );
 			$pdf->SetLineWidth( 0.2 );
@@ -574,7 +574,7 @@ final class Soko_PDF {
 			$lines = array_values( array_filter( array_map( 'trim', preg_split( '/\n+/', $note ) ) ) );
 			$keep  = array();
 			foreach ( $lines as $i => $ln ) {
-				if ( ( ! empty( $chq_done ) || ! empty( $pay ) ) && preg_match( '/cheques? (are )?payable/i', $ln ) ) {
+				if ( ( ! empty( $chq_done ) || ! empty( $pay ) || in_array( $d['type'], array( 'receipt', 'credit' ), true ) ) && preg_match( '/cheques? (are )?payable/i', $ln ) ) {
 					continue;
 				}
 				$dup = false;

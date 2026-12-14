@@ -45,10 +45,10 @@ final class Soko_Ops_PDF {
 	}
 
 	private static function h( $pdf, $text ) {
-		if ( $pdf->GetY() > $pdf->GetPageHeight() - 70 ) {
+		if ( $pdf->GetY() > $pdf->GetPageHeight() - ( self::$tight ? 60 : 70 ) ) {
 			$pdf->AddPage();
 		}
-		$pdf->Ln( 2 );
+		$pdf->Ln( self::$tight ? 1 : 2 );
 		$pdf->SetFont( 'Helvetica', 'B', 10.5 );
 		self::rgb( $pdf, Soko_PDF::BLUE );
 		$pdf->Cell( 0, 6, self::t( $text ), 0, 1 );
@@ -102,10 +102,10 @@ final class Soko_Ops_PDF {
 				$pdf->AddPage();
 			}
 			$y = $pdf->GetY();
-			$h = 6.5;
+			$h = self::$tight ? 5.6 : 6.5;
 			foreach ( $r as $i => $c ) {
 				$lines = max( 1, (int) ceil( $pdf->GetStringWidth( self::t( $c ) ) / max( 1, $w[ $i ] - 3 ) ) );
-				$h     = max( $h, $lines * 4.6 + 2 );
+				$h     = max( $h, $lines * 4.6 + ( self::$tight ? 1 : 2 ) );
 			}
 			if ( $n % 2 ) {
 				self::rgb( $pdf, self::TINT, 'fill' );
@@ -195,7 +195,7 @@ final class Soko_Ops_PDF {
 	}
 
 	private static function signatures( $pdf, $sh ) {
-		if ( $pdf->GetY() > $pdf->GetPageHeight() - 50 - 41 ) { // heading and boxes stay together above the certification strip
+		if ( $pdf->GetY() > $pdf->GetPageHeight() - 50 - ( self::$tight ? 35 : 41 ) ) { // heading and boxes stay together above the certification strip
 			$pdf->AddPage();
 		}
 		self::h( $pdf, 'The above has been installed and completed successfully' );
@@ -228,15 +228,29 @@ final class Soko_Ops_PDF {
 	/* ------------------------------------------------------------ job sheet */
 
 	/** The signed job sheet. With an empty sheet it is the printable paper version for sites with no phone. */
+	public static $tight = false;
+
+	/** Kept to one page where it can be: if it runs over, it is laid out again with tighter spacing. */
 	public static function sheet( $j ) {
+		self::$tight = false;
+		$out = self::sheet_inner( $j, $pages );
+		if ( $pages > 1 ) {
+			self::$tight = true;
+			$out = self::sheet_inner( $j, $pages );
+			self::$tight = false;
+		}
+		return $out;
+	}
+
+	private static function sheet_inner( $j, &$pages ) {
 		$sh  = is_array( $j['sheet'] ) ? $j['sheet'] : array();
 		$c   = self::customer( $j );
-		$pdf = self::page( 'JOB CARD', array( 'Job card no. JOB-' . $j['id'], 'Date ' . date_i18n( 'j M Y', strtotime( $j['date'] ? $j['date'] : soko_today() ) ) ) );
+		$pdf = self::page( 'Job card', array( 'Job card no. JOB-' . $j['id'], 'Date ' . date_i18n( 'j M Y', strtotime( $j['date'] ? $j['date'] : soko_today() ) ) ) );
 		self::pairs( $pdf, array(
 			array( 'Client', $c ? $c['name'] : '' ),
 			array( 'Phone', $c ? soko_phone_display( $c['phone'] ) : '' ),
 			array( 'Site', $j['location'] ),
-			array( 'System', trim( $j['title'] . ( $j['size'] ? ', ' . $j['size'] : '' ) ) ),
+			array( 'System', trim( $j['title'] . ( $j['size'] && false === stripos( $j['title'], trim( $j['size'] ) ) ? ', ' . $j['size'] : '' ) ) ),
 			array( 'Technicians', $j['techs'] ),
 			array( 'Requested by', ! empty( $sh['requested_by'] ) ? $sh['requested_by'] : ( empty( $sh['signed_at'] ) ? '______________________________' : '' ) ),
 			array( 'Arrived on site', ! empty( $sh['arrived'] ) ? date_i18n( 'j M Y H:i', strtotime( $sh['arrived'] ) ) : '' ),
@@ -246,8 +260,8 @@ final class Soko_Ops_PDF {
 			self::para( $pdf, $sh['work'] );
 		} else {
 			self::rgb( $pdf, self::LINE, 'draw' );
-			for ( $i = 0; $i < 4; $i++ ) {
-				$pdf->Ln( 6.5 );
+			for ( $i = 0; $i < ( self::$tight ? 3 : 4 ); $i++ ) {
+				$pdf->Ln( self::$tight ? 6 : 6.5 );
 				$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
 			}
 			$pdf->Ln( 3 );
@@ -298,13 +312,14 @@ final class Soko_Ops_PDF {
 		} elseif ( $paper ) {
 			self::rgb( $pdf, self::LINE, 'draw' );
 			for ( $i = 0; $i < 2; $i++ ) {
-				$pdf->Ln( 6.5 );
+				$pdf->Ln( self::$tight ? 6 : 6.5 );
 				$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
 			}
 			$pdf->Ln( 3 );
 		}
 		self::signatures( $pdf, $sh );
 		self::paylines( $pdf );
+		$pages = $pdf->PageNo();
 		return $pdf->Output( 'S' );
 	}
 
@@ -343,7 +358,7 @@ final class Soko_Ops_PDF {
 		$c    = self::customer( $j );
 		$docs = Soko_Ops::job_docs( $j );
 		$cost = Soko_Ops::costing( $j );
-		$pdf  = self::page( 'JOB REPORT', array( 'JOB-' . $j['id'], $j['completed'] ? 'Completed ' . date_i18n( 'j M Y', strtotime( $j['completed'] ) ) : 'Stage: ' . $j['stage'], 'Internal' ) );
+		$pdf  = self::page( 'Job report', array( 'JOB-' . $j['id'], $j['completed'] ? 'Completed ' . date_i18n( 'j M Y', strtotime( $j['completed'] ) ) : 'Stage: ' . $j['stage'], 'Internal' ) );
 		self::pairs( $pdf, array(
 			array( 'Job', $j['title'] ),
 			array( 'Client', $c ? $c['name'] : '' ),
@@ -536,7 +551,7 @@ final class Soko_Ops_PDF {
 	public static function debit_note( $i ) {
 		$s   = Soko_Settings::all();
 		$sup = Soko_Ledger::supplier( (int) $i['supplier_id'] );
-		$pdf = self::page( 'DEBIT NOTE', array( 'DN-' . str_pad( $i['id'], 4, '0', STR_PAD_LEFT ), 'Date ' . date_i18n( 'j M Y', strtotime( $i['date'] ) ), $i['po'] ? 'Your delivery against ' . $i['po'] : '' ) );
+		$pdf = self::page( 'Debit note', array( 'DN-' . str_pad( $i['id'], 4, '0', STR_PAD_LEFT ), 'Date ' . date_i18n( 'j M Y', strtotime( $i['date'] ) ), $i['po'] ? 'Your delivery against ' . $i['po'] : '' ) );
 		self::pairs( $pdf, array(
 			array( 'To', $sup ? $sup['name'] : '' ),
 			array( 'Contact', $sup ? trim( $sup['contact'] . ' ' . soko_phone_display( $sup['phone'] ) ) : '' ),
@@ -566,7 +581,7 @@ final class Soko_Ops_PDF {
 	/** Delivery note for an order: items and quantities, no prices; the receiver signs. */
 	public static function delivery_note( $d ) {
 		$c   = $d['customer_id'] ? Soko_Ledger::customer( (int) $d['customer_id'] ) : null;
-		$pdf = self::page( 'DELIVERY NOTE', array( 'For ' . $d['number'], 'Date ' . date_i18n( 'j M Y' ) ) );
+		$pdf = self::page( 'Delivery note', array( 'For ' . $d['number'], 'Date ' . date_i18n( 'j M Y' ) ) );
 		self::pairs( $pdf, array(
 			array( 'Deliver to', $c ? $c['name'] : ( isset( $d['meta']['name'] ) ? $d['meta']['name'] : '' ) ),
 			array( 'Phone', $c ? soko_phone_display( $c['phone'] ) : '' ),
@@ -592,7 +607,7 @@ final class Soko_Ops_PDF {
 
 	public static function claim( $e ) {
 		$u   = get_userdata( (int) $e['claimant'] );
-		$pdf = self::page( 'EXPENSE CLAIM', array( 'CLAIM-' . $e['id'], 'Date ' . date_i18n( 'j M Y', strtotime( $e['date'] ) ), $e['status'] ) );
+		$pdf = self::page( 'Expense claim', array( 'CLAIM-' . $e['id'], 'Date ' . date_i18n( 'j M Y', strtotime( $e['date'] ) ), $e['status'] ) );
 		self::pairs( $pdf, array(
 			array( 'Claimed by', $u ? $u->display_name : '' ),
 			array( 'Job', isset( $e['job'] ) ? $e['job'] : '' ),
@@ -614,7 +629,7 @@ final class Soko_Ops_PDF {
 	/* ------------------------------------------------------------ equipment sign-out record */
 
 	public static function equipment_record( $rows, $title = 'Tools and equipment out' ) {
-		$pdf = self::page( 'EQUIPMENT RECORD', array( $title, date_i18n( 'j M Y H:i' ) ) );
+		$pdf = self::page( 'Equipment record', array( $title, date_i18n( 'j M Y H:i' ) ) );
 		$out = array();
 		foreach ( $rows as $r ) {
 			$out[] = array( $r['tag'], $r['name'], $r['holder'] ? $r['holder'] : 'In store', isset( $r['job'] ) ? (string) $r['job'] : '', $r['due'] ? date_i18n( 'j M', strtotime( $r['due'] ) ) . ( ! empty( $r['overdue'] ) ? ' (overdue)' : '' ) : '', $r['cond'] );
@@ -628,7 +643,7 @@ final class Soko_Ops_PDF {
 	public static function purchase_order( $po ) {
 		$sup   = Soko_Ledger::supplier( (int) $po['supplier_id'] );
 		$items = soko_json( $po['items'] );
-		$pdf   = self::page( 'PURCHASE ORDER', array( $po['number'], 'Date ' . date_i18n( 'j M Y', strtotime( $po['date'] ) ), $po['expected'] ? 'Needed by ' . date_i18n( 'j M Y', strtotime( $po['expected'] ) ) : '' ) );
+		$pdf   = self::page( 'Purchase order', array( $po['number'], 'Date ' . date_i18n( 'j M Y', strtotime( $po['date'] ) ), $po['expected'] ? 'Needed by ' . date_i18n( 'j M Y', strtotime( $po['expected'] ) ) : '' ) );
 		self::pairs( $pdf, array(
 			array( 'Supplier', $sup ? $sup['name'] : '' ),
 			array( 'Contact', $sup ? trim( $sup['contact'] . ' ' . soko_phone_display( $sup['phone'] ) . ' ' . $sup['email'] ) : '' ),

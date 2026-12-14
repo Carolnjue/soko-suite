@@ -51,10 +51,10 @@ final class Soko_Ops_PDF {
 		$pdf->Ln( self::$tight ? 1 : 2 );
 		$pdf->SetFont( 'Helvetica', 'B', 10.5 );
 		self::rgb( $pdf, Soko_PDF::BLUE );
-		$pdf->Cell( 0, 6, self::t( $text ), 0, 1 );
+		$pdf->Cell( 0, self::$tight ? 5.5 : 6, self::t( $text ), 0, 1 );
 		self::rgb( $pdf, self::LINE, 'draw' );
 		$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
-		$pdf->Ln( 2 );
+		$pdf->Ln( self::$tight ? 1 : 2 );
 		self::rgb( $pdf, Soko_PDF::INK );
 	}
 
@@ -195,7 +195,8 @@ final class Soko_Ops_PDF {
 	}
 
 	private static function signatures( $pdf, $sh ) {
-		if ( $pdf->GetY() > $pdf->GetPageHeight() - 50 - ( self::$tight ? 35 : 41 ) ) { // heading and boxes stay together above the certification strip
+		$bh = self::$tight ? 19 : 26;
+		if ( $pdf->GetY() > $pdf->GetPageHeight() - 50 - ( $bh + ( self::$tight ? 9 : 15 ) ) ) { // heading and boxes stay together above the certification strip
 			$pdf->AddPage();
 		}
 		self::h( $pdf, 'The above has been installed and completed successfully' );
@@ -204,13 +205,14 @@ final class Soko_Ops_PDF {
 			$x = 15 + $i * 92;
 			self::rgb( $pdf, self::TINT, 'fill' );
 			self::rgb( $pdf, self::LINE, 'draw' );
-			$pdf->Rect( $x, $y, 88, 26, 'DF' );
+			$pdf->Rect( $x, $y, 88, $bh, 'DF' );
+			$sl = $bh - 10.5;
 			$f = ! empty( $sh[ $s[1] ] ) ? self::local( $sh[ $s[1] ] ) : '';
 			if ( $f ) {
-				self::img( $pdf, $f, $x + 4, $y + 1.5, 80, 13 );
+				self::img( $pdf, $f, $x + 4, $y + 1.5, 80, $sl - 2.5 );
 			}
-			$pdf->Line( $x + 4, $y + 15.5, $x + 84, $y + 15.5 );
-			$pdf->SetXY( $x + 4, $y + 16.5 );
+			$pdf->Line( $x + 4, $y + $sl, $x + 84, $y + $sl );
+			$pdf->SetXY( $x + 4, $y + $sl + 1 );
 			$pdf->SetFont( 'Helvetica', 'B', 9 );
 			self::rgb( $pdf, Soko_PDF::INK );
 			$pdf->Cell( 80, 4.5, self::t( $s[0] . ( ! empty( $sh[ $s[2] ] ) ? ': ' . $sh[ $s[2] ] : '' ) ), 0, 2 );
@@ -218,7 +220,7 @@ final class Soko_Ops_PDF {
 			self::rgb( $pdf, Soko_PDF::SOFT );
 			$pdf->Cell( 80, 4, self::t( 0 === $i && ! empty( $sh['signed_at'] ) ? 'Signed ' . date_i18n( 'j M Y H:i', strtotime( $sh['signed_at'] ) ) : 'Name, signature and date' ), 0, 2 );
 		}
-		$pdf->SetY( $y + 28 );
+		$pdf->SetY( $y + $bh + 2 );
 	}
 
 	private static function customer( $j ) {
@@ -260,7 +262,7 @@ final class Soko_Ops_PDF {
 			self::para( $pdf, $sh['work'] );
 		} else {
 			self::rgb( $pdf, self::LINE, 'draw' );
-			for ( $i = 0; $i < ( self::$tight ? 3 : 4 ); $i++ ) {
+			for ( $i = 0; $i < ( self::$tight ? 2 : 4 ); $i++ ) {
 				$pdf->Ln( self::$tight ? 6 : 6.5 );
 				$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
 			}
@@ -269,13 +271,17 @@ final class Soko_Ops_PDF {
 		$done  = array_map( 'strval', (array) soko_json( $j['checklist'] ) );
 		$items = (array) soko_setting( 'checklist', array() );
 		if ( $done ) {
-			$rows = array();
-			foreach ( $items as $it ) {
-				$rows[] = array( $it, in_array( (string) $it, $done, true ) ? 'Done' : '' );
+			// Two items per row, so the card stays on one page.
+			$rows  = array();
+			$items = array_values( $items );
+			for ( $k = 0; $k < count( $items ); $k += 2 ) {
+				$a = $items[ $k ];
+				$b = isset( $items[ $k + 1 ] ) ? $items[ $k + 1 ] : '';
+				$rows[] = array( $a, in_array( (string) $a, $done, true ) ? 'Done' : '', $b, '' !== $b && in_array( (string) $b, $done, true ) ? 'Done' : '' );
 			}
 			if ( $rows ) {
 				self::h( $pdf, 'Checklist' );
-				self::table( $pdf, array( 'Item', 'Done' ), $rows, array( 150, 30 ), array( 'L', 'C' ) );
+				self::table( $pdf, array( 'Item', 'Done', 'Item', 'Done' ), $rows, array( 70, 20, 70, 20 ), array( 'L', 'C', 'L', 'C' ) );
 			}
 		}
 		$ser = isset( $sh['serials'] ) ? (array) $sh['serials'] : array();
@@ -311,7 +317,7 @@ final class Soko_Ops_PDF {
 			self::para( $pdf, $sh['comment'] );
 		} elseif ( $paper ) {
 			self::rgb( $pdf, self::LINE, 'draw' );
-			for ( $i = 0; $i < 2; $i++ ) {
+			for ( $i = 0; $i < ( self::$tight ? 1 : 2 ); $i++ ) {
 				$pdf->Ln( self::$tight ? 6 : 6.5 );
 				$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
 			}
@@ -328,10 +334,10 @@ final class Soko_Ops_PDF {
 		$b  = (array) soko_setting( 'bank', array() );
 		$ln = array();
 		if ( ! empty( $b['account'] ) ) {
-			$ln[] = 'BANK: ' . $b['name'] . ', A/C Name: ' . $b['account_name'] . ', A/C No. ' . $b['account'];
+			$ln[] = 'Bank: ' . $b['name'] . '  ·  Account name: ' . $b['account_name'] . '  ·  Account no. ' . $b['account'];
 		}
 		if ( ! empty( $b['paybill'] ) ) {
-			$ln[] = 'M-PESA PAYBILL NO: ' . $b['paybill'] . ( ! empty( $b['paybill_account'] ) ? '  A/C NO. ' . $b['paybill_account'] : '' );
+			$ln[] = 'M-Pesa Paybill: ' . $b['paybill'] . ( ! empty( $b['paybill_account'] ) ? '  ·  Account no. ' . $b['paybill_account'] : '' );
 		}
 		if ( ! $ln ) {
 			return;
@@ -339,7 +345,12 @@ final class Soko_Ops_PDF {
 		// Sits just above the certification strip, as on the paper card, without starting a new page.
 		$top = $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) - 4.6 * count( $ln ) - 1;
 		if ( $pdf->GetY() > $top ) {
-			$pdf->AddPage();
+			// Tight on space: close up under the signatures if the lines still clear the strip.
+			if ( $pdf->GetY() + 4.2 * count( $ln ) <= $pdf->GetPageHeight() - ( $pdf->certs ? 46 : 19 ) ) {
+				$top = $pdf->GetY();
+			} else {
+				$pdf->AddPage();
+			}
 		}
 		$pdf->SetAutoPageBreak( false );
 		$pdf->SetY( $top );
@@ -450,7 +461,8 @@ final class Soko_Ops_PDF {
 		$pdf->MultiCell( 89, 5.5, self::t( $d['system'] ), 0, 'L' );
 		$pdf->SetFont( 'Helvetica', '', 8.5 );
 		self::rgb( $pdf, Soko_PDF::SOFT );
-		$pdf->Cell( 89, 4.5, self::t( trim( $d['size'] . ( $d['site'] ? ' · ' . strtok( $d['site'], ',' ) : '' ), ' ·' ) ), 0, 1 );
+		$size = $d['size'] && false === stripos( (string) $d['system'], trim( (string) $d['size'] ) ) ? $d['size'] : '';
+		$pdf->Cell( 89, 4.5, self::t( trim( $size . ( $d['site'] ? ' · ' . strtok( $d['site'], ',' ) : '' ), ' ·' ) ), 0, 1 );
 		$pdf->Ln( 2 );
 		$pdf->SetFont( 'Helvetica', 'B', 8 );
 		self::rgb( $pdf, Soko_PDF::BLUE );
@@ -504,7 +516,7 @@ final class Soko_Ops_PDF {
 		$pdf->SetX( 44 );
 		$pdf->SetFont( 'Helvetica', '', 8 );
 		self::rgb( $pdf, Soko_PDF::SOFT );
-		$pdf->MultiCell( 53, 4, self::t( 'The same code is on the label on your inverter. Support is answered 24/7.' ), 0, 'L' );
+		$pdf->MultiCell( 53, 4, self::t( 'The same code is on the label on your inverter. Or call us on ' . $s['phone'] . '.' ), 0, 'L' );
 		self::rgb( $pdf, self::NAVY, 'fill' );
 		$pdf->Rect( 0, 141, 105, 7, 'F' );
 		$pdf->SetXY( 0, 142.3 );

@@ -3526,6 +3526,10 @@ final class Soko_API {
 		}
 		if ( ! empty( $b['remove'] ) ) {
 			Soko_Demo::remove();
+			if ( ! empty( $b['seed_stock'] ) ) {
+				Soko_Demo::clear_seed_stock();
+			}
+			Soko_Accounts::flush();
 			return array( 'message' => 'Sample data removed.' );
 		}
 		Soko_Demo::load();

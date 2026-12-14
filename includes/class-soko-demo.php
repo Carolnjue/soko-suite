@@ -303,6 +303,14 @@ final class Soko_Demo {
 		Soko_Accounts::flush();
 	}
 
+	/** Stock that only came with the starter catalogue (no receipt, sale or count behind it) goes to zero. */
+	public static function clear_seed_stock() {
+		global $wpdb;
+		$P = soko_t( 'products' );
+		$M = soko_t( 'moves' );
+		$wpdb->query( "UPDATE $P p LEFT JOIN (SELECT product_id, SUM(qty) q FROM $M GROUP BY product_id) m ON m.product_id = p.id SET p.stock = GREATEST(0, COALESCE(m.q, 0))" ); // phpcs:ignore
+	}
+
 	public static function remove() {
 		global $wpdb;
 		// Test orders placed while checking the shop go with the sample data.
@@ -354,6 +362,8 @@ final class Soko_Demo {
 		foreach ( array( 'docs', 'customers', 'payments', 'leads', 'jobs', 'events', 'expenses', 'suppliers', 'purchases', 'licences' ) as $t ) {
 			$wpdb->query( 'DELETE FROM ' . soko_t( $t ) . ' WHERE demo = 1' ); // phpcs:ignore
 		}
+		// Supplier payments recorded against purchase orders that no longer exist.
+		$wpdb->query( 'DELETE FROM ' . soko_t( 'journal' ) . " WHERE source = 'supplier_pay' AND ref LIKE 'PO-%' AND ref NOT IN (SELECT number FROM " . soko_t( 'purchases' ) . ')' ); // phpcs:ignore
 		delete_option( 'soko_demo' );
 		$numbers = get_option( 'soko_demo_numbers' );
 		if ( is_array( $numbers ) && ! $wpdb->get_var( 'SELECT COUNT(*) FROM ' . soko_t( 'docs' ) ) ) { // phpcs:ignore

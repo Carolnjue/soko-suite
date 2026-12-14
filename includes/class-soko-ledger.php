@@ -491,7 +491,7 @@ final class Soko_Ledger {
 			$lines[ $n ]['unit']           = self::line_unit( $l, $prod );
 			$lines[ $n ]['income_account'] = self::line_account( $l, $prod, $lines[ $n ]['description'], isset( $old_acct[ $pid . '|' . $lines[ $n ]['description'] ] ) ? $old_acct[ $pid . '|' . $lines[ $n ]['description'] ] : '' );
 		}
-		// A sale marked "no VAT" carries no VAT on any line, whatever each product's setting.
+		// A VAT-exempt sale carries no VAT on any line, whatever each product's setting.
 		// Kept when editing and carried to documents made from a no-VAT one (deposit and balance invoices).
 		$mv = isset( $d['meta'] ) ? (array) $d['meta'] : ( $prev ? soko_json( $prev['meta'] ) : array() );
 		if ( ! isset( $mv['no_vat'] ) ) {

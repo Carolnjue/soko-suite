@@ -12,7 +12,7 @@ A storefront, M-Pesa checkout and business desk for WordPress, built for Kenyan 
 - **CRM**: leads pipeline (website quote form and Power Planner feed it) and customer history.
 - **Operations**: installation jobs with checklists, schedule with reminders, products and stock, purchase orders and suppliers.
 - **Money**: expenses with receipt photos, reports (profit and loss, cash flow, sales, receivables, VAT, stock, payments, expenses, installations) exported to Excel, PDF or CSV, scheduled email reports.
-- **Compliance**: KRA eTIMS tracking, VAT summary, licence and permit renewals.
+- **Compliance**: KRA eTIMS tracking, VAT summary, standard-rated or VAT-exempt quotations and invoices, licence and permit renewals.
 - **Site Studio**: edit pages, sections, menu, brand colours and fonts, projects and footer with a live preview.
 - **Team and access**: roles for owner, manager, accountant, sales, technician, store keeper and website editor.
 

@@ -283,7 +283,7 @@
             '<div class="grid2">' + K.field('Payment terms', 'terms', pm.terms || '', 'text', { ph: st.payment_terms || 'COD', hint: off ? '' : 'Only the owner, manager or accountant can give terms other than cash on delivery.' }) +
             (off ? K.field('Product warranties (leave empty to use each product\'s own)', 'warranty', pm.warranty || '', 'text', { ph: 'Built from the items on the document' }) : '<div class="f"><label>Product warranties</label><p class="tiny">Built from the items on the document. The owner, manager or accountant can change it.</p></div>') + '</div></details>';
         })() +
-        (+K.me.settings.vat_registered ? K.field('VAT', 'vat_mode', doc && doc.meta && +doc.meta.no_vat ? 'none' : 'vat', 'select', { options: [['vat', 'With VAT (' + (+K.me.settings.vat_rate || 16) + '%)'], ['none', 'No VAT']], hint: 'No VAT: nothing is added for VAT on any item, and the invoice prints as "Invoice".' }) : '') +
+        (+K.me.settings.vat_registered ? K.field('VAT', 'vat_mode', doc && doc.meta && +doc.meta.no_vat ? 'none' : 'vat', 'select', { options: [['vat', 'Standard rated (' + (+K.me.settings.vat_rate || 16) + '%)'], ['none', 'Exempt']], hint: 'Exempt: no VAT is charged on any item. The tax invoice shows VAT as exempt.' }) : '') +
         K.field('Notes on the ' + (type === 'quote' ? 'quotation' : 'invoice'), 'notes', doc ? doc.notes : '', 'textarea', { ph: 'Scope, delivery terms' }) +
         '<div class="totbar"><span class="tiny" data-vat></span><span>Total <b data-tot>' + money(0) + '</b></span></div>';
       var m = K.modal(title, body, '<button class="btn" data-mx>Cancel</button><button class="btn" data-save="0">' + (type === 'quote' && !isEdit ? 'Save as draft' : 'Save') + '</button><button class="btn sun" data-save="1">Save and email</button>', true);
@@ -299,7 +299,7 @@
         var t = lines.reduce(function (a, l) { return a + l.qty * l.price; }, 0), r = +K.me.settings.vat_rate;
         $('[data-tot]', m).textContent = money(t);
         var cv = $('[name=vat_mode]', m), novat = cv && cv.value === 'none';
-        $('[data-vat]', m).textContent = +K.me.settings.vat_registered ? (novat ? 'No VAT on this sale' : 'Includes VAT ' + money(t * r / (100 + r))) : '';
+        $('[data-vat]', m).textContent = +K.me.settings.vat_registered ? (novat ? 'VAT exempt' : 'Includes VAT ' + money(t * r / (100 + r))) : '';
         lines.forEach(function (l, i) { var a = $('[data-la="' + i + '"]', m); if (a) a.textContent = K.moneyx(l.qty * l.price, 1); });
       };
       ls.addEventListener('input', function (e) {

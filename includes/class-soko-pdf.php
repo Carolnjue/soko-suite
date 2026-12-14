@@ -200,7 +200,7 @@ final class Soko_PDF {
 		$sale  = in_array( $d['type'], array( 'quote', 'invoice' ), true );
 		$cod   = 'invoice' === $d['type'] && ! empty( $pr['terms'] ) && Soko_Ledger::is_cod( $pr['terms'] );
 		$pending = 'invoice' === $d['type'] && 'web' === $d['source'] && (float) $d['paid'] <= 0 && ! in_array( $d['fulfil'], array( 'to_pack', 'packed', 'dispatched', 'delivered' ), true );
-		$titles  = array( 'quote' => 'Quotation', 'invoice' => $pending ? 'Order confirmation' : ( $s['vat_registered'] && ! empty( $s['kra_pin'] ) && empty( $pr['no_vat'] ) ? 'Tax invoice' : 'Invoice' ), 'receipt' => 'Receipt', 'credit' => 'Credit note' );
+		$titles  = array( 'quote' => 'Quotation', 'invoice' => $pending ? 'Order confirmation' : ( $s['vat_registered'] && ! empty( $s['kra_pin'] ) ? 'Tax invoice' : 'Invoice' ), 'receipt' => 'Receipt', 'credit' => 'Credit note' );
 		$right  = array( $d['number'], 'Date: ' . date_i18n( 'j M Y', strtotime( $d['date'] ) ) );
 		if ( 'quote' === $d['type'] && $d['due'] ) {
 			$right[] = 'Valid until: ' . date_i18n( 'j M Y', strtotime( $d['due'] ) );
@@ -340,6 +340,12 @@ final class Soko_PDF {
 				$fill = ! $fill;
 			}
 			$incl = $s['vat_registered'] && (int) soko_setting( 'prices_incl_vat', 1 ) && (float) $d['vat'] > 0;
+			if ( $s['vat_registered'] && ! empty( $d['meta']['no_vat'] ) && in_array( $d['type'], array( 'quote', 'invoice' ), true ) ) {
+				$pdf->SetFont( 'Helvetica', '', 8 );
+				self::color( $pdf, self::SOFT );
+				$pdf->Cell( 0, 5, '  This supply is exempt from VAT.', 0, 1 );
+				self::color( $pdf, self::INK );
+			}
 			if ( $incl ) {
 				$pdf->SetFont( 'Helvetica', '', 8 );
 				self::color( $pdf, self::SOFT );
@@ -350,7 +356,7 @@ final class Soko_PDF {
 			$tot = array();
 			if ( $s['vat_registered'] ) {
 				$tot[] = array( $incl ? 'Total excl. VAT' : 'Subtotal excl. VAT', soko_money( $d['subtotal'] ) );
-				$tot[] = array( 'VAT ' . (float) $s['vat_rate'] . '%', soko_money( $d['vat'] ) );
+				$tot[] = ! empty( $d['meta']['no_vat'] ) ? array( 'VAT', 'Exempt' ) : array( 'VAT ' . (float) $s['vat_rate'] . '%', soko_money( $d['vat'] ) );
 			}
 			$tot[] = array( $incl ? 'Total incl. VAT' : 'Total', soko_money( $d['total'] ) );
 			if ( 'invoice' === $d['type'] && $d['paid'] > 0 ) {

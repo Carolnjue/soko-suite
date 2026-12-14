@@ -110,6 +110,33 @@ final class Soko_PDF_Doc extends FPDF {
 
 final class Soko_PDF {
 
+	/** Lines a text takes in a column of width $w with the current font (word wrap, as MultiCell does). */
+	public static function nb_lines( $pdf, $w, $txt ) {
+		$n = 0;
+		foreach ( explode( "\n", str_replace( "\r", '', (string) $txt ) ) as $para ) {
+			$line = '';
+			$n++;
+			foreach ( preg_split( '/(\s+)/', $para ) as $word ) {
+				$try = '' === $line ? $word : $line . ' ' . $word;
+				if ( $pdf->GetStringWidth( $try ) > $w - 2 && '' !== $line ) {
+					$n++;
+					$line = $word;
+				} else {
+					$line = $try;
+				}
+				while ( $pdf->GetStringWidth( $line ) > $w - 2 && strlen( $line ) > 1 ) {
+					$cut = strlen( $line );
+					while ( $cut > 1 && $pdf->GetStringWidth( substr( $line, 0, $cut ) ) > $w - 2 ) {
+						$cut--;
+					}
+					$n++;
+					$line = substr( $line, $cut );
+				}
+			}
+		}
+		return max( 1, $n );
+	}
+
 	const BLUE = array( 15, 37, 84 );
 	const INK  = array( 15, 29, 54 );
 	const SOFT = array( 90, 103, 128 );
@@ -328,10 +355,20 @@ final class Soko_PDF {
 			self::color( $pdf, array( 226, 229, 235 ), 'draw' );
 			$fill = false;
 			foreach ( $d['lines'] as $l ) {
-				self::color( $pdf, array( 246, 248, 252 ), 'fill' );
-				$y0 = $pdf->GetY();
-				$pdf->MultiCell( 84, 7, self::t( '  ' . $l['description'] ), 0, 'L', $fill );
-				$h = $pdf->GetY() - $y0;
+				self::color( $pdf, array( 245, 246, 249 ), 'fill' );
+				$y0  = $pdf->GetY();
+				$txt = self::t( $l['description'] );
+				$nl  = self::nb_lines( $pdf, 80, $txt );
+				$h   = max( 8, $nl * 4.8 + 3.4 );
+				if ( $y0 + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
+					$pdf->AddPage();
+					$y0 = $pdf->GetY();
+				}
+				if ( $fill ) {
+					$pdf->Rect( 15, $y0, 180, $h, 'F' );
+				}
+				$pdf->SetXY( 17, $y0 + ( $h - $nl * 4.8 ) / 2 );
+				$pdf->MultiCell( 80, 4.8, $txt, 0, 'L' );
 				$pdf->SetXY( 99, $y0 );
 				$pdf->Cell( 16, $h, self::t( ! empty( $l['unit'] ) ? $l['unit'] : self::unit_name( isset( $l['product_unit'] ) ? $l['product_unit'] : '', $l['qty'] ) ), 0, 0, 'C', $fill );
 				$pdf->Cell( 14, $h, rtrim( rtrim( number_format( $l['qty'], 2 ), '0' ), '.' ), 0, 0, 'R', $fill );
@@ -355,7 +392,7 @@ final class Soko_PDF {
 			$pdf->Ln( 3 );
 			$tot = array();
 			if ( $s['vat_registered'] ) {
-				$tot[] = array( $incl ? 'Total excl. VAT' : 'Subtotal excl. VAT', soko_money( $d['subtotal'] ) );
+				$tot[] = array( ! empty( $d['meta']['no_vat'] ) ? 'Subtotal' : ( $incl ? 'Total excl. VAT' : 'Subtotal excl. VAT' ), soko_money( $d['subtotal'] ) );
 				$tot[] = ! empty( $d['meta']['no_vat'] ) ? array( 'VAT', 'Exempt' ) : array( 'VAT ' . (float) $s['vat_rate'] . '%', soko_money( $d['vat'] ) );
 			}
 			$tot[] = array( $incl ? 'Total incl. VAT' : 'Total', soko_money( $d['total'] ) );
@@ -493,6 +530,7 @@ final class Soko_PDF {
 				if ( $chq ) {
 					$pdf->SetFont( 'Helvetica', 'B', 9 );
 					$pdf->MultiCell( 0, 4.6, self::t( 'Make all cheques payable to ' . $chq ) );
+					$chq_done = true;
 				}
 			}
 			$prep = ! empty( $pr['prepared'] ) ? (array) $pr['prepared'] : array();
@@ -514,6 +552,11 @@ final class Soko_PDF {
 		}
 		$foot = $pr ? (string) ( isset( $pr['footer'] ) ? $pr['footer'] : '' ) : $s['invoice_note'];
 		$note = trim( $d['notes'] . ( 'invoice' === $d['type'] ? "\n" . $foot : '' ) );
+		// A line already printed above (the cheque line) is not repeated from the notes.
+		if ( $note && ! empty( $chq_done ) ) {
+			$note = trim( preg_replace( '/^.*make (all )?cheques payable.*$/mi', '', $note ) );
+			$note = trim( preg_replace( "/\n{3,}/", "\n\n", $note ) );
+		}
 		if ( $note ) {
 			$pdf->Ln( 1 );
 			$pdf->SetFont( 'Helvetica', '', 8.5 );

@@ -1614,7 +1614,7 @@ final class Soko_API {
 		$office = soko_can( 'soko_reports' );
 		$m      = $id && $cur && is_array( $cur['meta'] ) ? $cur['meta'] : array();
 		$pj     = isset( $b['project'] ) && is_array( $b['project'] ) ? $b['project'] : array();
-		foreach ( array( 'project_type', 'requirements', 'site_condition' ) as $pk ) {
+		foreach ( array( 'location', 'project_type', 'requirements', 'site_condition' ) as $pk ) {
 			if ( isset( $pj[ $pk ] ) ) {
 				$m[ $pk ] = sanitize_text_field( mb_substr( (string) $pj[ $pk ], 0, 240 ) );
 			}
@@ -2109,7 +2109,7 @@ final class Soko_API {
 				if ( ! in_array( $d['type'], array( 'quote', 'invoice' ), true ) ) {
 					return new WP_Error( 'soko', 'Only quotations and invoices can be copied.', array( 'status' => 400 ) );
 				}
-				$n = Soko_Ledger::save_doc( array( 'type' => $d['type'], 'customer_id' => $d['customer_id'], 'lines' => $d['lines'], 'notes' => $d['notes'], 'status' => 'quote' === $d['type'] ? 'draft' : 'issued', 'meta' => array_intersect_key( (array) $d['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by' ) ) ) ) );
+				$n = Soko_Ledger::save_doc( array( 'type' => $d['type'], 'customer_id' => $d['customer_id'], 'lines' => $d['lines'], 'notes' => $d['notes'], 'status' => 'quote' === $d['type'] ? 'draft' : 'issued', 'meta' => array_intersect_key( (array) $d['meta'], array_flip( array( 'location', 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by' ) ) ) ) );
 				return array( 'doc' => $n, 'message' => $n['number'] . ' created as a copy.' );
 			case 'job':
 				global $wpdb;

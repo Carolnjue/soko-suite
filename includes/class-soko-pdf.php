@@ -265,7 +265,7 @@ final class Soko_PDF {
 		$by = $pdf->GetY();
 		$proj = array();
 		if ( $sale ) {
-			foreach ( array( 'project_type' => 'Project type', 'requirements' => 'Requirements', 'site_condition' => 'Site condition' ) as $pk => $pl ) {
+			foreach ( array( 'location' => 'Location', 'project_type' => 'Project type', 'requirements' => 'Requirements', 'site_condition' => 'Site condition' ) as $pk => $pl ) {
 				if ( ! empty( $pm[ $pk ] ) ) {
 					$proj[] = array( $pl, $pm[ $pk ] );
 				}

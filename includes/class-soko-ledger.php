@@ -805,7 +805,7 @@ final class Soko_Ledger {
 			return self::doc( $q['meta']['invoice_id'] );
 		}
 		$less = ! empty( $q['meta']['install'] ) ? Soko_Portal::less_deposit_lines( $q ) : array();
-		$qmeta = array_intersect_key( (array) $q['meta'], array_flip( array( 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install', 'workmanship', 'no_vat' ) ) );
+		$qmeta = array_intersect_key( (array) $q['meta'], array_flip( array( 'location', 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'kva', 'install', 'workmanship', 'no_vat' ) ) );
 		if ( $less ) {
 			unset( $qmeta['advance'], $qmeta['terms'] ); // the deposit is already invoiced: this one is the balance, due now
 			$qmeta['terms'] = 'Balance due on completion';

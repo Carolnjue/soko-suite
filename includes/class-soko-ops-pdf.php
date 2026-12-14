@@ -516,7 +516,7 @@ final class Soko_Ops_PDF {
 		$pdf->SetX( 44 );
 		$pdf->SetFont( 'Helvetica', '', 8 );
 		self::rgb( $pdf, Soko_PDF::SOFT );
-		$pdf->MultiCell( 53, 4, self::t( 'The same code is on the label on your inverter. Or call us on ' . $s['phone'] . '.' ), 0, 'L' );
+		$pdf->MultiCell( 53, 4, self::t( 'The same code is on the label on your inverter. Support is answered 24/7.' ), 0, 'L' );
 		self::rgb( $pdf, self::NAVY, 'fill' );
 		$pdf->Rect( 0, 141, 105, 7, 'F' );
 		$pdf->SetXY( 0, 142.3 );

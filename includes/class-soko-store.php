@@ -22,6 +22,9 @@ final class Soko_Store {
 			return array_merge( $v, array( 'soko_route', 'soko_arg' ) );
 		} );
 		add_action( 'template_redirect', array( __CLASS__, 'dispatch' ), 1 );
+		add_filter( 'post_link', function ( $url, $post ) { return 'post' === $post->post_type && 'publish' === $post->post_status ? home_url( '/blog/' . $post->post_name . '/' ) : $url; }, 10, 2 );
+		add_filter( 'comments_open', '__return_false' );
+		add_filter( 'pings_open', '__return_false' );
 		add_filter( 'redirect_canonical', function ( $r ) {
 			return get_query_var( 'soko_route' ) ? false : $r;
 		} );
@@ -82,6 +85,15 @@ final class Soko_Store {
 		if ( ! $route && ( is_front_page() || is_home() ) && ! is_paged() && empty( $_GET['s'] ) ) { // phpcs:ignore
 			$route = 'page';
 			set_query_var( 'soko_arg', 'home' );
+		}
+		// Posts are shown in the site's own blog layout, never the default theme's.
+		if ( ! $route && is_singular( 'post' ) ) {
+			wp_safe_redirect( home_url( '/blog/' . get_post_field( 'post_name', get_queried_object_id() ) . '/' ), 301 );
+			exit;
+		}
+		if ( ! $route && ( is_author() || is_category() || is_tag() || is_date() ) ) {
+			wp_safe_redirect( home_url( '/blog/' ), 301 );
+			exit;
 		}
 		if ( ! $route && is_search() ) {
 			wp_safe_redirect( add_query_arg( 'q', rawurlencode( get_search_query() ), home_url( '/shop/' ) ), 301 );

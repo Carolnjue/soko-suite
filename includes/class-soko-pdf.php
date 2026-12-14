@@ -338,7 +338,7 @@ final class Soko_PDF {
 				array( 'Balance remaining', soko_money( isset( $meta['balance'] ) ? $meta['balance'] : 0 ) ),
 			);
 			if ( ! empty( $meta['credit'] ) && (float) $meta['credit'] > 0 ) {
-				$rows[] = array( 'Overpaid, held as your credit', soko_money( $meta['credit'] ) );
+				$rows[] = array( 'Overpayment held as credit', soko_money( $meta['credit'] ) );
 			}
 			foreach ( $rows as $i => $r ) {
 				$pdf->SetFont( 'Helvetica', 0 === $i ? 'B' : '', 0 === $i ? 13 : 10 );
@@ -447,7 +447,7 @@ final class Soko_PDF {
 			if ( $adv > 0 && ( 'quote' === $d['type'] || $d['paid'] < $adv - 0.5 ) && 'void' !== $d['status'] ) {
 				if ( ! empty( $pm['advance'] ) ) {
 					$tot[] = array( 'Balance due on delivery or completion', soko_money( $d['total'] - $adv ) );
-					$tot[] = array( 'invoice' === $d['type'] ? 'Advance due now' : 'Advance due on confirmation', soko_money( max( 0, $adv - ( 'invoice' === $d['type'] ? $d['paid'] : 0 ) ) ) );
+					$tot[] = array( 'invoice' === $d['type'] ? 'Deposit due now' : 'Deposit due on confirmation', soko_money( max( 0, $adv - ( 'invoice' === $d['type'] ? $d['paid'] : 0 ) ) ) );
 				} else {
 					$tot[] = array( 'invoice' === $d['type'] ? 'Deposit due now (' . (int) $pm['deposit'] . '%)' : 'Deposit to start (' . (int) $pm['deposit'] . '%)', soko_money( max( 0, $adv - ( 'invoice' === $d['type'] ? $d['paid'] : 0 ) ) ) );
 				}
@@ -555,7 +555,7 @@ final class Soko_PDF {
 				$who = $prep ? $prep['name'] . ( ! empty( $prep['mobile'] ) ? ' on ' . soko_phone_display( soko_phone( $prep['mobile'] ) ) : '' ) . ' or the office on ' . $s['phone'] : 'us on ' . $s['phone'];
 				$pdf->Ln( 2 );
 				$pdf->SetFont( 'Helvetica', '', 9 );
-				$pdf->MultiCell( 0, 4.6, self::t( 'To accept, use the link in our email to accept online, or contact ' . $who . ' within the validity period.' ) );
+				$pdf->MultiCell( 0, 4.6, self::t( 'To accept, use the link in our email or contact ' . $who . ' within the validity period.' ) );
 			}
 			if ( $prep ) {
 				$pdf->Ln( 2 );
@@ -727,7 +727,10 @@ final class Soko_PDF {
 		}
 		if ( $pay ) {
 			$chq   = trim( (string) ( isset( $s['cheques_to'] ) ? $s['cheques_to'] : '' ) );
-			$pay[] = ( $chq ? 'Cheques: payable to ' . $chq . '. ' : '' ) . 'Cash: ask for an official receipt';
+			if ( $chq ) {
+				$pay[] = 'Cheques payable to: ' . rtrim( $chq, '. ' );
+			}
+			$pay[] = 'Cash: ask for an official receipt';
 		}
 		return $pay;
 	}

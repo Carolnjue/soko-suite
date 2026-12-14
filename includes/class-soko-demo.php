@@ -313,6 +313,12 @@ final class Soko_Demo {
 			$wpdb->query( 'UPDATE ' . soko_t( 'docs' ) . " SET demo = 1 WHERE customer_id IN ($cin)" ); // phpcs:ignore
 			$wpdb->query( 'UPDATE ' . soko_t( 'jobs' ) . " SET demo = 1 WHERE customer_id IN ($cin)" ); // phpcs:ignore
 		}
+		// Real records made on a sample customer or job keep that customer and job: they stop being sample data.
+		$C = soko_t( 'customers' ); $D = soko_t( 'docs' ); $J = soko_t( 'jobs' ); $Y = soko_t( 'payments' );
+		$wpdb->query( "UPDATE $C SET demo = 0 WHERE demo = 1 AND ( id IN (SELECT customer_id FROM $D WHERE demo = 0) OR id IN (SELECT customer_id FROM $J WHERE demo = 0) )" ); // phpcs:ignore
+		$wpdb->query( "UPDATE $J SET demo = 0 WHERE demo = 1 AND id IN (SELECT job_id FROM $D WHERE demo = 0)" ); // phpcs:ignore
+		$wpdb->query( "UPDATE $D SET demo = 0 WHERE demo = 1 AND id IN (SELECT parent_id FROM (SELECT parent_id FROM $D WHERE demo = 0) x)" ); // phpcs:ignore
+		$wpdb->query( "UPDATE $Y SET demo = 0 WHERE demo = 1 AND doc_id IN (SELECT id FROM $D WHERE demo = 0)" ); // phpcs:ignore
 		$wpdb->query( 'UPDATE ' . soko_t( 'payments' ) . " SET demo = 1 WHERE code LIKE 'TST%' OR doc_id IN (SELECT id FROM " . soko_t( 'docs' ) . ' WHERE demo = 1)' ); // phpcs:ignore
 		$ids = $wpdb->get_col( 'SELECT id FROM ' . soko_t( 'docs' ) . ' WHERE demo = 1' ); // phpcs:ignore
 		$nums = $wpdb->get_col( 'SELECT number FROM ' . soko_t( 'docs' ) . ' WHERE demo = 1' ); // phpcs:ignore

@@ -492,7 +492,17 @@ final class Soko_Ledger {
 			$lines[ $n ]['income_account'] = self::line_account( $l, $prod, $lines[ $n ]['description'], isset( $old_acct[ $pid . '|' . $lines[ $n ]['description'] ] ) ? $old_acct[ $pid . '|' . $lines[ $n ]['description'] ] : '' );
 		}
 		// A sale marked "no VAT" carries no VAT on any line, whatever each product's setting.
+		// Kept when editing and carried to documents made from a no-VAT one (deposit and balance invoices).
 		$mv = isset( $d['meta'] ) ? (array) $d['meta'] : ( $prev ? soko_json( $prev['meta'] ) : array() );
+		if ( ! isset( $mv['no_vat'] ) ) {
+			$pm = $prev ? soko_json( $prev['meta'] ) : array();
+			$pa = ! empty( $d['parent_id'] ) ? $wpdb->get_var( $wpdb->prepare( 'SELECT meta FROM ' . soko_t( 'docs' ) . ' WHERE id = %d', (int) $d['parent_id'] ) ) : ''; // phpcs:ignore
+			$pa = $pa ? soko_json( $pa ) : array();
+			if ( ! empty( $pm['no_vat'] ) || ! empty( $pa['no_vat'] ) ) {
+				$mv['no_vat'] = 1;
+				$d['meta']    = $mv;
+			}
+		}
 		if ( ! empty( $mv['no_vat'] ) ) {
 			foreach ( $lines as $k => $ln ) {
 				$lines[ $k ]['vatable'] = 0;

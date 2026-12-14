@@ -24,6 +24,7 @@ final class Soko_Security {
 		add_filter( 'authenticate', array( __CLASS__, 'check_lock' ), 30, 3 );
 		add_action( 'wp_login_failed', array( __CLASS__, 'count_fail' ), 5, 1 );
 		add_action( 'wp_login', array( __CLASS__, 'clear' ), 5, 1 );
+		add_filter( 'login_errors', array( __CLASS__, 'vague_error' ) );
 		add_filter( 'xmlrpc_enabled', '__return_false' );
 		add_filter( 'xmlrpc_methods', '__return_empty_array' );
 		add_filter( 'rest_endpoints', array( __CLASS__, 'hide_users' ) );
@@ -42,6 +43,11 @@ final class Soko_Security {
 		return 'soko_lf_' . md5( self::ip() . '|' . strtolower( (string) $login ) );
 	}
 
+	/** Counted for the name from any network too, so changing address does not reset the count. */
+	private static function name_key( $login ) {
+		return 'soko_lfn_' . md5( strtolower( (string) $login ) );
+	}
+
 	private static function ip_key() {
 		return 'soko_lfip_' . md5( self::ip() );
 	}
@@ -51,7 +57,7 @@ final class Soko_Security {
 		if ( '' === (string) $login ) {
 			return $user;
 		}
-		if ( (int) get_transient( self::key( $login ) ) >= self::MAX_TRIES || (int) get_transient( self::ip_key() ) >= 4 * self::MAX_TRIES ) {
+		if ( (int) get_transient( self::key( $login ) ) >= self::MAX_TRIES || (int) get_transient( self::ip_key() ) >= 4 * self::MAX_TRIES || (int) get_transient( self::name_key( $login ) ) >= 2 * self::MAX_TRIES ) {
 			return new WP_Error( 'soko_locked_out', 'Too many wrong attempts. Sign-in is paused for 15 minutes. If you have forgotten your password, ask the owner to reset it.' );
 		}
 		return $user;
@@ -62,10 +68,22 @@ final class Soko_Security {
 		set_transient( $k, (int) get_transient( $k ) + 1, self::WINDOW );
 		$i = self::ip_key();
 		set_transient( $i, (int) get_transient( $i ) + 1, self::WINDOW );
+		$n = self::name_key( $login );
+		set_transient( $n, (int) get_transient( $n ) + 1, self::WINDOW );
+	}
+
+	/** A wrong sign-in never says whether the name exists. */
+	public static function vague_error( $error ) {
+		global $errors;
+		if ( is_wp_error( $errors ) && array_intersect( $errors->get_error_codes(), array( 'invalid_username', 'invalid_email', 'incorrect_password' ) ) ) {
+			return '<strong>Error:</strong> The username or password is not correct.';
+		}
+		return $error;
 	}
 
 	public static function clear( $login ) {
 		delete_transient( self::key( $login ) );
+		delete_transient( self::name_key( $login ) );
 	}
 
 	/** Staff user names are not listed to the public. */

@@ -159,7 +159,7 @@ JS;
 					is_ssl()
 				);
 				if ( is_wp_error( $user ) ) {
-					$error = in_array( $user->get_error_code(), array( 'soko_disabled', 'soko_locked_out' ), true ) ? $user->get_error_message() : 'That email or password is not right.';
+					$error = in_array( $user->get_error_code(), array( 'soko_disabled', 'soko_locked_out' ), true ) ? $user->get_error_message() : 'The email or password is not correct.';
 				} elseif ( ! soko_is_staff( $user ) ) {
 					wp_logout();
 					$error = 'This account does not have Desk access.';

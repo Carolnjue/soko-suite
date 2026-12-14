@@ -267,6 +267,7 @@ final class Soko_PDF {
 				$full  = ( 'percent' === $am['type'] && (float) $am['value'] >= 100 ) || ( 'percent' !== $am['type'] && (float) $am['value'] >= (float) $d['total'] - 0.5 );
 				$terms = $full ? 'Full payment in advance' : ( 'percent' === $am['type'] ? rtrim( rtrim( number_format( (float) $am['value'], 1 ), '0' ), '.' ) . '%' : soko_money( $am['value'] ) ) . ' advance, balance COD';
 			}
+			$terms   = preg_replace( array( '/^\s*COD\s*$/i', '/balance COD$/i' ), array( 'Cash on delivery', 'balance on delivery' ), $terms );
 			$right[] = 'Payment terms: ' . $terms;
 		}
 		self::head( $pdf, ( 'void' === ( isset( $d['state'] ) ? $d['state'] : '' ) ? 'CANCELLED · ' : '' ) . $titles[ $d['type'] ], $right, $pr );
@@ -723,8 +724,9 @@ final class Soko_PDF {
 			// US dollar documents are paid into the USD account by bank transfer.
 			$u = array_filter( (array) ( isset( $s['bank_usd'] ) ? $s['bank_usd'] : array() ) );
 			if ( ! empty( $u['account'] ) ) {
-				$pay[] = 'Bank transfer in US dollars: ' . ( isset( $u['name'] ) ? $u['name'] : '' ) . ( ! empty( $u['branch'] ) ? ', ' . $u['branch'] : '' ) . ', A/C ' . $u['account'];
+				$pay[] = 'Bank transfer in US dollars: ' . ( isset( $u['name'] ) ? $u['name'] : '' ) . ( ! empty( $u['branch'] ) ? ', ' . $u['branch'] . ' branch' : '' );
 				$pay[] = 'Account name: ' . ( isset( $u['account_name'] ) ? $u['account_name'] : '' );
+				$pay[] = 'Account number: ' . $u['account'];
 				if ( ! empty( $u['swift'] ) ) {
 					$pay[] = 'SWIFT: ' . $u['swift'] . ( ! empty( $u['bank_code'] ) ? ' · Bank code ' . $u['bank_code'] : '' ) . ( ! empty( $u['branch_code'] ) ? ' · Branch code ' . $u['branch_code'] : '' );
 				}
@@ -734,18 +736,15 @@ final class Soko_PDF {
 		}
 		$live = Soko_Mpesa::ready();
 		if ( $live && $ins['number'] ) {
-			$pay[] = 'M-Pesa ' . $ins['kind'] . ': ' . $ins['number'];
-			if ( $ins['account'] ) {
-				$pay[] = 'Account number: ' . $ins['account'];
-			}
+			$pay[] = 'M-Pesa ' . $ins['kind'] . ': ' . $ins['number'] . ( $ins['account'] ? ' · Account no. ' . $ins['account'] : '' );
 		} elseif ( ! empty( $bk['paybill'] ) && ! empty( $bk['paybill_account'] ) ) {
-			$pay[] = 'M-Pesa Paybill: ' . $bk['paybill'];
-			$pay[] = 'Account number: ' . $bk['paybill_account'];
+			$pay[] = 'M-Pesa Paybill: ' . $bk['paybill'] . ' · Account no. ' . $bk['paybill_account'];
 		}
 		if ( ! empty( $bk['account'] ) && ! empty( $bk['account_name'] ) ) {
-			$pay[] = 'Bank transfer: ' . ( isset( $bk['name'] ) ? $bk['name'] : '' ) . ( ! empty( $bk['branch'] ) ? ', ' . $bk['branch'] : '' ) . ', A/C ' . $bk['account'];
+			$pay[] = 'Bank transfer: ' . ( isset( $bk['name'] ) ? $bk['name'] : '' ) . ( ! empty( $bk['branch'] ) ? ', ' . $bk['branch'] . ' branch' : '' );
 			$pay[] = 'Account name: ' . $bk['account_name'];
-			$pay[] = 'Bank transfer reference: ' . $d['number'];
+			$pay[] = 'Account number: ' . $bk['account'];
+			$pay[] = 'Reference: ' . $d['number'];
 		}
 		if ( $pay ) {
 			$chq   = trim( (string) ( isset( $s['cheques_to'] ) ? $s['cheques_to'] : '' ) );

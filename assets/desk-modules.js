@@ -283,6 +283,7 @@
             '<div class="grid2">' + K.field('Payment terms', 'terms', pm.terms || '', 'text', { ph: st.payment_terms || 'COD', hint: off ? '' : 'Only the owner, manager or accountant can give terms other than cash on delivery.' }) +
             (off ? K.field('Product warranties (leave empty to use each product\'s own)', 'warranty', pm.warranty || '', 'text', { ph: 'Built from the items on the document' }) : '<div class="f"><label>Product warranties</label><p class="tiny">Built from the items on the document. The owner, manager or accountant can change it.</p></div>') + '</div></details>';
         })() +
+        (+K.me.settings.vat_registered ? K.field('Charge VAT on this sale', 'charge_vat', doc && doc.meta && +doc.meta.no_vat ? 0 : 1, 'toggle', { hint: 'Switch off for a sale without VAT. No VAT is added to any item, and the invoice prints as "Invoice".' }) : '') +
         K.field('Notes on the ' + (type === 'quote' ? 'quotation' : 'invoice'), 'notes', doc ? doc.notes : '', 'textarea', { ph: 'Scope, delivery terms' }) +
         '<div class="totbar"><span class="tiny" data-vat></span><span>Total <b data-tot>' + money(0) + '</b></span></div>';
       var m = K.modal(title, body, '<button class="btn" data-mx>Cancel</button><button class="btn" data-save="0">' + (type === 'quote' && !isEdit ? 'Save as draft' : 'Save') + '</button><button class="btn sun" data-save="1">Save and email</button>', true);
@@ -297,7 +298,8 @@
       var sum = function () {
         var t = lines.reduce(function (a, l) { return a + l.qty * l.price; }, 0), r = +K.me.settings.vat_rate;
         $('[data-tot]', m).textContent = money(t);
-        $('[data-vat]', m).textContent = K.me.settings.vat_registered ? 'Includes VAT ' + money(t * r / (100 + r)) : '';
+        var cv = $('[name=charge_vat]', m), novat = cv && !cv.checked;
+        $('[data-vat]', m).textContent = +K.me.settings.vat_registered ? (novat ? 'No VAT on this sale' : 'Includes VAT ' + money(t * r / (100 + r))) : '';
         lines.forEach(function (l, i) { var a = $('[data-la="' + i + '"]', m); if (a) a.textContent = K.moneyx(l.qty * l.price, 1); });
       };
       ls.addEventListener('input', function (e) {
@@ -342,6 +344,7 @@
         cd.hidden = true;
       });
       draw();
+      var cvt = $('[name=charge_vat]', m); if (cvt) cvt.addEventListener('change', sum);
       $$('[data-save]', m).forEach(function (b) {
         b.onclick = function () {
           var f = K.read(m), lns = lines.filter(function (l) { return l.description && l.qty > 0; });
@@ -350,6 +353,7 @@
           var payload = { type: type, lines: lns, date: f.date, due: f.due, notes: f.notes, send: +b.dataset.save, currency: f.currency || 'KES', rate: f.currency === 'USD' ? +f.rate || 0 : 1, project: { project_type: f.project_type || '', requirements: f.requirements || '', site_condition: f.site_condition || '', terms: f.terms || '', advance_type: f.advance_type || '', advance: f.advance || '', kva: f.kva || 0, install: f.install ? 1 : 0, workmanship: f.workmanship || 'auto' } };
           if (K.can('reports')) payload.project.warranty = f.warranty || '';
           if (f.prepared_by !== undefined) payload.project.prepared_by = f.prepared_by || 0;
+          if ($('[name=charge_vat]', m)) payload.project.no_vat = $('[name=charge_vat]', m).checked ? 0 : 1;
             if (isEdit && doc.updated) payload.updated = doc.updated;
             if (f.due && f.date && f.due < f.date) { K.toast((type === 'quote' ? 'The valid-until date' : 'The due date') + ' cannot be before the ' + (type === 'quote' ? 'quotation' : 'invoice') + ' date.', true); return; } if (type === 'quote' && !isEdit && !+b.dataset.save) payload.status = 'draft';
           if (cust && +cust.id && cs.value.trim() === String(cust.name || '').trim()) { payload.customer_id = +cust.id; }

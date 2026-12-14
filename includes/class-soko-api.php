@@ -1670,6 +1670,9 @@ final class Soko_API {
 			}
 			$m['prepared_by'] = $pb;
 		}
+		if ( isset( $pj['no_vat'] ) ) {
+			$m['no_vat'] = (int) ! empty( $pj['no_vat'] );
+		}
 		unset( $b['meta'], $b['project'] );
 		$b['meta'] = $m;
 		foreach ( (array) $b['lines'] as $li => $ln ) {

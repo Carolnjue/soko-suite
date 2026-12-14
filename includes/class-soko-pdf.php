@@ -188,7 +188,30 @@ final class Soko_PDF {
 			$pdf->SetFont( 'Helvetica', '', 8.5 );
 			self::color( $pdf, self::SOFT );
 		}
-		$pdf->MultiCell( 90, 4.2, self::t( $s['address'] . "\n" . $s['phone'] . ( $s['phone2'] ? ' / ' . $s['phone2'] : '' ) . "\n" . $s['email'] . ( ! empty( $pr['website'] ) ? "\n" . $pr['website'] : '' ) . ( $s['kra_pin'] ? "\nKRA PIN " . $s['kra_pin'] : '' ) ) );
+		// Her layout: postal and street address on their own lines, then labelled contacts in one column.
+		$addr = trim( (string) ( isset( $s['doc_address'] ) && '' !== trim( (string) $s['doc_address'] ) ? $s['doc_address'] : $s['address'] ) );
+		foreach ( preg_split( '/\r?\n/', $addr ) as $al ) {
+			if ( '' !== trim( $al ) ) {
+				$pdf->Cell( 90, 4.2, self::t( trim( $al ) ), 0, 2 );
+			}
+		}
+		$web  = ! empty( $pr['website'] ) ? $pr['website'] : ( isset( $s['website'] ) ? $s['website'] : '' );
+		$rows = array_filter(
+			array(
+				array( 'Tel:', $s['phone'] . ( ! empty( $s['phone2'] ) ? ' / ' . $s['phone2'] : '' ) ),
+				array( 'Email:', $s['email'] ),
+				array( 'Web:', $web ),
+				array( 'KRA PIN:', $s['kra_pin'] ),
+			),
+			function ( $r ) {
+				return '' !== trim( (string) $r[1] );
+			}
+		);
+		foreach ( $rows as $r ) {
+			$pdf->SetX( 15 );
+			$pdf->Cell( 15, 4.2, self::t( $r[0] ), 0, 0 );
+			$pdf->Cell( 75, 4.2, self::t( $r[1] ), 0, 1 );
+		}
 		$y = max( $pdf->GetY(), 52 ) + 3;
 		self::color( $pdf, self::BLUE, 'draw' );
 		$pdf->SetLineWidth( 0.8 );

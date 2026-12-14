@@ -44,6 +44,7 @@ final class Soko_Settings {
 			'bank_details'    => '',
 			'payment_terms'   => 'COD',
 			'legal_name'      => 'Dynamic Smart Systems Ltd',
+			'doc_address'     => "P.O. Box 51225-00100\nGenesis House, Eastern Bypass, Utawala",
 			'website'         => 'dynamicsmartsystems.com',
 			'acct_transport'  => '4020',
 			'cheques_to'      => 'Dynamic Smart Systems Ltd',

@@ -200,10 +200,23 @@ final class Soko_PDF {
 	/** Build the PDF for a document; returns the binary string. */
 	public static function doc( $d ) {
 		$GLOBALS['soko_cur'] = ! empty( $d['currency'] ) ? $d['currency'] : '';
+		self::$tight = false;
 		$out = self::doc_inner( $d );
+		if ( self::$pages > 1 ) {
+			// One page if it can be done: tighter spacing, same type size.
+			self::$tight = true;
+			$try = self::doc_inner( $d );
+			if ( self::$pages < 2 || strlen( $try ) ) {
+				$out = $try;
+			}
+			self::$tight = false;
+		}
 		$GLOBALS['soko_cur'] = '';
 		return $out;
 	}
+
+	public static $tight = false;
+	public static $pages = 1;
 
 	private static function doc_inner( $d ) {
 		$s     = Soko_Settings::all();
@@ -359,7 +372,8 @@ final class Soko_PDF {
 				$y0  = $pdf->GetY();
 				$txt = self::t( $l['description'] );
 				$nl  = self::nb_lines( $pdf, 80, $txt );
-				$h   = max( 8, $nl * 4.8 + 3.4 );
+				$lh  = self::$tight ? 4.2 : 4.8;
+				$h   = max( self::$tight ? 7 : 8, $nl * $lh + ( self::$tight ? 2.4 : 3.4 ) );
 				if ( $y0 + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
 					$pdf->AddPage();
 					$y0 = $pdf->GetY();
@@ -367,8 +381,8 @@ final class Soko_PDF {
 				if ( $fill ) {
 					$pdf->Rect( 15, $y0, 180, $h, 'F' );
 				}
-				$pdf->SetXY( 17, $y0 + ( $h - $nl * 4.8 ) / 2 );
-				$pdf->MultiCell( 80, 4.8, $txt, 0, 'L' );
+				$pdf->SetXY( 17, $y0 + ( $h - $nl * $lh ) / 2 );
+				$pdf->MultiCell( 80, $lh, $txt, 0, 'L' );
 				$pdf->SetXY( 99, $y0 );
 				$pdf->Cell( 16, $h, self::t( ! empty( $l['unit'] ) ? $l['unit'] : self::unit_name( isset( $l['product_unit'] ) ? $l['product_unit'] : '', $l['qty'] ) ), 0, 0, 'C', $fill );
 				$pdf->Cell( 14, $h, rtrim( rtrim( number_format( $l['qty'], 2 ), '0' ), '.' ), 0, 0, 'R', $fill );
@@ -463,13 +477,14 @@ final class Soko_PDF {
 			$pdf->SetFont( 'Helvetica', '', 8 );
 			$url_lines = max( 1, (int) ceil( $pdf->GetStringWidth( $d['pay_url'] ) / 78 ) );
 			$pdf->SetFont( 'Helvetica', '', 9.5 );
-			$hl = 8;
+			$pl_h = self::$tight ? 4.3 : 5;
+			$hl = self::$tight ? 6 : 8;
 			foreach ( $pay as $pl ) {
-				$hl += 5 * max( 1, (int) ceil( ( $pdf->GetStringWidth( self::t( $pl ) ) + 2 ) / 78 ) ); // long lines wrap in the 80 mm column
+				$hl += $pl_h * max( 1, (int) ceil( ( $pdf->GetStringWidth( self::t( $pl ) ) + 2 ) / 78 ) ); // long lines wrap in the 80 mm column
 			}
 			$pdf->SetFont( 'Helvetica', '', 8 );
 			$hr = 8 + 4 * $url_lines + 6;
-			$h  = max( $hl, $hr ) + 4;
+			$h  = max( $hl, $hr ) + ( self::$tight ? 2 : 4 );
 			if ( $pdf->GetY() + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
 				$pdf->AddPage();
 			}
@@ -478,13 +493,13 @@ final class Soko_PDF {
 			$pdf->Rect( 15, $y, 180, $h, 'F' );
 			$pdf->SetXY( 20, $y + 3 );
 			$pdf->SetFont( 'Helvetica', 'B', 10 );
-			self::color( $pdf, array( 10, 143, 60 ) );
+			self::color( $pdf, self::BLUE );
 			$pdf->Cell( 80, 5, 'How to pay', 0, 2 );
 			self::color( $pdf, self::INK );
 			$pdf->SetFont( 'Helvetica', '', 9.5 );
 			foreach ( $pay as $pl ) {
 				$pdf->SetX( 20 );
-				$pdf->MultiCell( 80, 5, self::t( $pl ), 0, 'L' );
+				$pdf->MultiCell( 80, $pl_h, self::t( $pl ), 0, 'L' );
 			}
 			$pdf->SetXY( 108, $y + 3 );
 			$pdf->SetFont( 'Helvetica', 'B', 9.5 );
@@ -519,6 +534,8 @@ final class Soko_PDF {
 		}
 		if ( $sale && $pr ) {
 			$war = trim( (string) ( isset( $pr['warranty'] ) ? $pr['warranty'] : '' ) );
+			$war = $war ? ucfirst( strtolower( preg_replace( '/(\d)\s*(years?|months?|yrs?)\b/i', '$1 $2', $war ) ) ) : '';
+			$war = preg_replace( '/\byrs?\b/', 'years', $war );
 			$chq = ! empty( $pay ) ? '' : trim( (string) ( isset( $pr['cheques'] ) ? $pr['cheques'] : '' ) ); // already in the How to pay box
 			if ( $war || $chq ) {
 				$pdf->Ln( 2 );
@@ -552,8 +569,30 @@ final class Soko_PDF {
 		}
 		$foot = $pr ? (string) ( isset( $pr['footer'] ) ? $pr['footer'] : '' ) : $s['invoice_note'];
 		$note = trim( $d['notes'] . ( 'invoice' === $d['type'] ? "\n" . $foot : '' ) );
-		// A line already printed above (the cheque line) is not repeated from the notes.
-		if ( $note && ! empty( $chq_done ) ) {
+		// Nothing printed twice: cheque lines already shown above go, and a line contained in another line goes.
+		if ( $note ) {
+			$lines = array_values( array_filter( array_map( 'trim', preg_split( '/\n+/', $note ) ) ) );
+			$keep  = array();
+			foreach ( $lines as $i => $ln ) {
+				if ( ( ! empty( $chq_done ) || ! empty( $pay ) ) && preg_match( '/cheques? (are )?payable/i', $ln ) ) {
+					continue;
+				}
+				$dup = false;
+				foreach ( $lines as $j => $other ) {
+					if ( $j !== $i && strlen( $other ) > strlen( $ln ) && false !== stripos( $other, $ln ) ) {
+						$dup = true;
+					}
+					if ( $j < $i && 0 === strcasecmp( $other, $ln ) ) {
+						$dup = true;
+					}
+				}
+				if ( ! $dup ) {
+					$keep[] = $ln;
+				}
+			}
+			$note = implode( "\n", $keep );
+		}
+		if ( false ) {
 			$note = trim( preg_replace( '/^.*make (all )?cheques payable.*$/mi', '', $note ) );
 			$note = trim( preg_replace( "/\n{3,}/", "\n\n", $note ) );
 		}
@@ -563,6 +602,7 @@ final class Soko_PDF {
 			self::color( $pdf, self::SOFT );
 			$pdf->MultiCell( 0, 4.3, self::t( $note ) );
 		}
+		self::$pages = $pdf->PageNo();
 		return $pdf->Output( 'S' );
 	}
 

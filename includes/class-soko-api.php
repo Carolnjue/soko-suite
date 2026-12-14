@@ -3529,8 +3529,8 @@ final class Soko_API {
 		$n   = function ( $sql ) use ( $wpdb ) { return (int) $wpdb->get_var( $sql ); }; // phpcs:ignore
 		$out = array(
 			'owed'      => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'invoice' AND status <> 'void' AND total > paid + 0.5 AND $ok" ),
-			'overdue'   => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'invoice' AND status <> 'void' AND total > paid + 0.5 AND due <> '' AND due IS NOT NULL AND due < '$now' AND $ok" ),
-			'quotes'    => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'quote' AND status IN ('draft','sent') AND ( due IS NULL OR due = '' OR due >= '$now' )" ),
+			'overdue'   => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'invoice' AND status <> 'void' AND total > paid + 0.5 AND due IS NOT NULL AND due < '$now' AND $ok" ),
+			'quotes'    => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'quote' AND status IN ('draft','sent') AND ( due IS NULL OR due >= '$now' )" ),
 			'web'       => $n( "SELECT COUNT(*) FROM $D d WHERE type = 'invoice' AND source = 'web' AND status <> 'void' AND COALESCE(fulfil,'') IN ('','to_pack','packed')" ),
 			'unmatched' => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'payments' ) . " WHERE status = 'unmatched'" ),
 			'low'       => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'products' ) . " WHERE kind = 'product' AND reorder > 0 AND stock <= reorder" ),

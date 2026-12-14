@@ -51,7 +51,7 @@ final class Soko_PDF_Doc extends FPDF {
 		$this->Cell( $r * 2, $r * 0.36, $num, 0, 2, 'C' );
 		if ( $year ) {
 			$this->SetFont( 'Helvetica', '', $r * 0.62 );
-			$this->SetTextColor( 200, 210, 230 );
+			$this->SetTextColor( 196, 203, 219 );
 			$this->Cell( $r * 2, $r * 0.26, $year, 0, 0, 'C' );
 		}
 	}
@@ -68,7 +68,7 @@ final class Soko_PDF_Doc extends FPDF {
 		foreach ( $this->certs as $i => $c ) {
 			$x = 15 + $i * $w;
 			if ( $i ) {
-				$this->SetDrawColor( 70, 92, 140 );
+				$this->SetDrawColor( 75, 91, 127 );
 				$this->SetLineWidth( 0.2 );
 				$this->Line( $x, $y + 4, $x, $y + $h - 4 );
 			}
@@ -81,7 +81,7 @@ final class Soko_PDF_Doc extends FPDF {
 			$this->SetTextColor( 255, 255, 255 );
 			$this->Cell( $tw, 4, Soko_PDF::t( $c[0] ), 0, 2 );
 			$this->SetFont( 'Helvetica', '', 7 );
-			$this->SetTextColor( 200, 210, 230 );
+			$this->SetTextColor( 196, 203, 219 );
 			$this->MultiCell( $tw, 3.2, Soko_PDF::t( ucfirst( $c[1] ) ), 0, 'L' );
 		}
 		$this->SetLineWidth( 0.2 );
@@ -110,7 +110,7 @@ final class Soko_PDF_Doc extends FPDF {
 
 final class Soko_PDF {
 
-	const BLUE = array( 27, 79, 158 );
+	const BLUE = array( 15, 37, 84 );
 	const INK  = array( 15, 29, 54 );
 	const SOFT = array( 90, 103, 128 );
 	const SUN  = array( 247, 148, 29 );
@@ -289,7 +289,7 @@ final class Soko_PDF {
 
 		if ( 'receipt' === $d['type'] ) {
 			$meta = $d['meta'];
-			self::color( $pdf, array( 238, 245, 255 ), 'fill' );
+			self::color( $pdf, array( 236, 239, 245 ), 'fill' );
 			$pdf->SetFont( 'Helvetica', '', 10 );
 			$rows = array(
 				array( 'Amount received', soko_money( $d['total'] ) ),
@@ -325,7 +325,7 @@ final class Soko_PDF {
 			$pdf->Cell( 34, 8, 'Amount  ', 0, 1, 'R', true );
 			self::color( $pdf, self::INK );
 			$pdf->SetFont( 'Helvetica', '', 9.5 );
-			self::color( $pdf, array( 227, 232, 241 ), 'draw' );
+			self::color( $pdf, array( 226, 229, 235 ), 'draw' );
 			$fill = false;
 			foreach ( $d['lines'] as $l ) {
 				self::color( $pdf, array( 246, 248, 252 ), 'fill' );
@@ -437,7 +437,7 @@ final class Soko_PDF {
 				$pdf->AddPage();
 			}
 			$y = $pdf->GetY();
-			self::color( $pdf, array( 238, 245, 255 ), 'fill' );
+			self::color( $pdf, array( 236, 239, 245 ), 'fill' );
 			$pdf->Rect( 15, $y, 180, $h, 'F' );
 			$pdf->SetXY( 20, $y + 3 );
 			$pdf->SetFont( 'Helvetica', 'B', 10 );
@@ -552,7 +552,7 @@ final class Soko_PDF {
 		}
 		self::color( $pdf, self::INK );
 		$pdf->Cell( 0, 16, self::t( $r['name'] ), 0, 1, 'C' );
-		self::color( $pdf, array( 201, 210, 226 ), 'draw' );
+		self::color( $pdf, array( 202, 207, 220 ), 'draw' );
 		$pdf->SetLineWidth( 0.4 );
 		$pdf->Line( 88, $pdf->GetY() + 1, 209, $pdf->GetY() + 1 );
 		$pdf->Ln( 5 );
@@ -720,7 +720,7 @@ final class Soko_PDF {
 			$w = 180 / count( $kpis );
 			$y = $pdf->GetY();
 			foreach ( $kpis as $i => $k ) {
-				self::color( $pdf, array( 238, 245, 255 ), 'fill' );
+				self::color( $pdf, array( 236, 239, 245 ), 'fill' );
 				$pdf->Rect( 15 + $i * $w + 1, $y, $w - 2, 18, 'F' );
 				$pdf->SetXY( 18 + $i * $w, $y + 2 );
 				$pdf->SetFont( 'Helvetica', '', 8 );
@@ -784,7 +784,7 @@ final class Soko_PDF {
 			}
 			$pdf->SetFont( 'Helvetica', 'B', $n > 6 ? 7.5 : 8.5 );
 			self::color( $pdf, self::SOFT );
-			self::color( $pdf, array( 210, 218, 232 ), 'draw' );
+			self::color( $pdf, array( 212, 216, 226 ), 'draw' );
 			foreach ( $sec['head'] as $i => $h ) {
 				$pdf->Cell( $widths[ $i ], 7, self::t( $h ), 'B', 0, $align[ $i ] );
 			}

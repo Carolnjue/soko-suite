@@ -11,8 +11,8 @@ defined( 'ABSPATH' ) || exit;
 final class Soko_Ops_PDF {
 
 	const NAVY = array( 15, 37, 84 );
-	const LINE = array( 205, 214, 230 );
-	const TINT = array( 244, 247, 252 );
+	const LINE = array( 207, 211, 221 );
+	const TINT = array( 243, 244, 247 );
 
 	private static function t( $s ) {
 		return Soko_PDF::t( $s );

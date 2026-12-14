@@ -475,3 +475,6 @@ body.locked #app{filter:blur(14px);pointer-events:none;user-select:none}
 .btn{max-width:100%;min-width:0}
 .actgrid .btn,.cols .btn,.grid2 .btn,.grid3 .btn,.drawer .btn{white-space:normal;text-align:center;line-height:1.25;padding-top:6px;padding-bottom:6px}
 .actgrid>*,.grid2>*,.grid3>*,.cols>*,.kpis>*{min-width:0}
+/* The document preview uses the same dark brand blue as the printed documents. */
+html:not([data-theme=dark]) .docv .dvh{background:#eceff5}
+html:not([data-theme=dark]) .docv table th{background:#0f2554;color:#fff}

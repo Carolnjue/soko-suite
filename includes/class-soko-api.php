@@ -2137,7 +2137,7 @@ final class Soko_API {
 						'doc_id'      => $d['id'],
 						'stage'       => 'Survey',
 						'date'        => $pref,
-						'location'    => ! empty( $d['meta']['location'] ) ? $d['meta']['location'] : ( $d['customer'] ? trim( $d['customer']['address'] . ' ' . $d['customer']['county'] ) : '' ),
+						'location'    => ! empty( $d['meta']['location'] ) ? $d['meta']['location'] : ( $d['customer'] ? trim( $d['customer']['address'] . ( $d['customer']['county'] && false === stripos( (string) $d['customer']['address'], (string) $d['customer']['county'] ) ? ', ' . $d['customer']['county'] : '' ), ', ' ) : '' ),
 						'kva'         => ! empty( $d['meta']['kva'] ) ? (float) $d['meta']['kva'] : 0,
 						'checklist'   => '[]',
 						'created'     => soko_now(),

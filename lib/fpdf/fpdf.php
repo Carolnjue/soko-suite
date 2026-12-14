@@ -658,7 +658,7 @@ public function Cell($w, $h=0, $txt='', $border=0, $ln=0, $align='', $fill=false
 		$this->x += $w;
 }
 
-public function MultiCell($w, $h, $txt, $border=0, $align='J', $fill=false)
+public function MultiCell($w, $h, $txt, $border=0, $align='L', $fill=false)
 {
 	// Output text with automatic or explicit line breaks
 	if(!isset($this->CurrentFont))

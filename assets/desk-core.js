@@ -372,6 +372,8 @@
   K.go = function (h) { if (location.hash === '#' + h) K.route(); else location.hash = h; };
   K.head = function (title, sub, acts) { return '<div class="head"><div><h1>' + title + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div><div class="acts">' + (acts || '') + '</div></div>'; };
   /* Tabs that show what needs attention: [tab key, count name, urgent]. Filled from K.counts. */
+  /* address and county without repeating the county ("Bungoma, Bungoma") */
+  K.place = function (c) { c = c || {}; var a = String(c.address || '').trim(), k = String(c.county || '').trim(); if (k && a && a.toLowerCase().indexOf(k.toLowerCase()) > -1) k = ''; return [a, k].filter(Boolean).join(', '); };
   K.TABCOUNT = { sales: [['invoice', 'owed'], ['quote', 'quotes'], ['web', 'web', 1]] };
   K.fillTabCounts = function () {
     if (!K.counts) return;

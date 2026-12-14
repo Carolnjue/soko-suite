@@ -247,7 +247,9 @@ final class Soko_PDF {
 		}
 		if ( 'invoice' === $d['type'] && empty( $pending ) ) {
 			$adv_hd = Soko_Ledger::advance( $d );
-			if ( $cod && $adv_hd > 0 && (float) $d['paid'] < $adv_hd - 0.5 ) {
+			if ( $cod && $adv_hd > 0 && $adv_hd >= (float) $d['total'] - 0.5 && (float) $d['paid'] < $adv_hd - 0.5 ) {
+				$right[] = 'Payment due now, in full';
+			} elseif ( $cod && $adv_hd > 0 && (float) $d['paid'] < $adv_hd - 0.5 ) {
 				$right[] = ( empty( $d['meta']['advance'] ) ? 'Deposit' : 'Advance' ) . ' due now; balance on ' . ( $d['due'] ? 'delivery (' . date_i18n( 'j M Y', strtotime( $d['due'] ) ) . ')' : 'delivery or completion' );
 			} elseif ( $cod ) {
 				$right[] = $d['due'] ? 'Due: on delivery (' . date_i18n( 'j M Y', strtotime( $d['due'] ) ) . ')' : 'Due on delivery or completion';
@@ -262,7 +264,8 @@ final class Soko_PDF {
 		if ( $terms && empty( $pending ) ) {
 			$am = isset( $d['meta']['advance'] ) && is_array( $d['meta']['advance'] ) ? $d['meta']['advance'] : array();
 			if ( $sale && Soko_Ledger::is_cod( $terms ) && ! empty( $am['value'] ) ) {
-				$terms = ( 'percent' === $am['type'] ? rtrim( rtrim( number_format( (float) $am['value'], 1 ), '0' ), '.' ) . '%' : soko_money( $am['value'] ) ) . ' advance, balance COD';
+				$full  = ( 'percent' === $am['type'] && (float) $am['value'] >= 100 ) || ( 'percent' !== $am['type'] && (float) $am['value'] >= (float) $d['total'] - 0.5 );
+				$terms = $full ? 'Full payment in advance' : ( 'percent' === $am['type'] ? rtrim( rtrim( number_format( (float) $am['value'], 1 ), '0' ), '.' ) . '%' : soko_money( $am['value'] ) ) . ' advance, balance COD';
 			}
 			$right[] = 'Payment terms: ' . $terms;
 		}
@@ -280,7 +283,17 @@ final class Soko_PDF {
 		if ( $sale ) {
 			foreach ( array( 'location' => 'Location', 'project_type' => 'Project type', 'requirements' => 'Requirements', 'site_condition' => 'Site condition' ) as $pk => $pl ) {
 				if ( ! empty( $pm[ $pk ] ) ) {
-					$proj[] = array( $pl, $pm[ $pk ] );
+					$pv = (string) $pm[ $pk ];
+					if ( 'location' === $pk ) { // "Bungoma, Bungoma" prints once
+						$parts = array();
+						foreach ( array_map( 'trim', explode( ',', $pv ) ) as $pp ) {
+							if ( '' !== $pp && ! in_array( strtolower( $pp ), array_map( 'strtolower', $parts ), true ) ) {
+								$parts[] = $pp;
+							}
+						}
+						$pv = implode( ', ', $parts );
+					}
+					$proj[] = array( $pl, $pv );
 				}
 			}
 		}
@@ -299,7 +312,12 @@ final class Soko_PDF {
 			$info[] = $c['email'];
 		}
 		if ( ! empty( $c['address'] ) || ! empty( $c['county'] ) ) {
-			$info[] = implode( ', ', array_filter( array( isset( $c['address'] ) ? trim( $c['address'] ) : '', isset( $c['county'] ) ? trim( $c['county'] ) : '' ) ) );
+			$ad = isset( $c['address'] ) ? trim( $c['address'] ) : '';
+			$co = isset( $c['county'] ) ? trim( $c['county'] ) : '';
+			if ( $co && $ad && false !== stripos( $ad, $co ) ) {
+				$co = ''; // "Bungoma" is not printed twice
+			}
+			$info[] = implode( ', ', array_filter( array( $ad, $co ) ) );
 		}
 		if ( ! empty( $c['kra'] ) ) {
 			$info[] = 'KRA PIN ' . $c['kra'];
@@ -445,7 +463,11 @@ final class Soko_PDF {
 			}
 			$adv = $sale ? Soko_Ledger::advance( $d ) : 0;
 			if ( $adv > 0 && ( 'quote' === $d['type'] || $d['paid'] < $adv - 0.5 ) && 'void' !== $d['status'] ) {
-				if ( ! empty( $pm['advance'] ) ) {
+				if ( $adv >= (float) $d['total'] - 0.5 ) {
+					if ( 'quote' === $d['type'] ) {
+						$tot[] = array( 'Payable in full on confirmation', soko_money( $d['total'] ) );
+					} // an invoice already ends with its balance due
+				} elseif ( ! empty( $pm['advance'] ) ) {
 					$tot[] = array( 'Balance due on delivery or completion', soko_money( $d['total'] - $adv ) );
 					$tot[] = array( 'invoice' === $d['type'] ? 'Deposit due now' : 'Deposit due on confirmation', soko_money( max( 0, $adv - ( 'invoice' === $d['type'] ? $d['paid'] : 0 ) ) ) );
 				} else {

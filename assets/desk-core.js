@@ -374,6 +374,7 @@
   /* Tabs that show what needs attention: [tab key, count name, urgent]. Filled from K.counts. */
   /* address and county without repeating the county ("Bungoma, Bungoma") */
   K.place = function (c) { c = c || {}; var a = String(c.address || '').trim(), k = String(c.county || '').trim(); if (k && a && a.toLowerCase().indexOf(k.toLowerCase()) > -1) k = ''; return [a, k].filter(Boolean).join(', '); };
+  K.uniqParts = function (t) { var seen = []; String(t || '').split(',').map(function (x) { return x.trim(); }).forEach(function (x) { if (x && seen.map(function (y) { return y.toLowerCase(); }).indexOf(x.toLowerCase()) < 0) seen.push(x); }); return seen.join(', '); };
   K.TABCOUNT = { sales: [['invoice', 'owed'], ['quote', 'quotes'], ['web', 'web', 1]] };
   K.fillTabCounts = function () {
     if (!K.counts) return;

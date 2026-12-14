@@ -3393,6 +3393,10 @@ final class Soko_API {
 				WP_Session_Tokens::get_instance( $id )->destroy_all();
 			}
 			if ( isset( $b['password'] ) && '' !== $b['password'] ) {
+				$weak = Soko_Security::weak_password( (string) $b['password'] );
+				if ( $weak ) {
+					return new WP_Error( 'soko', $weak, array( 'status' => 400 ) );
+				}
 				wp_set_password( (string) $b['password'], $id );
 				soko_log( 'Set a new password for ' . $b['name'], 'user', $id );
 			}
@@ -3415,6 +3419,9 @@ final class Soko_API {
 		$i     = 2;
 		while ( username_exists( $login ) ) {
 			$login = $base . $i++;
+		}
+		if ( ! empty( $b['password'] ) && Soko_Security::weak_password( (string) $b['password'] ) ) {
+			return new WP_Error( 'soko', Soko_Security::weak_password( (string) $b['password'] ), array( 'status' => 400 ) );
 		}
 		$pass = ! empty( $b['password'] ) ? $b['password'] : wp_generate_password( 14, true );
 		$uid  = wp_insert_user(
@@ -3478,8 +3485,9 @@ final class Soko_API {
 	public static function my_password( $req ) {
 		$b  = $req->get_json_params();
 		$pw = isset( $b['password'] ) ? (string) $b['password'] : '';
-		if ( strlen( $pw ) < 8 ) {
-			return new WP_Error( 'soko', 'Use at least 8 characters.', array( 'status' => 400 ) );
+		$weak = Soko_Security::weak_password( $pw );
+		if ( $weak ) {
+			return new WP_Error( 'soko', $weak, array( 'status' => 400 ) );
 		}
 		$uid = get_current_user_id();
 		$me  = wp_get_current_user();

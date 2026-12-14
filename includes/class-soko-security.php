@@ -31,6 +31,9 @@ final class Soko_Security {
 		add_action( 'send_headers', array( __CLASS__, 'headers' ) );
 		add_action( 'admin_init', array( __CLASS__, 'drop_readme' ) );
 		add_filter( 'the_generator', '__return_empty_string' );
+		add_filter( 'rest_index', array( __CLASS__, 'quiet_index' ) );
+		add_filter( 'rest_namespace_index', array( __CLASS__, 'quiet_index' ) );
+		add_action( 'admin_init', array( __CLASS__, 'lock_uploads' ) );
 		remove_action( 'wp_head', 'wp_generator' );
 	}
 
@@ -103,7 +106,9 @@ final class Soko_Security {
 		if ( headers_sent() ) {
 			return;
 		}
+		header_remove( 'X-Powered-By' ); // the PHP version is not advertised
 		header( 'X-Frame-Options: SAMEORIGIN' );
+		header( "Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'" );
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'Referrer-Policy: strict-origin-when-cross-origin' );
 		header( 'Permissions-Policy: camera=(self), microphone=(), geolocation=(self)' );
@@ -114,9 +119,59 @@ final class Soko_Security {
 
 	/** WordPress core restores readme.html on each update; it shows the version, so remove it again. */
 	public static function drop_readme() {
-		$f = ABSPATH . 'readme.html';
-		if ( file_exists( $f ) && is_writable( $f ) ) {
-			@unlink( $f );
+		foreach ( array( 'readme.html', 'license.txt' ) as $n ) {
+			$f = ABSPATH . $n;
+			if ( file_exists( $f ) && is_writable( $f ) ) {
+				@unlink( $f ); // phpcs:ignore
+			}
 		}
+	}
+
+	/** The public API list (every route the system has) is shown to signed-in staff only. */
+	public static function quiet_index( $response ) {
+		if ( is_user_logged_in() || ! ( $response instanceof WP_REST_Response ) ) {
+			return $response;
+		}
+		$data = $response->get_data();
+		if ( is_array( $data ) ) {
+			unset( $data['routes'], $data['endpoints'] );
+			$response->set_data( $data );
+		}
+		return $response;
+	}
+
+	/** Files people upload can never run as code: scripts are refused in the uploads folder. */
+	public static function lock_uploads() {
+		if ( get_option( 'soko_uploads_locked' ) ) {
+			return;
+		}
+		$up = wp_upload_dir();
+		foreach ( array( $up['basedir'], trailingslashit( $up['basedir'] ) . 'soko-receipts' ) as $dir ) {
+			if ( ! is_dir( $dir ) ) {
+				continue;
+			}
+			$f   = trailingslashit( $dir ) . '.htaccess';
+			$cur = file_exists( $f ) ? (string) file_get_contents( $f ) : ''; // phpcs:ignore
+			if ( false === strpos( $cur, 'soko-noexec' ) ) {
+				$rule = "\n# soko-noexec\n<FilesMatch \"\\.(php[0-9]?|phtml|phar|pl|py|cgi|sh)$\">\nRequire all denied\n</FilesMatch>\n";
+				file_put_contents( $f, $cur . $rule ); // phpcs:ignore
+			}
+		}
+		update_option( 'soko_uploads_locked', 1, false );
+	}
+
+	/** Staff passwords: at least 10 characters, mixing letters with numbers or symbols. */
+	public static function weak_password( $pw ) {
+		$pw = (string) $pw;
+		if ( strlen( $pw ) < 10 ) {
+			return 'Use at least 10 characters for the password.';
+		}
+		if ( ! preg_match( '/[A-Za-z]/', $pw ) || ! preg_match( '/[^A-Za-z]/', $pw ) ) {
+			return 'Mix letters with numbers or symbols in the password.';
+		}
+		if ( preg_match( '/^(password|dynamic|dss|admin|qwerty|12345)/i', $pw ) ) {
+			return 'Choose a password that is harder to guess.';
+		}
+		return '';
 	}
 }

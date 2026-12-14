@@ -189,11 +189,11 @@
   };
   /* Change your own password without leaving the Desk. */
   K.myPassword = function () {
-    var m = K.modal('Change my password', K.field('Current password', 'current', '', 'password') + K.field('New password', 'password', '', 'password', { hint: 'At least 8 characters' }) + K.field('Type the new password again', 'again', '', 'password'), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Save password</button>');
+    var m = K.modal('Change my password', K.field('Current password', 'current', '', 'password') + K.field('New password', 'password', '', 'password', { hint: 'At least 10 characters, mixing letters with numbers or symbols.' }) + K.field('Type the new password again', 'again', '', 'password'), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Save password</button>');
     $('[data-go]', m).onclick = function () {
       var f = K.read(m);
       if (!f.current) { K.toast('Enter your current password.', true); return; }
-      if ((f.password || '').length < 8) { K.toast('Use at least 8 characters for the new password.', true); return; }
+      if ((f.password || '').length < 10) { K.toast('Use at least 10 characters, mixing letters with numbers or symbols.', true); return; }
       if (f.password !== f.again) { K.toast('The two new passwords are not the same.', true); return; }
       K.api('me/password', { body: { current: f.current, password: f.password } }).then(function (r) { if (r.nonce) D.nonce = r.nonce; K.closeModal(); K.toast(r.message); }).catch(K.fail);
     };

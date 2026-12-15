@@ -194,14 +194,14 @@ final class Soko_Ops_PDF {
 		$pdf->SetY( $y + ( 0 === count( $files ) % 4 ? 0 : 39 ) );
 	}
 
-	private static function signatures( $pdf, $sh ) {
+	private static function signatures( $pdf, $sh, $heading = 'Sign-off', $labels = array( 'Client', 'Technician' ) ) {
 		$bh = self::$tight ? 19 : 26;
 		if ( $pdf->GetY() > $pdf->GetPageHeight() - 50 - ( $bh + ( self::$tight ? 9 : 15 ) ) ) { // heading and boxes stay together above the certification strip
 			$pdf->AddPage();
 		}
-		self::h( $pdf, 'The above has been installed and completed successfully' );
+		self::h( $pdf, $heading );
 		$y = $pdf->GetY();
-		foreach ( array( array( 'Client', 'client_sig', 'client_name' ), array( 'Technician', 'tech_sig', 'tech_name' ) ) as $i => $s ) {
+		foreach ( array( array( $labels[0], 'client_sig', 'client_name' ), array( $labels[1], 'tech_sig', 'tech_name' ) ) as $i => $s ) {
 			$x = 15 + $i * 92;
 			self::rgb( $pdf, self::TINT, 'fill' );
 			self::rgb( $pdf, self::LINE, 'draw' );
@@ -995,7 +995,7 @@ final class Soko_Ops_PDF {
 		}
 		self::table( $pdf, array( '#', 'Item', 'Code', 'Qty', 'Received' ), $rows, array( 10, 100, 30, 20, 20 ), array( 'L', 'L', 'L', 'R', 'C' ) );
 		$pdf->Ln( 4 );
-		self::signatures( $pdf, array( 'client_name' => '', 'tech_name' => '' ) );
+		self::signatures( $pdf, array( 'client_name' => '', 'tech_name' => '' ), 'Goods received in good order', array( 'Received by (customer)', 'Delivered by' ) );
 		return $pdf->Output( 'S' );
 	}
 
@@ -1018,7 +1018,7 @@ final class Soko_Ops_PDF {
 			self::img( $pdf, $f, 15, $pdf->GetY(), 90, 80 );
 			$pdf->SetY( $pdf->GetY() + 84 );
 		}
-		self::signatures( $pdf, array( 'client_name' => '', 'tech_name' => '' ) );
+		self::signatures( $pdf, array( 'client_name' => '', 'tech_name' => '' ), 'Sign-off', array( 'Claimed by', 'Approved by' ) );
 		return $pdf->Output( 'S' );
 	}
 
@@ -1062,7 +1062,7 @@ final class Soko_Ops_PDF {
 		}
 		self::para( $pdf, 'Please quote ' . $po['number'] . ' on your delivery note and invoice. Items that arrive broken or short are recorded at receiving and claimed with a debit note.', 9 );
 		$pdf->Ln( 6 );
-		self::signatures( $pdf, array( 'client_name' => '', 'tech_name' => '' ) );
+		self::signatures( $pdf, array( 'client_name' => '', 'tech_name' => '' ), 'Authorised', array( 'Ordered by', 'Approved by' ) );
 		return $pdf->Output( 'S' );
 	}
 }

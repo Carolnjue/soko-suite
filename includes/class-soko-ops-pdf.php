@@ -289,7 +289,9 @@ final class Soko_Ops_PDF {
 		$start = ! empty( $sh['started'] ) ? $sh['started'] : ( ! empty( $sh['arrived'] ) ? substr( $sh['arrived'], 0, 10 ) : '' );
 		$comm  = ! empty( $sh['commissioned'] ) ? $sh['commissioned'] : '';
 		$done  = ! empty( $sh['completed_on'] ) ? $sh['completed_on'] : (string) $j['completed'];
-		$right = array( 'System installation and commissioning', 'Job card no. JOB-' . $j['id'], 'Date ' . $dt( $done ? $done : ( $j['date'] ? $j['date'] : soko_today() ) ) );
+		$right = empty( $j['id'] ) // a blank card to fill in by hand
+			? array( 'System installation and commissioning', 'Job card no. ____________', 'Date ____________' )
+			: array( 'System installation and commissioning', 'Job card no. JOB-' . $j['id'], 'Date ' . $dt( $done ? $done : ( $j['date'] ? $j['date'] : soko_today() ) ) );
 		$right[] = 'Installation started: ' . ( $start ? $dt( $start ) : '____________' );
 		$right[] = 'Commissioned: ' . ( $comm ? $dt( $comm ) : '____________' );
 		$pdf = self::page( 'Job card', $right );
@@ -298,7 +300,7 @@ final class Soko_Ops_PDF {
 		$place = trim( implode( ', ', array_unique( array_filter( array_map( 'trim', explode( ',', (string) $j['location'] . ( $c && ! empty( $c['county'] ) ? ',' . $c['county'] : '' ) ) ) ) ) ) );
 		self::pairs( $pdf, array(
 			array( 'To', $c ? $c['name'] : ( ! empty( $sh['client_name'] ) ? $sh['client_name'] : ( $paper ? '______________________________' : '' ) ) ),
-			array( 'Phone', $c ? soko_phone_display( $c['phone'] ) : '' ),
+			array( 'Phone', $c ? soko_phone_display( $c['phone'] ) : ( $paper ? '______________________________' : '' ) ),
 			array( 'Location', $place ? $place : ( $paper ? '______________________________' : '' ) ),
 			array( 'Requested by', ! empty( $sh['requested_by'] ) ? $sh['requested_by'] : '' ),
 		) );
@@ -430,16 +432,18 @@ final class Soko_Ops_PDF {
 
 	/** Customer statement: every charge and payment in the period, the balance, its ageing, and the company stamp. */
 	public static function statement( $c, $from, $to, $rows, $bal, $age ) {
-		$dt  = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
+		$blank = '' === $from; // a blank form to fill in by hand
+		$dt  = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : '____________'; };
 		$m   = function ( $n ) { return '' === $n || null === $n ? '' : number_format( (float) $n, 2, '.', ',' ); };
+		$w   = function ( $v ) use ( $blank ) { return $blank && '' === (string) $v ? '______________________________' : $v; };
 		self::$tight = count( $rows ) > 14;
 		$pdf = self::page( 'Statement of account', array( 'Date ' . $dt( $to ), 'Period ' . $dt( $from ) . ' to ' . $dt( $to ), 'Amounts in KES' ) );
 		$addr = trim( implode( ', ', array_unique( array_filter( array( isset( $c['address'] ) ? trim( $c['address'] ) : '', isset( $c['county'] ) ? trim( $c['county'] ) : '' ) ) ) ) );
 		self::pairs( $pdf, array(
-			array( 'Statement for', $c['name'] ),
-			array( 'Phone', soko_phone_display( $c['phone'] ) ),
-			array( 'Address', $addr ),
-			array( 'KRA PIN', isset( $c['kra_pin'] ) ? $c['kra_pin'] : '' ),
+			array( 'Statement for', $w( $c['name'] ) ),
+			array( 'Phone', $w( soko_phone_display( $c['phone'] ) ) ),
+			array( 'Address', $w( $addr ) ),
+			array( 'KRA PIN', $w( isset( $c['kra_pin'] ) ? $c['kra_pin'] : '' ) ),
 		) );
 		$lines = array();
 		foreach ( $rows as $r ) {
@@ -452,8 +456,8 @@ final class Soko_Ops_PDF {
 		$pdf->SetFont( 'Helvetica', 'B', 11 );
 		self::rgb( $pdf, Soko_PDF::INK );
 		$pdf->Cell( 95, 8, '', 0, 0 );
-		$pdf->Cell( 40, 8, self::t( $bal >= 0 ? 'Balance due' : 'In credit' ), 0, 0, 'R' );
-		$pdf->Cell( 45, 8, self::t( 'KES ' . $m( abs( $bal ) ) ), 0, 1, 'R' );
+		$pdf->Cell( 40, 8, self::t( '' === $bal || $bal >= 0 ? 'Balance due' : 'In credit' ), 0, 0, 'R' );
+		$pdf->Cell( 45, 8, self::t( '' === $bal ? 'KES' : 'KES ' . $m( abs( $bal ) ) ), 0, 1, 'R' );
 		self::rgb( $pdf, Soko_PDF::BLUE, 'draw' );
 		$pdf->Line( 120, $pdf->GetY(), 195, $pdf->GetY() );
 		$pdf->Ln( 2 );
@@ -703,9 +707,15 @@ final class Soko_Ops_PDF {
 	public static function petty_surrender( $s, $rows ) {
 		self::$tight = count( $rows ) > 6;
 		$name = function ( $uid ) { $u = $uid ? get_userdata( (int) $uid ) : null; return $u ? $u->display_name : ''; };
+		$blank = $rows && '' === reset( $rows )['amount']; // a blank form to fill in by hand
 		$dt   = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
-		$pdf  = self::page( 'Petty cash surrender', array( 'No. ' . $s['number'], 'Date submitted ' . $dt( $s['date'] ), 'Status: ' . $s['status'] ) );
-		self::pairs( $pdf, array(
+		$pdf  = self::page( 'Petty cash surrender', $blank ? array( 'No. ____________', 'Date submitted ____________' ) : array( 'No. ' . $s['number'], 'Date submitted ' . $dt( $s['date'] ), 'Status: ' . $s['status'] ) );
+		self::pairs( $pdf, $blank ? array(
+			array( 'Surrendered by', '______________________________' ),
+			array( 'Department', '______________________________' ),
+			array( 'Period covered', '____________ to ____________' ),
+			array( 'Float received (KES)', '______________________________' ),
+		) : array(
 			array( 'Surrendered by', $name( $s['holder'] ) ),
 			array( 'Department', $s['department'] ? $s['department'] : '—' ),
 			array( 'Period covered', $dt( $s['period_from'] ) . ( $s['period_to'] && $s['period_to'] !== $s['period_from'] ? ' to ' . $dt( $s['period_to'] ) : '' ) ),
@@ -716,7 +726,7 @@ final class Soko_Ops_PDF {
 		$total = 0;
 		foreach ( array_values( $rows ) as $i => $r ) {
 			$what  = $r['description'] . ( $r['job_id'] ? ' (JOB-' . $r['job_id'] . ')' : '' );
-			$lines[] = array( (string) ( $i + 1 ), date_i18n( 'd/m/Y', strtotime( $r['date'] ) ), $r['paid_time'] ? date( 'g:i A', strtotime( '2000-01-01 ' . substr( $r['paid_time'], 0, 5 ) ) ) : '', $r['reference'], $r['supplier'], $what, $m( $r['amount'] ) );
+			$lines[] = array( (string) ( $i + 1 ), $r['date'] ? date_i18n( 'd/m/Y', strtotime( $r['date'] ) ) : '', $r['paid_time'] ? date( 'g:i A', strtotime( '2000-01-01 ' . substr( $r['paid_time'], 0, 5 ) ) ) : '', $r['reference'], $r['supplier'], $what, '' === $r['amount'] ? '' : $m( $r['amount'] ) );
 			$total  += (float) $r['amount'];
 		}
 		$pdf->Ln( 1 );
@@ -725,7 +735,7 @@ final class Soko_Ops_PDF {
 		$pdf->SetFont( 'Helvetica', 'B', 10 );
 		self::rgb( $pdf, Soko_PDF::INK );
 		$pdf->Cell( 158, 7, self::t( 'Total amount surrendered (KES)' ), 0, 0, 'R' );
-		$pdf->Cell( 22, 7, self::t( $m( $total ) ), 0, 1, 'R' );
+		$pdf->Cell( 22, 7, self::t( $rows && '' === reset( $rows )['amount'] ? '' : $m( $total ) ), 0, 1, 'R' );
 		self::rgb( $pdf, Soko_PDF::BLUE, 'draw' );
 		$pdf->Line( 120, $pdf->GetY(), 195, $pdf->GetY() );
 		$pdf->Ln( 2 );
@@ -742,6 +752,14 @@ final class Soko_Ops_PDF {
 			$pdf->SetFont( 'Helvetica', '', 8.5 );
 			self::rgb( $pdf, Soko_PDF::INK );
 			$pdf->Cell( 180, 7, self::t( '  Cash count  ·  ' . implode( '   ·   ', $parts ) ), 0, 1, 'L', true );
+			$pdf->Ln( 1 );
+		}
+		if ( $blank ) {
+			// On paper: what came in, what went out, and what is handed back.
+			self::rgb( $pdf, self::TINT, 'fill' );
+			$pdf->SetFont( 'Helvetica', '', 8.5 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Cell( 180, 8, self::t( '  Float received  KES ____________   ·   Total spent  KES ____________   ·   Cash returned  KES ____________' ), 0, 1, 'L', true );
 			$pdf->Ln( 1 );
 		}
 		if ( trim( (string) $s['notes'] ) ) {

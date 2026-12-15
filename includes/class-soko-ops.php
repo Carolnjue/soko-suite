@@ -1961,7 +1961,13 @@ final class Soko_Ops {
 			}
 			self::send_pdf( 'card' === $w ? Soko_Ops_PDF::card( $j, $ins ) : Soko_Ops_PDF::sticker( $j, $ins ), ( 'card' === $w ? 'Warranty card ' : 'System label ' ) . 'JOB-' . $id );
 		}
-		self::send_pdf( 'sheet' === $w ? Soko_Ops_PDF::sheet( $j ) : Soko_Ops_PDF::job_report( $j ), ( 'sheet' === $w ? 'Job card ' : 'Job report ' ) . 'JOB-' . $id );
+		try {
+			$bytes = 'sheet' === $w ? Soko_Ops_PDF::sheet( $j ) : Soko_Ops_PDF::job_report( $j );
+		} catch ( Throwable $e ) {
+			error_log( 'Soko PDF: ' . $e->getMessage() . ' at ' . basename( $e->getFile() ) . ':' . $e->getLine() ); // phpcs:ignore
+			return self::err( 'The PDF could not be made: ' . $e->getMessage() . ' (' . basename( $e->getFile() ) . ':' . $e->getLine() . ')', 500 );
+		}
+		self::send_pdf( $bytes, ( 'sheet' === $w ? 'Job card ' : 'Job report ' ) . 'JOB-' . $id );
 	}
 
 	public static function delivery_note_pdf( $req ) {

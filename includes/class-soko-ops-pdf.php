@@ -96,8 +96,8 @@ final class Soko_Ops_PDF {
 		}
 		$pdf->Ln();
 		if ( self::$grid ) {
-			$pdf->SetDrawColor( 255, 255, 255 );
-			$pdf->SetLineWidth( 0.2 );
+			$pdf->SetDrawColor( 70, 86, 120 );
+			$pdf->SetLineWidth( 0.1 );
 			$gx = 15;
 			foreach ( array_slice( $w, 0, -1 ) as $cw ) {
 				$gx += $cw;
@@ -131,8 +131,8 @@ final class Soko_Ops_PDF {
 			$pdf->SetY( $y + $h );
 			if ( self::$grid ) {
 				// Lines dark enough to survive an office printer, so every cell reads on paper.
-				$pdf->SetDrawColor( 140, 148, 165 );
-				$pdf->SetLineWidth( 0.25 );
+				$pdf->SetDrawColor( 196, 201, 212 );
+				$pdf->SetLineWidth( 0.1 );
 				$gx = 15;
 				$pdf->Line( $gx, $y, $gx, $y + $h );
 				foreach ( $w as $cw ) {

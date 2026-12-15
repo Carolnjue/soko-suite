@@ -300,7 +300,7 @@ final class Soko_Ops_PDF {
 		$place = trim( implode( ', ', array_unique( array_filter( array_map( 'trim', explode( ',', (string) $j['location'] . ( $c && ! empty( $c['county'] ) ? ',' . $c['county'] : '' ) ) ) ) ) ) );
 		self::pairs( $pdf, array(
 			array( 'To', $c ? $c['name'] : ( ! empty( $sh['client_name'] ) ? $sh['client_name'] : ( $paper ? '______________________________' : '' ) ) ),
-			array( 'Phone', $c ? soko_phone_display( $c['phone'] ) : ( $paper ? '______________________________' : '' ) ),
+			array( 'Phone', $c ? soko_phone_display( $c['phone'] ) : ( ! empty( $sh['client_phone'] ) ? $sh['client_phone'] : ( $paper ? '______________________________' : '' ) ) ),
 			array( 'Location', $place ? $place : ( $paper ? '______________________________' : '' ) ),
 			array( 'Requested by', ! empty( $sh['requested_by'] ) ? $sh['requested_by'] : '' ),
 		) );
@@ -706,7 +706,7 @@ final class Soko_Ops_PDF {
 	/** Petty Cash Surrender: every payment in the period with its M-Pesa code, the cash count, and three sign-offs. */
 	public static function petty_surrender( $s, $rows ) {
 		self::$tight = count( $rows ) > 6;
-		$name = function ( $uid ) { $u = $uid ? get_userdata( (int) $uid ) : null; return $u ? $u->display_name : ''; };
+		$name = function ( $uid ) { if ( ! is_numeric( $uid ) ) { return (string) $uid; } $u = $uid ? get_userdata( (int) $uid ) : null; return $u ? $u->display_name : ''; };
 		$blank = $rows && '' === reset( $rows )['amount']; // a blank form to fill in by hand
 		$dt   = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
 		$pdf  = self::page( 'Petty cash surrender', $blank ? array( 'No. ____________', 'Date submitted ____________' ) : array( 'No. ' . $s['number'], 'Date submitted ' . $dt( $s['date'] ), 'Status: ' . $s['status'] ) );

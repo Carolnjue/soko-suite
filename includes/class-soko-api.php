@@ -169,6 +169,7 @@ final class Soko_API {
 		Soko_Training::routes( self::NS );
 		Soko_Ops::routes( self::NS );
 		Soko_Petty::routes( self::NS );
+		Soko_Forms::routes( self::NS );
 		Soko_Radar::routes( self::NS );
 		Soko_Portal::routes( self::NS );
 		$r = function ( $path, $methods, $cb, $perm ) {

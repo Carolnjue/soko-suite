@@ -90,10 +90,20 @@ final class Soko_Ops_PDF {
 		$pdf->SetFont( 'Helvetica', 'B', min( 8.5, $fs ) );
 		self::rgb( $pdf, self::NAVY, 'fill' );
 		$pdf->SetTextColor( 255, 255, 255 );
+		$hy = $pdf->GetY();
 		foreach ( $head as $i => $c ) {
 			$pdf->Cell( $w[ $i ], 7, self::t( $c ), 0, 0, isset( $al[ $i ] ) ? $al[ $i ] : 'L', true );
 		}
 		$pdf->Ln();
+		if ( self::$grid ) {
+			$pdf->SetDrawColor( 255, 255, 255 );
+			$pdf->SetLineWidth( 0.2 );
+			$gx = 15;
+			foreach ( array_slice( $w, 0, -1 ) as $cw ) {
+				$gx += $cw;
+				$pdf->Line( $gx, $hy, $gx, $hy + 7 );
+			}
+		}
 		$pdf->SetFont( 'Helvetica', '', $fs );
 		$lh = $fs < 9 ? 4.1 : 4.6;
 		self::rgb( $pdf, Soko_PDF::INK );
@@ -119,7 +129,22 @@ final class Soko_Ops_PDF {
 				$x += $w[ $i ];
 			}
 			$pdf->SetY( $y + $h );
-			$pdf->Line( 15, $y + $h, 195, $y + $h );
+			if ( self::$grid ) {
+				// Lines dark enough to survive an office printer, so every cell reads on paper.
+				$pdf->SetDrawColor( 140, 148, 165 );
+				$pdf->SetLineWidth( 0.25 );
+				$gx = 15;
+				$pdf->Line( $gx, $y, $gx, $y + $h );
+				foreach ( $w as $cw ) {
+					$gx += $cw;
+					$pdf->Line( $gx, $y, $gx, $y + $h );
+				}
+				$pdf->Line( 15, $y + $h, 195, $y + $h );
+				$pdf->SetLineWidth( 0.2 );
+				self::rgb( $pdf, self::LINE, 'draw' );
+			} else {
+				$pdf->Line( 15, $y + $h, 195, $y + $h );
+			}
 		}
 		$pdf->Ln( 2 );
 	}
@@ -269,15 +294,20 @@ final class Soko_Ops_PDF {
 	/** The signed job sheet. With an empty sheet it is the printable paper version for sites with no phone. */
 	public static $tight = false;
 
+	/** Full grid (outer border, column and row lines) on tables that are printed and filled in by hand. */
+	public static $grid = false;
+
 	/** Kept to one page where it can be: if it runs over, it is laid out again with tighter spacing. */
 	public static function sheet( $j ) {
 		self::$tight = false;
+		self::$grid  = true;
 		$out = self::sheet_inner( $j, $pages );
 		if ( $pages > 1 ) {
 			self::$tight = true;
 			$out = self::sheet_inner( $j, $pages );
 			self::$tight = false;
 		}
+		self::$grid = false;
 		return $out;
 	}
 
@@ -432,6 +462,7 @@ final class Soko_Ops_PDF {
 
 	/** Customer statement: every charge and payment in the period, the balance, its ageing, and the company stamp. */
 	public static function statement( $c, $from, $to, $rows, $bal, $age ) {
+		self::$grid = true;
 		$blank = '' === $from; // a blank form to fill in by hand
 		$dt  = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : '____________'; };
 		$m   = function ( $n ) { return '' === $n || null === $n ? '' : number_format( (float) $n, 2, '.', ',' ); };
@@ -482,6 +513,7 @@ final class Soko_Ops_PDF {
 		}
 		self::stamp_block( $pdf, 'Thank you for working with us.' );
 		self::$tight = false;
+		self::$grid = false;
 		return $pdf->Output( 'S' );
 	}
 
@@ -705,6 +737,7 @@ final class Soko_Ops_PDF {
 
 	/** Petty Cash Surrender: every payment in the period with its M-Pesa code, the cash count, and three sign-offs. */
 	public static function petty_surrender( $s, $rows ) {
+		self::$grid = true;
 		self::$tight = count( $rows ) > 6;
 		$name = function ( $uid ) { if ( ! is_numeric( $uid ) ) { return (string) $uid; } $u = $uid ? get_userdata( (int) $uid ) : null; return $u ? $u->display_name : ''; };
 		$blank = $rows && '' === reset( $rows )['amount']; // a blank form to fill in by hand
@@ -804,6 +837,7 @@ final class Soko_Ops_PDF {
 		}
 		$pdf->SetY( $y + $bh + 2 );
 		self::$tight = false;
+		self::$grid = false;
 		return $pdf->Output( 'S' );
 	}
 

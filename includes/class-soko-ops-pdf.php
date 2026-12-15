@@ -86,15 +86,16 @@ final class Soko_Ops_PDF {
 	}
 
 	/** A simple table. $w column widths in mm (sum 180), $al alignments. */
-	private static function table( $pdf, $head, $rows, $w, $al = array() ) {
-		$pdf->SetFont( 'Helvetica', 'B', 8.5 );
+	private static function table( $pdf, $head, $rows, $w, $al = array(), $fs = 9 ) {
+		$pdf->SetFont( 'Helvetica', 'B', min( 8.5, $fs ) );
 		self::rgb( $pdf, self::NAVY, 'fill' );
 		$pdf->SetTextColor( 255, 255, 255 );
 		foreach ( $head as $i => $c ) {
 			$pdf->Cell( $w[ $i ], 7, self::t( $c ), 0, 0, isset( $al[ $i ] ) ? $al[ $i ] : 'L', true );
 		}
 		$pdf->Ln();
-		$pdf->SetFont( 'Helvetica', '', 9 );
+		$pdf->SetFont( 'Helvetica', '', $fs );
+		$lh = $fs < 9 ? 4.1 : 4.6;
 		self::rgb( $pdf, Soko_PDF::INK );
 		self::rgb( $pdf, self::LINE, 'draw' );
 		foreach ( $rows as $n => $r ) {
@@ -105,7 +106,7 @@ final class Soko_Ops_PDF {
 			$h = self::$tight ? 5.6 : 6.5;
 			foreach ( $r as $i => $c ) {
 				$lines = max( 1, Soko_PDF::nb_lines( $pdf, $w[ $i ] - 2, self::t( $c ) ) );
-				$h     = max( $h, $lines * 4.6 + ( self::$tight ? 1 : 2 ) );
+				$h     = max( $h, $lines * $lh + ( self::$tight ? 1 : 2 ) );
 			}
 			if ( $n % 2 ) {
 				self::rgb( $pdf, self::TINT, 'fill' );
@@ -114,7 +115,7 @@ final class Soko_Ops_PDF {
 			$x = 15;
 			foreach ( $r as $i => $c ) {
 				$pdf->SetXY( $x + 1, $y + 1 );
-				$pdf->MultiCell( $w[ $i ] - 2, 4.6, self::t( $c ), 0, isset( $al[ $i ] ) ? $al[ $i ] : 'L' );
+				$pdf->MultiCell( $w[ $i ] - 2, $lh, self::t( $c ), 0, isset( $al[ $i ] ) ? $al[ $i ] : 'L' );
 				$x += $w[ $i ];
 			}
 			$pdf->SetY( $y + $h );
@@ -141,12 +142,13 @@ final class Soko_Ops_PDF {
 		return ( file_exists( $f ) && preg_match( '/\.(jpe?g|png)$/i', $f ) ) ? $f : '';
 	}
 
-	private static function img( $pdf, $file, $x, $y, $w, $h ) {
+	private static function img( $pdf, $file, $x, $y, $w, $h, $bg = array( 255, 255, 255 ) ) {
 		try {
 			$sz = @getimagesize( $file ); // phpcs:ignore
 			if ( ! $sz ) {
 				return false;
 			}
+			$file = self::flat( $file, $sz, $bg );
 			$r  = min( $w / $sz[0], $h / $sz[1] );
 			$iw = $sz[0] * $r;
 			$ih = $sz[1] * $r;
@@ -155,6 +157,41 @@ final class Soko_Ops_PDF {
 		} catch ( Exception $e ) {
 			return false;
 		}
+	}
+
+	/**
+	 * The PDF library cannot draw a PNG with a transparent background, and a scanned
+	 * signature or stamp usually is one. Lay it on the colour it will sit on and keep
+	 * the flattened copy, so the picture prints instead of silently going missing.
+	 */
+	private static function flat( $file, $sz, $bg ) {
+		if ( IMAGETYPE_PNG !== $sz[2] || ! function_exists( 'imagecreatefrompng' ) ) {
+			return $file;
+		}
+		$h = @fopen( $file, 'rb' ); // phpcs:ignore
+		if ( ! $h ) {
+			return $file;
+		}
+		$head = fread( $h, 26 ); // phpcs:ignore
+		fclose( $h ); // phpcs:ignore
+		if ( strlen( $head ) < 26 || ord( $head[25] ) < 4 ) {
+			return $file; // no alpha channel: the library reads it as it is
+		}
+		$out = trailingslashit( get_temp_dir() ) . 'soko-flat-' . md5( $file . filemtime( $file ) . implode( ',', $bg ) ) . '.png';
+		if ( file_exists( $out ) ) {
+			return $out;
+		}
+		$src = @imagecreatefrompng( $file ); // phpcs:ignore
+		if ( ! $src ) {
+			return $file;
+		}
+		$dst = imagecreatetruecolor( $sz[0], $sz[1] );
+		imagefill( $dst, 0, 0, imagecolorallocate( $dst, $bg[0], $bg[1], $bg[2] ) );
+		imagecopy( $dst, $src, 0, 0, 0, 0, $sz[0], $sz[1] );
+		imagepng( $dst, $out );
+		imagedestroy( $src );
+		imagedestroy( $dst );
+		return file_exists( $out ) ? $out : $file;
 	}
 
 	private static function photos( $pdf, $list, $label ) {
@@ -362,7 +399,7 @@ final class Soko_Ops_PDF {
 			$pdf->Cell( 12, 4.6, 'Sign:', 0, 0 );
 			$f = $b[3] ? self::local( $b[3] ) : '';
 			if ( $f ) {
-				self::img( $pdf, $f, $x + 15, $sy - 1, $w - 22, $bh - 16 );
+				self::img( $pdf, $f, $x + 15, $sy, $w - 22, $bh - 18, self::TINT );
 			}
 			self::rgb( $pdf, self::LINE, 'draw' );
 			$pdf->Line( $x + 15, $y + $bh - 7, $x + $w - 4, $y + $bh - 7 );
@@ -445,20 +482,26 @@ final class Soko_Ops_PDF {
 	}
 
 	/** Company stamp and authorised signature, for statements, vouchers and the like. */
-	public static function stamp_block( $pdf, $note = '' ) {
+	public static function stamp_block( $pdf, $note = '', $auto = true ) {
 		$h = 30;
 		if ( $pdf->GetY() + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
 			$pdf->AddPage();
 		}
 		$y  = $pdf->GetY() + 2;
 		$s  = Soko_Settings::all();
-		$st = ! empty( $s['company_stamp'] ) ? self::local( $s['company_stamp'] ) : '';
-		$sg = ! empty( $s['jc_signature'] ) ? self::local( $s['jc_signature'] ) : '';
+		// A voucher authorises a payment, so it is signed by hand after approval; only finished
+		// statements carry the printed signature and stamp.
+		$st = $auto && ! empty( $s['company_stamp'] ) ? self::local( $s['company_stamp'] ) : '';
+		$sg = $auto && ! empty( $s['jc_signature'] ) ? self::local( $s['jc_signature'] ) : '';
 		if ( $note ) {
 			$pdf->SetXY( 15, $y );
 			$pdf->SetFont( 'Helvetica', 'B', 9.5 );
 			self::rgb( $pdf, Soko_PDF::BLUE );
 			$pdf->Cell( 90, 5, self::t( $note ), 0, 0 );
+		}
+		if ( ! $auto ) {
+			$pdf->SetY( $y + 8 ); // the sign-off boxes above already carry the approval
+			return;
 		}
 		$pdf->SetXY( 110, $y );
 		$pdf->SetFont( 'Helvetica', 'B', 8.5 );
@@ -650,7 +693,7 @@ final class Soko_Ops_PDF {
 			$pdf->Cell( 52, 5.5, 'Date:', 0, 2 );
 		}
 		$pdf->SetY( $y + $bh + 2 );
-		self::stamp_block( $pdf, $e['receipt'] ? 'Receipt or invoice from the supplier is on file.' : 'Attach the supplier\'s receipt or invoice.' );
+		self::stamp_block( $pdf, $e['receipt'] ? 'Receipt or invoice from the supplier is on file.' : 'Attach the supplier\'s receipt or invoice.', false );
 		return $pdf->Output( 'S' );
 	}
 
@@ -673,11 +716,11 @@ final class Soko_Ops_PDF {
 		$total = 0;
 		foreach ( array_values( $rows ) as $i => $r ) {
 			$what  = $r['description'] . ( $r['job_id'] ? ' (JOB-' . $r['job_id'] . ')' : '' );
-			$lines[] = array( (string) ( $i + 1 ), date_i18n( 'd/m/Y', strtotime( $r['date'] ) ), $r['paid_time'] ? substr( $r['paid_time'], 0, 5 ) : '', $r['reference'], $r['supplier'], $what, $m( $r['amount'] ) );
+			$lines[] = array( (string) ( $i + 1 ), date_i18n( 'd/m/Y', strtotime( $r['date'] ) ), $r['paid_time'] ? date( 'g:i A', strtotime( '2000-01-01 ' . substr( $r['paid_time'], 0, 5 ) ) ) : '', $r['reference'], $r['supplier'], $what, $m( $r['amount'] ) );
 			$total  += (float) $r['amount'];
 		}
 		$pdf->Ln( 1 );
-		self::table( $pdf, array( 'No.', 'Date', 'Time', 'M-Pesa ref', 'Paid to', 'Particulars', 'Amount (KES)' ), $lines, array( 8, 21, 12, 25, 45, 47, 22 ), array( 'C', 'L', 'L', 'L', 'L', 'L', 'R' ) );
+		self::table( $pdf, array( 'No.', 'Date', 'Time', 'M-Pesa ref', 'Paid to', 'Particulars', 'Amount (KES)' ), $lines, array( 7, 18, 16, 25, 42, 50, 22 ), array( 'C', 'L', 'L', 'L', 'L', 'L', 'R' ), 7.5 );
 		// Total, set apart from the lines.
 		$pdf->SetFont( 'Helvetica', 'B', 10 );
 		self::rgb( $pdf, Soko_PDF::INK );
@@ -726,7 +769,7 @@ final class Soko_Ops_PDF {
 			if ( 2 === $i && $b[2] && $stamp ) {
 				$f = self::local( $stamp );
 				if ( $f ) {
-					self::img( $pdf, $f, $x + 30, $y + 2, 26, $bh - 4 );
+					self::img( $pdf, $f, $x + 36, $y + 8, 20, 7.5, self::TINT );
 				}
 			}
 			$pdf->SetXY( $x + 3, $y + 2 );

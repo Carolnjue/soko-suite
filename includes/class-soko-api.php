@@ -2492,19 +2492,45 @@ final class Soko_API {
 		$to   = ! empty( $req['to'] ) ? sanitize_text_field( $req['to'] ) : soko_today();
 		$D    = soko_t( 'docs' );
 		$ev   = array();
+		$cr   = array();
+		$inv  = array(); // open items: each invoice's own unpaid balance, for the ageing
+		$loose = 0;      // credits not tied to an invoice
 		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT d.id, d.type, d.number, d.date, d.total, d.meta, d.parent_id FROM $D d WHERE d.customer_id = %d AND d.type IN ('invoice','credit') AND d.status <> 'void' AND " . Soko_Accounts::confirmed_sql( 'd' ), $c['id'] ), ARRAY_A ) as $d ) { // phpcs:ignore
 			if ( 'invoice' === $d['type'] ) {
 				$ev[] = array( $d['date'], 'Invoice ' . $d['number'], (float) $d['total'], 0 );
+				if ( $d['date'] <= $to ) {
+					$inv[ (int) $d['id'] ] = array( $d['date'], (float) $d['total'] );
+				}
 				$m = soko_json( $d['meta'] );
 				foreach ( isset( $m['refunds'] ) ? (array) $m['refunds'] : array() as $e ) {
 					$ev[] = array( $e['date'], 'Refund on ' . $d['number'] . ( $e['code'] ? ' (' . $e['code'] . ')' : '' ), (float) $e['amount'], 0 );
+					if ( $e['date'] <= $to && isset( $inv[ (int) $d['id'] ] ) ) {
+						$inv[ (int) $d['id'] ][1] += (float) $e['amount'];
+					}
 				}
 			} else {
 				$ev[] = array( $d['date'], 'Credit note ' . $d['number'], 0, (float) $d['total'] );
+				if ( $d['date'] <= $to ) {
+					$cr[] = array( (int) $d['parent_id'], (float) $d['total'] );
+				}
 			}
 		}
-		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT p.received, p.amount, p.method, p.code, d.number FROM ' . soko_t( 'payments' ) . " p JOIN $D d ON d.id = p.doc_id WHERE d.customer_id = %d AND p.status = 'matched'", $c['id'] ), ARRAY_A ) as $p ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT p.received, p.amount, p.method, p.code, d.number, d.id AS doc FROM ' . soko_t( 'payments' ) . " p JOIN $D d ON d.id = p.doc_id WHERE d.customer_id = %d AND p.status = 'matched'", $c['id'] ), ARRAY_A ) as $p ) { // phpcs:ignore
 			$ev[] = array( substr( $p['received'], 0, 10 ), 'Payment for ' . $p['number'] . ( $p['code'] ? ' (' . $p['code'] . ')' : '' ), 0, (float) $p['amount'] );
+			if ( substr( $p['received'], 0, 10 ) <= $to ) {
+				if ( isset( $inv[ (int) $p['doc'] ] ) ) {
+					$inv[ (int) $p['doc'] ][1] -= (float) $p['amount'];
+				} else {
+					$loose += (float) $p['amount'];
+				}
+			}
+		}
+		foreach ( $cr as $x ) {
+			if ( isset( $inv[ $x[0] ] ) ) {
+				$inv[ $x[0] ][1] -= $x[1];
+			} else {
+				$loose += $x[1];
+			}
 		}
 		usort( $ev, function ( $a, $b ) { return strcmp( $a[0], $b[0] ); } );
 		$open = 0;
@@ -2527,23 +2553,21 @@ final class Soko_API {
 			$out[] = array( date_i18n( 'j M Y', strtotime( $e[0] ) ), $e[1], $e[2] ? round( $e[2], 2 ) : '', $e[3] ? round( $e[3], 2 ) : '', round( $bal, 2 ) );
 		}
 		$out[] = array( '', $bal >= 0 ? 'Balance due' : 'In credit', '', '', round( $bal, 2 ), '_b' => 1 );
-		// Ageing: payments and credits settle the oldest charges first; what is left is aged from its date to the statement date.
-		$owed = array();
-		$paid = 0;
-		foreach ( $ev as $e ) {
-			if ( $e[0] > $to ) {
-				continue;
+		// Ageing by open item: each invoice is aged on what is still unpaid on it. Money paid or
+		// credited against a named invoice clears that invoice; anything not tied to one clears
+		// the oldest invoices first, and an overpaid invoice passes its extra on the same way.
+		uasort( $inv, function ( $a, $b ) { return strcmp( $a[0], $b[0] ); } );
+		foreach ( $inv as $k => $o ) {
+			if ( $o[1] < 0 ) {
+				$loose     -= $o[1];
+				$inv[ $k ][1] = 0;
 			}
-			if ( $e[2] > 0 ) {
-				$owed[] = array( $e[0], (float) $e[2] );
-			}
-			$paid += (float) $e[3];
 		}
 		$age = array( 'current' => 0, 'd30' => 0, 'd60' => 0, 'd90' => 0, 'd120' => 0 );
-		foreach ( $owed as $o ) {
-			$use   = min( $paid, $o[1] );
-			$paid -= $use;
-			$left  = $o[1] - $use;
+		foreach ( $inv as $o ) {
+			$use    = min( $loose, $o[1] );
+			$loose -= $use;
+			$left   = $o[1] - $use;
 			if ( $left <= 0.005 ) {
 				continue;
 			}

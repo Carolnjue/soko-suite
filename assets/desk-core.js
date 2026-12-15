@@ -331,7 +331,7 @@
       K.setBadge('crm', c.leads);
       K.setBadge('compliance', c.etims + c.licences);
       K.setBadge('stock', c.low);
-      K.setBadge('expenses', c.claims);
+      K.setBadge('expenses', (+c.claims || 0) + (+c.petty || 0));
       K.setBadge('tickets', c.tickets);
       K.setBadge('equipment', c.tools);
       K.fillTabCounts();

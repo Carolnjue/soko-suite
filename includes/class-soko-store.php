@@ -45,7 +45,7 @@ final class Soko_Store {
 		add_rewrite_rule( '^shop/?$', $q . 'shop', 'top' );
 		add_rewrite_rule( '^shop/([^/]+)/?$', $q . 'shop&soko_arg=$matches[1]', 'top' );
 		add_rewrite_rule( '^product/([^/]+)/?$', $q . 'product&soko_arg=$matches[1]', 'top' );
-		foreach ( array( 'planner', 'cart', 'checkout', 'track', 'installation', 'quote', 'account' ) as $r ) {
+		foreach ( array( 'planner', 'cart', 'checkout', 'track', 'installation', 'quote', 'account', 'verify' ) as $r ) {
 			add_rewrite_rule( '^' . $r . '/?$', $q . $r, 'top' );
 		}
 		add_rewrite_rule( '^blog/?$', $q . 'blog', 'top' );
@@ -187,6 +187,12 @@ final class Soko_Store {
 				self::$noindex = true;
 				header( 'X-Robots-Tag: noindex, nofollow' );
 				Soko_Portal::account_page();
+				break;
+			case 'verify':
+				self::$title   = 'Check a job card | ' . soko_setting( 'business' );
+				self::$noindex = true;
+				header( 'X-Robots-Tag: noindex, nofollow' );
+				Soko_Ops::verify_page( isset( $_GET['c'] ) ? sanitize_text_field( wp_unslash( $_GET['c'] ) ) : '' ); // phpcs:ignore
 				break;
 			case 'installation':
 				self::$title   = 'Your installation | ' . soko_setting( 'business' );

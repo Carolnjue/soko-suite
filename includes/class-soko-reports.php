@@ -483,7 +483,8 @@ final class Soko_Reports {
 				break;
 
 			case 'expenses':
-				$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $E WHERE date BETWEEN %s AND %s ORDER BY date DESC", $from, $to ), ARRAY_A ); // phpcs:ignore
+				// Only what is in the books: claims and petty cash payments count once approved.
+				$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $E WHERE date BETWEEN %s AND %s AND status NOT IN ('Draft','Submitted','Rejected') ORDER BY date DESC", $from, $to ), ARRAY_A ); // phpcs:ignore
 				$by    = array();
 				$asset = 0;
 				$vat   = 0;

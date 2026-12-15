@@ -168,6 +168,7 @@ final class Soko_API {
 	public static function routes() {
 		Soko_Training::routes( self::NS );
 		Soko_Ops::routes( self::NS );
+		Soko_Petty::routes( self::NS );
 		Soko_Radar::routes( self::NS );
 		Soko_Portal::routes( self::NS );
 		$r = function ( $path, $methods, $cb, $perm ) {
@@ -931,6 +932,9 @@ final class Soko_API {
 			if ( $old && $old['date'] && ( $lk = Soko_Accounts::locked( $old['date'] ) ) ) { // phpcs:ignore
 				return $lk;
 			}
+			if ( $old && 'Petty cash' === $old['method'] ) {
+				return new WP_Error( 'soko', 'This is a petty cash payment. Change it under Expenses, Petty cash, before it is surrendered.', array( 'status' => 400 ) );
+			}
 			$billpaid = $old ? (float) ( Soko_Accounts::po_paid_asat( '2999-12-31' )[ 'EXP-' . $id ] ?? 0 ) : 0;
 			if ( $billpaid > 0.005 ) {
 				if ( isset( $b['amount'] ) && (float) $b['amount'] + 0.005 < $billpaid ) {
@@ -1111,6 +1115,9 @@ final class Soko_API {
 			}
 			if ( Soko_Accounts::is_reconciled( 'expense', $id ) ) {
 				return new WP_Error( 'soko', 'This expense is ticked in a bank reconciliation. Untick it there first.', array( 'status' => 400 ) );
+			}
+			if ( 'Petty cash' === $wpdb->get_var( $wpdb->prepare( 'SELECT method FROM ' . soko_t( 'expenses' ) . ' WHERE id = %d', $id ) ) ) { // phpcs:ignore
+				return new WP_Error( 'soko', 'This is a petty cash payment. Remove it under Expenses, Petty cash, before it is surrendered.', array( 'status' => 400 ) );
 			}
 			if ( (float) ( Soko_Accounts::po_paid_asat( '2999-12-31' )[ 'EXP-' . $id ] ?? 0 ) > 0.005 ) {
 				return new WP_Error( 'soko', 'Payments have been recorded on this bill, so it cannot be deleted.', array( 'status' => 400 ) );
@@ -2162,7 +2169,7 @@ final class Soko_API {
 		self::send_file( Soko_PDF::doc( $d ), 'application/pdf', $d['number'] . '.pdf', ! empty( $req['download'] ) );
 	}
 
-	private static function send_file( $body, $mime, $name, $download = true ) {
+	public static function send_file( $body, $mime, $name, $download = true ) {
 		nocache_headers();
 		header( 'Content-Type: ' . $mime );
 		header( 'Content-Disposition: ' . ( $download ? 'attachment' : 'inline' ) . '; filename="' . $name . '"' );
@@ -2520,15 +2527,41 @@ final class Soko_API {
 			$out[] = array( date_i18n( 'j M Y', strtotime( $e[0] ) ), $e[1], $e[2] ? round( $e[2], 2 ) : '', $e[3] ? round( $e[3], 2 ) : '', round( $bal, 2 ) );
 		}
 		$out[] = array( '', $bal >= 0 ? 'Balance due' : 'In credit', '', '', round( $bal, 2 ), '_b' => 1 );
+		// Ageing: payments and credits settle the oldest charges first; what is left is aged from its date to the statement date.
+		$owed = array();
+		$paid = 0;
+		foreach ( $ev as $e ) {
+			if ( $e[0] > $to ) {
+				continue;
+			}
+			if ( $e[2] > 0 ) {
+				$owed[] = array( $e[0], (float) $e[2] );
+			}
+			$paid += (float) $e[3];
+		}
+		$age = array( 'current' => 0, 'd30' => 0, 'd60' => 0, 'd90' => 0, 'd120' => 0 );
+		foreach ( $owed as $o ) {
+			$use   = min( $paid, $o[1] );
+			$paid -= $use;
+			$left  = $o[1] - $use;
+			if ( $left <= 0.005 ) {
+				continue;
+			}
+			$days = (int) floor( ( strtotime( $to ) - strtotime( $o[0] ) ) / DAY_IN_SECONDS );
+			$k    = $days <= 30 ? 'current' : ( $days <= 60 ? 'd30' : ( $days <= 90 ? 'd60' : ( $days <= 120 ? 'd90' : 'd120' ) ) );
+			$age[ $k ] += $left;
+		}
+		$age = array_map( function ( $v ) { return round( $v, 2 ); }, $age );
 		$title = 'Statement for ' . $c['name'];
 		$per   = date_i18n( 'j M Y', strtotime( $from ) ) . ' to ' . date_i18n( 'j M Y', strtotime( $to ) );
 		$secs  = array( array( 'title' => 'Account activity', 'head' => array( 'Date', 'Details', 'Charged', 'Paid or credited', 'Balance' ), 'rows' => $out, 'widths' => array( 26, 74, 26, 30, 24 ) ) );
 		$kpis  = array( array( $bal >= 0 ? 'Balance due' : 'In credit', soko_money( abs( $bal ) ) ), array( 'Phone', soko_phone_display( $c['phone'] ) ) );
+		$secs[] = array( 'title' => 'Ageing of the balance', 'head' => array( '0–30 days', '31–60 days', '61–90 days', '91–120 days', 'Over 120 days' ), 'rows' => array( array( $age['current'], $age['d30'], $age['d60'], $age['d90'], $age['d120'] ) ), 'widths' => array( 36, 36, 36, 36, 36 ) );
 		if ( 'pdf' === $req['format'] ) {
 			soko_log( 'Statement for ' . $c['name'], 'customer', $c['id'] );
-			self::send_file( Soko_PDF::report( $title, $per, $secs, $kpis ), 'application/pdf', sanitize_file_name( 'statement-' . $c['name'] . '-' . $to ) . '.pdf', true );
+			self::send_file( Soko_Ops_PDF::statement( $c, $from, $to, $out, $bal, $age ), 'application/pdf', sanitize_file_name( 'statement-' . $c['name'] . '-' . $to ) . '.pdf', true );
 		}
-		return array( 'title' => $title, 'period' => $per, 'sections' => $secs, 'kpis' => $kpis, 'balance' => round( $bal, 2 ) );
+		return array( 'title' => $title, 'period' => $per, 'sections' => $secs, 'kpis' => $kpis, 'balance' => round( $bal, 2 ), 'ageing' => $age );
 	}
 
 	/** Depreciation: spread the cost of equipment and vehicles over their working life (straight line, by month). */
@@ -3543,7 +3576,8 @@ final class Soko_API {
 			'unmatched' => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'payments' ) . " WHERE status = 'unmatched'" ),
 			'low'       => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'products' ) . " WHERE kind = 'product' AND reorder > 0 AND stock <= reorder" ),
 			'ordered'   => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'purchases' ) . " WHERE status = 'ordered'" ),
-			'claims'    => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'expenses' ) . " WHERE status = 'Submitted'" ),
+			'claims'    => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'expenses' ) . " WHERE status = 'Submitted' AND method <> 'Petty cash'" ),
+			'petty'     => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'petty' ) . " WHERE kind = 'surrender' AND status = 'Submitted'" ),
 			'tickets'   => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'tickets' ) . " WHERE status NOT IN ('Fixed','Closed')" ),
 			'tools'     => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'equipment' ) . " WHERE holder <> '' AND due IS NOT NULL AND due < '$now'" ),
 			'leads'     => $n( 'SELECT COUNT(*) FROM ' . soko_t( 'leads' ) . " WHERE stage = 'New'" ),

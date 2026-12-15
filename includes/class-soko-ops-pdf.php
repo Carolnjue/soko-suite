@@ -104,7 +104,7 @@ final class Soko_Ops_PDF {
 			$y = $pdf->GetY();
 			$h = self::$tight ? 5.6 : 6.5;
 			foreach ( $r as $i => $c ) {
-				$lines = max( 1, (int) ceil( $pdf->GetStringWidth( self::t( $c ) ) / max( 1, $w[ $i ] - 3 ) ) );
+				$lines = max( 1, Soko_PDF::nb_lines( $pdf, $w[ $i ] - 2, self::t( $c ) ) );
 				$h     = max( $h, $lines * 4.6 + ( self::$tight ? 1 : 2 ) );
 			}
 			if ( $n % 2 ) {
@@ -124,10 +124,10 @@ final class Soko_Ops_PDF {
 	}
 
 	private static function para( $pdf, $text, $size = 9.5 ) {
-		$pdf->SetFont( 'Helvetica', '', $size );
+		$pdf->SetFont( 'Helvetica', '', self::$tight ? min( $size, 9 ) : $size );
 		self::rgb( $pdf, Soko_PDF::INK );
-		$pdf->MultiCell( 180, 5, self::t( $text ), 0, 'L' );
-		$pdf->Ln( 1 );
+		$pdf->MultiCell( 180, self::$tight ? 4.4 : 5, self::t( $text ), 0, 'L' );
+		$pdf->Ln( self::$tight ? 0.5 : 1 );
 	}
 
 	/** Local path for an uploads URL (photos, signatures), or '' if it is not a JPEG/PNG we can read. */
@@ -245,121 +245,505 @@ final class Soko_Ops_PDF {
 	}
 
 	private static function sheet_inner( $j, &$pages ) {
-		$sh  = is_array( $j['sheet'] ) ? $j['sheet'] : array();
-		$c   = self::customer( $j );
-		$pdf = self::page( 'Job card', array( 'Job card no. JOB-' . $j['id'], 'Date ' . date_i18n( 'j M Y', strtotime( $j['date'] ? $j['date'] : soko_today() ) ) ) );
+		$sh    = is_array( $j['sheet'] ) ? $j['sheet'] : array();
+		$c     = self::customer( $j );
+		$paper = empty( $sh['signed_at'] ) && empty( $sh['work'] ) && empty( $sh['site_desc'] );
+		$dt    = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
+		$start = ! empty( $sh['started'] ) ? $sh['started'] : ( ! empty( $sh['arrived'] ) ? substr( $sh['arrived'], 0, 10 ) : '' );
+		$comm  = ! empty( $sh['commissioned'] ) ? $sh['commissioned'] : '';
+		$done  = ! empty( $sh['completed_on'] ) ? $sh['completed_on'] : (string) $j['completed'];
+		$right = array( 'System installation and commissioning', 'Job card no. JOB-' . $j['id'], 'Date ' . $dt( $done ? $done : ( $j['date'] ? $j['date'] : soko_today() ) ) );
+		$right[] = 'Installation started: ' . ( $start ? $dt( $start ) : '____________' );
+		$right[] = 'Commissioned: ' . ( $comm ? $dt( $comm ) : '____________' );
+		$pdf = self::page( 'Job card', $right );
+
+		// Who the work was done for.
+		$place = trim( implode( ', ', array_unique( array_filter( array_map( 'trim', explode( ',', (string) $j['location'] . ( $c && ! empty( $c['county'] ) ? ',' . $c['county'] : '' ) ) ) ) ) ) );
 		self::pairs( $pdf, array(
-			array( 'Client', $c ? $c['name'] : '' ),
+			array( 'To', $c ? $c['name'] : ( ! empty( $sh['client_name'] ) ? $sh['client_name'] : ( $paper ? '______________________________' : '' ) ) ),
 			array( 'Phone', $c ? soko_phone_display( $c['phone'] ) : '' ),
-			array( 'Site', $j['location'] ),
-			array( 'System', trim( $j['title'] . ( $j['size'] && false === stripos( $j['title'], trim( $j['size'] ) ) ? ', ' . $j['size'] : '' ) ) ),
-			array( 'Technicians', $j['techs'] ),
-			array( 'Requested by', ! empty( $sh['requested_by'] ) ? $sh['requested_by'] : ( empty( $sh['signed_at'] ) ? '______________________________' : '' ) ),
-			array( 'Arrived on site', ! empty( $sh['arrived'] ) ? date_i18n( 'j M Y H:i', strtotime( $sh['arrived'] ) ) : '' ),
+			array( 'Location', $place ? $place : ( $paper ? '______________________________' : '' ) ),
+			array( 'Requested by', ! empty( $sh['requested_by'] ) ? $sh['requested_by'] : '' ),
 		) );
-		self::h( $pdf, 'Work description' );
-		if ( ! empty( $sh['work'] ) ) {
-			self::para( $pdf, $sh['work'] );
-		} else {
-			self::rgb( $pdf, self::LINE, 'draw' );
-			for ( $i = 0; $i < ( self::$tight ? 2 : 4 ); $i++ ) {
-				$pdf->Ln( self::$tight ? 6 : 6.5 );
-				$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
+
+		// One row a reader takes in at a glance: who, what, when finished, and its state.
+		$label = ! empty( $sh['job_label'] ) ? $sh['job_label'] : trim( preg_replace( '/\s*·\s*(INV|QUO|Q)-?\d+\s*$/u', '', (string) $j['title'] ) . ( $j['size'] && false === stripos( $j['title'], trim( $j['size'] ) ) ? ', ' . $j['size'] : '' ) );
+		$state = ! empty( $sh['condition'] ) ? $sh['condition'] : ( $paper ? '' : '' );
+		$pdf->Ln( 1 );
+		self::table( $pdf, array( 'Technicians', 'Job', 'Completed on', 'Status' ), array( array( $j['techs'] ? $j['techs'] : ( $paper ? ' ' : '' ), $label, $done ? $dt( $done ) : '', $state ) ), array( 48, 66, 30, 36 ), array( 'L', 'L', 'L', 'L' ) );
+
+		$block = function ( $title, $text, $lines ) use ( $pdf, $paper ) {
+			if ( '' === trim( (string) $text ) && ! $paper ) {
+				return;
 			}
-			$pdf->Ln( 3 );
-		}
-		$done  = array_map( 'strval', (array) soko_json( $j['checklist'] ) );
-		$items = (array) soko_setting( 'checklist', array() );
-		if ( $done ) {
-			// Two items per row, so the card stays on one page.
-			$rows  = array();
-			$items = array_values( $items );
-			for ( $k = 0; $k < count( $items ); $k += 2 ) {
-				$a = $items[ $k ];
-				$b = isset( $items[ $k + 1 ] ) ? $items[ $k + 1 ] : '';
-				$rows[] = array( $a, in_array( (string) $a, $done, true ) ? 'Done' : '', $b, '' !== $b && in_array( (string) $b, $done, true ) ? 'Done' : '' );
+			self::h( $pdf, $title );
+			if ( '' !== trim( (string) $text ) ) {
+				self::para( $pdf, $text );
+			} else {
+				self::rgb( $pdf, self::LINE, 'draw' );
+				for ( $i = 0; $i < ( self::$tight ? max( 1, $lines - 1 ) : $lines ); $i++ ) {
+					$pdf->Ln( 6.2 );
+					$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
+				}
+				$pdf->Ln( 2 );
 			}
-			if ( $rows ) {
-				self::h( $pdf, 'Checklist' );
-				self::table( $pdf, array( 'Item', 'Done', 'Item', 'Done' ), $rows, array( 70, 20, 70, 20 ), array( 'L', 'C', 'L', 'C' ) );
-			}
-		}
+		};
+		$block( 'Site description', isset( $sh['site_desc'] ) ? $sh['site_desc'] : '', 2 );
+		$block( 'Job description and remarks', isset( $sh['work'] ) ? $sh['work'] : '', 4 );
+		$block( 'Solution', isset( $sh['solution'] ) ? $sh['solution'] : '', 2 );
+
 		$ser = isset( $sh['serials'] ) ? (array) $sh['serials'] : array();
 		$rd  = isset( $sh['readings'] ) ? (array) $sh['readings'] : array();
-		if ( ! $ser && ! $rd ) {
-			// Paper version: both lists side by side, to be filled in by hand.
+		if ( $ser || $rd ) {
+			// Serial numbers and handover readings side by side, so the card stays on one page.
 			self::h( $pdf, 'Serial numbers and test readings' );
-			self::table( $pdf, array( 'Item', 'Serial number', 'Check at handover', 'Reading' ), array( array( 'Inverter', '', 'Battery state of charge', '' ), array( 'Batteries', '', 'Inverter settings, earthing', '' ), array( 'Panels', '', 'PV voltage / current', '' ) ), array( 26, 64, 50, 40 ) );
-		} else {
-			self::h( $pdf, 'Serial numbers' );
-			self::table( $pdf, array( 'Item', 'Serial number' ), array_map( function ( $r ) { return array( $r['item'], $r['value'] ); }, $ser ), array( 80, 100 ) );
-			if ( $rd ) {
-				self::h( $pdf, 'Test readings at handover' );
-				self::table( $pdf, array( 'Check', 'Reading' ), array_map( function ( $r ) { return array( $r['item'], $r['value'] ); }, $rd ), array( 80, 100 ) );
-			}
-		}
-		$held = Soko_Ops::held( (int) $j['id'] );
-		if ( $held ) {
-			self::h( $pdf, 'Materials used' );
 			$rows = array();
-			foreach ( $held as $h ) {
-				$rows[] = array( $h['name'], soko_num( $h['issued'] ), soko_num( $h['returned'] ), soko_num( $h['qty'] ) );
+			for ( $i = 0; $i < max( count( $ser ), count( $rd ) ); $i++ ) {
+				$rows[] = array( isset( $ser[ $i ] ) ? $ser[ $i ]['item'] : '', isset( $ser[ $i ] ) ? $ser[ $i ]['value'] : '', isset( $rd[ $i ] ) ? $rd[ $i ]['item'] : '', isset( $rd[ $i ] ) ? $rd[ $i ]['value'] : '' );
 			}
-			self::table( $pdf, array( 'Item', 'Issued', 'Returned', 'Used' ), $rows, array( 105, 25, 25, 25 ), array( 'L', 'R', 'R', 'R' ) );
+			self::table( $pdf, array( 'Item', 'Serial number', 'Check at handover', 'Reading' ), $rows, array( 34, 56, 50, 40 ) );
+		} elseif ( $paper ) {
+			self::h( $pdf, 'Serial numbers and test readings' );
+			self::table( $pdf, array( 'Item', 'Serial number', 'Check at handover', 'Reading' ), array( array( 'Inverter', '', 'Battery state of charge', '' ), array( 'Batteries', '', 'Earthing and protection', '' ), array( 'Panels', '', 'PV voltage / current', '' ) ), array( 34, 56, 50, 40 ) );
 		}
-		self::photos( $pdf, isset( $sh['before'] ) ? $sh['before'] : array(), 'Before' );
-		self::photos( $pdf, isset( $sh['after'] ) ? $sh['after'] : array(), 'After' );
-		$paper = empty( $sh['signed_at'] );
-		if ( ! empty( $sh['comment'] ) || $paper ) {
-			self::h( $pdf, 'Client comment' );
+
+		// Warranty, then the statement both sides sign under.
+		$war = ! empty( $sh['warranty_note'] ) ? $sh['warranty_note'] : Soko_Ops::warranty_text( $j );
+		if ( $war ) {
+			$pdf->Ln( 1.5 );
+			$pdf->SetFont( 'Helvetica', 'B', 9.5 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Write( 4.8, self::t( 'Warranty: ' ) );
+			$pdf->SetFont( 'Helvetica', '', 9.5 );
+			$pdf->Write( 4.8, self::t( ucfirst( $war ) . '.' ) );
+			$pdf->Ln( 6 );
 		}
 		if ( ! empty( $sh['comment'] ) ) {
-			self::para( $pdf, $sh['comment'] );
-		} elseif ( $paper ) {
-			self::rgb( $pdf, self::LINE, 'draw' );
-			for ( $i = 0; $i < ( self::$tight ? 1 : 2 ); $i++ ) {
-				$pdf->Ln( self::$tight ? 6 : 6.5 );
-				$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
-			}
-			$pdf->Ln( 3 );
+			$pdf->SetFont( 'Helvetica', 'I', 9 );
+			self::rgb( $pdf, Soko_PDF::SOFT );
+			$pdf->MultiCell( 180, 4.6, self::t( 'Client comment: ' . $sh['comment'] ), 0, 'L' );
+			$pdf->Ln( 1 );
 		}
-		self::signatures( $pdf, $sh );
-		self::paylines( $pdf );
+		self::signoff( $pdf, $j, $sh, $c, $state );
 		$pages = $pdf->PageNo();
 		return $pdf->Output( 'S' );
 	}
 
-	/** Bank and paybill, as on the office's own job card. */
-	private static function paylines( $pdf ) {
-		$b  = (array) soko_setting( 'bank', array() );
-		$ln = array();
-		if ( ! empty( $b['account'] ) ) {
-			$ln[] = 'Bank: ' . $b['name'] . '  ·  Account name: ' . $b['account_name'] . '  ·  Account no. ' . $b['account'];
+	/** The two sign-off blocks (company signatory and client), with the check QR beside them. */
+	private static function signoff( $pdf, $j, $sh, $c, $state ) {
+		$bh  = self::$tight ? 22 : 27;
+		$vq  = ! empty( $sh['vcode'] );
+		if ( $pdf->GetY() + ( self::$tight ? 7.5 : 10 ) + $bh + ( $vq ? 5.5 : 2 ) > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
+			$pdf->AddPage();
 		}
-		if ( ! empty( $b['paybill'] ) ) {
-			$ln[] = 'M-Pesa Paybill: ' . $b['paybill'] . ( ! empty( $b['paybill_account'] ) ? '  ·  Account no. ' . $b['paybill_account'] : '' );
-		}
-		if ( ! $ln ) {
-			return;
-		}
-		// Sits just above the certification strip, as on the paper card, without starting a new page.
-		$top = $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) - 4.6 * count( $ln ) - 1;
-		if ( $pdf->GetY() > $top ) {
-			// Tight on space: close up under the signatures if the lines still clear the strip.
-			if ( $pdf->GetY() + 4.2 * count( $ln ) <= $pdf->GetPageHeight() - ( $pdf->certs ? 46 : 19 ) ) {
-				$top = $pdf->GetY();
-			} else {
-				$pdf->AddPage();
+		$line = in_array( $state, array( '', 'Tested working', 'Working' ), true ) ? 'System installation completed, tested and commissioned' : 'Job status at handover: ' . $state;
+		self::h( $pdf, $line );
+		$y      = $pdf->GetY();
+		$s      = Soko_Settings::all();
+		$cname  = ! empty( $sh['client_name'] ) ? $sh['client_name'] : ( $c ? $c['name'] : '' );
+		$w      = $vq ? 78 : 88;
+		$blocks = array(
+			array( 'For ' . $s['legal_name'], ! empty( $sh['dss_name'] ) ? $sh['dss_name'] : (string) soko_setting( 'jc_signatory', '' ), ! empty( $sh['dss_title'] ) ? $sh['dss_title'] : (string) soko_setting( 'jc_signatory_title', 'Technical Director' ), ! empty( $sh['dss_at'] ) && ! empty( $sh['dss_sig'] ) ? $sh['dss_sig'] : '', ! empty( $sh['dss_at'] ) ? $sh['dss_at'] : '' ),
+			array( 'For the client' . ( $cname ? ', ' . $cname : '' ), ! empty( $sh['signed_at'] ) ? $cname : '', '', ! empty( $sh['client_sig'] ) ? $sh['client_sig'] : '', ! empty( $sh['signed_at'] ) ? $sh['signed_at'] : '' ),
+		);
+		foreach ( $blocks as $i => $b ) {
+			$x = 15 + $i * ( $w + 4 );
+			self::rgb( $pdf, self::TINT, 'fill' );
+			self::rgb( $pdf, self::LINE, 'draw' );
+			$pdf->Rect( $x, $y, $w, $bh, 'DF' );
+			$pdf->SetXY( $x + 3, $y + 2 );
+			$pdf->SetFont( 'Helvetica', 'B', 8 );
+			self::rgb( $pdf, Soko_PDF::BLUE );
+			$pdf->Cell( $w - 6, 4, self::t( strtoupper( $b[0] ) ), 0, 2 );
+			$pdf->SetFont( 'Helvetica', '', 8.5 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Cell( $w - 6, 4.6, self::t( 'Name: ' . ( $b[1] ? $b[1] . ( $b[2] ? ', ' . $b[2] : '' ) : '' ) ), 0, 2 );
+			$sy = $pdf->GetY();
+			$pdf->Cell( 12, 4.6, 'Sign:', 0, 0 );
+			$f = $b[3] ? self::local( $b[3] ) : '';
+			if ( $f ) {
+				self::img( $pdf, $f, $x + 15, $sy - 1, $w - 22, $bh - 16 );
 			}
+			self::rgb( $pdf, self::LINE, 'draw' );
+			$pdf->Line( $x + 15, $y + $bh - 7, $x + $w - 4, $y + $bh - 7 );
+			$pdf->SetXY( $x + 3, $y + $bh - 5.8 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Cell( $w - 6, 4.6, self::t( 'Date: ' . ( $b[4] ? date_i18n( 'j M Y', strtotime( $b[4] ) ) : '' ) ), 0, 0 );
 		}
-		$pdf->SetAutoPageBreak( false );
-		$pdf->SetY( $top );
+		if ( $vq ) {
+			// QR to the public check page, with its code under it.
+			$qs = min( 20, $bh - 6 );
+			$qx = 195 - $qs;
+			Soko_QR::draw( $pdf, home_url( '/verify/?c=' . $sh['vcode'] ), $qx, $y, $qs );
+			$pdf->SetXY( $qx - 3, $y + $qs + 0.6 );
+			$pdf->SetFont( 'Helvetica', 'B', 6 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Cell( 195 - $qx + 3, 3, self::t( implode( '-', str_split( $sh['vcode'], 4 ) ) ), 0, 0, 'R' );
+			$pdf->SetXY( 15, $y + $bh + 1 );
+			$pdf->SetFont( 'Helvetica', '', 8 );
+			self::rgb( $pdf, Soko_PDF::SOFT );
+			$pdf->Cell( 180, 4, self::t( 'To check this job card is genuine, scan the code or enter it at ' . preg_replace( '#^https?://#', '', home_url( '/verify/' ) ) . ( ! empty( $sh['fp'] ) ? '. Fingerprint ' . $sh['fp'] . '.' : '. The fingerprint is added once both sides have signed.' ) ), 0, 1 );
+			$pdf->SetY( $y + $bh + 5.5 );
+		} else {
+			$pdf->SetY( $y + $bh + 2 );
+		}
+	}
+
+	/* ------------------------------------------------------------ statement of account */
+
+	/** Customer statement: every charge and payment in the period, the balance, its ageing, and the company stamp. */
+	public static function statement( $c, $from, $to, $rows, $bal, $age ) {
+		$dt  = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
+		$m   = function ( $n ) { return '' === $n || null === $n ? '' : number_format( (float) $n, 2, '.', ',' ); };
+		self::$tight = count( $rows ) > 14;
+		$pdf = self::page( 'Statement of account', array( 'Date ' . $dt( $to ), 'Period ' . $dt( $from ) . ' to ' . $dt( $to ), 'Amounts in KES' ) );
+		$addr = trim( implode( ', ', array_unique( array_filter( array( isset( $c['address'] ) ? trim( $c['address'] ) : '', isset( $c['county'] ) ? trim( $c['county'] ) : '' ) ) ) ) );
+		self::pairs( $pdf, array(
+			array( 'Statement for', $c['name'] ),
+			array( 'Phone', soko_phone_display( $c['phone'] ) ),
+			array( 'Address', $addr ),
+			array( 'KRA PIN', isset( $c['kra_pin'] ) ? $c['kra_pin'] : '' ),
+		) );
+		$lines = array();
+		foreach ( $rows as $r ) {
+			$lines[] = array( $r[0], $r[1], $m( $r[2] ), $m( $r[3] ), $m( $r[4] ) );
+		}
+		$last = array_pop( $lines );
+		$pdf->Ln( 1 );
+		self::table( $pdf, array( 'Date', 'Details', 'Charged', 'Paid or credited', 'Balance' ), $lines, array( 26, 74, 26, 28, 26 ), array( 'L', 'L', 'R', 'R', 'R' ) );
+		// Balance due, set apart.
+		$pdf->SetFont( 'Helvetica', 'B', 11 );
+		self::rgb( $pdf, Soko_PDF::INK );
+		$pdf->Cell( 95, 8, '', 0, 0 );
+		$pdf->Cell( 40, 8, self::t( $bal >= 0 ? 'Balance due' : 'In credit' ), 0, 0, 'R' );
+		$pdf->Cell( 45, 8, self::t( 'KES ' . $m( abs( $bal ) ) ), 0, 1, 'R' );
+		self::rgb( $pdf, Soko_PDF::BLUE, 'draw' );
+		$pdf->Line( 120, $pdf->GetY(), 195, $pdf->GetY() );
+		$pdf->Ln( 2 );
+
+		self::h( $pdf, 'Ageing of the balance' );
+		self::table( $pdf, array( '0–30 days', '31–60 days', '61–90 days', '91–120 days', 'Over 120 days' ), array( array( $m( $age['current'] ), $m( $age['d30'] ), $m( $age['d60'] ), $m( $age['d90'] ), $m( $age['d120'] ) ) ), array( 36, 36, 36, 36, 36 ), array( 'R', 'R', 'R', 'R', 'R' ) );
+
+		// How to pay.
+		$b  = (array) soko_setting( 'bank', array() );
+		$pl = array();
+		if ( ! empty( $b['paybill'] ) ) {
+			$pl[] = 'M-Pesa Paybill ' . $b['paybill'] . ( ! empty( $b['paybill_account'] ) ? ', account no. ' . $b['paybill_account'] : '' );
+		}
+		if ( ! empty( $b['account'] ) ) {
+			$pl[] = 'Bank: ' . $b['name'] . ( ! empty( $b['branch'] ) ? ', ' . $b['branch'] . ' branch' : '' ) . ', ' . $b['account_name'] . ', account no. ' . $b['account'];
+		}
+		if ( $pl && $bal > 0.5 ) {
+			$pdf->SetFont( 'Helvetica', '', 9 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->MultiCell( 180, 4.8, self::t( 'How to pay: ' . implode( '. ', $pl ) . '.' ), 0, 'L' );
+			$pdf->Ln( 1 );
+		}
+		self::stamp_block( $pdf, 'Thank you for working with us.' );
+		self::$tight = false;
+		return $pdf->Output( 'S' );
+	}
+
+	/** Company stamp and authorised signature, for statements, vouchers and the like. */
+	public static function stamp_block( $pdf, $note = '' ) {
+		$h = 30;
+		if ( $pdf->GetY() + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
+			$pdf->AddPage();
+		}
+		$y  = $pdf->GetY() + 2;
+		$s  = Soko_Settings::all();
+		$st = ! empty( $s['company_stamp'] ) ? self::local( $s['company_stamp'] ) : '';
+		$sg = ! empty( $s['jc_signature'] ) ? self::local( $s['jc_signature'] ) : '';
+		if ( $note ) {
+			$pdf->SetXY( 15, $y );
+			$pdf->SetFont( 'Helvetica', 'B', 9.5 );
+			self::rgb( $pdf, Soko_PDF::BLUE );
+			$pdf->Cell( 90, 5, self::t( $note ), 0, 0 );
+		}
+		$pdf->SetXY( 110, $y );
 		$pdf->SetFont( 'Helvetica', 'B', 8.5 );
 		self::rgb( $pdf, Soko_PDF::INK );
-		foreach ( $ln as $l ) {
-			$pdf->Cell( 180, 4.6, self::t( $l ), 0, 1, 'C' );
+		$pdf->Cell( 85, 4.5, self::t( 'For ' . $s['legal_name'] ), 0, 2 );
+		if ( $sg ) {
+			self::img( $pdf, $sg, 110, $y + 5, 40, 14 );
 		}
-		$pdf->SetAutoPageBreak( true, $pdf->certs ? 47 : 20 );
+		if ( $st ) {
+			self::img( $pdf, $st, 155, $y + 1, 40, 26 );
+		}
+		self::rgb( $pdf, self::LINE, 'draw' );
+		$pdf->Line( 110, $y + 20, 152, $y + 20 );
+		$pdf->SetXY( 110, $y + 21 );
+		$pdf->SetFont( 'Helvetica', '', 8.5 );
+		self::rgb( $pdf, Soko_PDF::SOFT );
+		$who = trim( (string) soko_setting( 'jc_signatory', '' ) );
+		$pdf->Cell( 45, 4, self::t( $who ? $who . ( soko_setting( 'jc_signatory_title', '' ) ? ', ' . soko_setting( 'jc_signatory_title', '' ) : '' ) : 'Authorised signature' ), 0, 2 );
+		$pdf->SetY( $y + $h );
+	}
+
+	/* ------------------------------------------------------------ service visit report */
+
+	/** For the client after a support or maintenance visit: what was reported, found and done, and how the system was left. */
+	public static function service_report( $t ) {
+		global $wpdb;
+		$dt  = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
+		$c   = $t['customer_id'] ? Soko_Ledger::customer( (int) $t['customer_id'] ) : null;
+		$j   = $t['job_id'] ? Soko_Ops::job( (int) $t['job_id'] ) : null;
+		$ins = null;
+		if ( $t['install_id'] ) {
+			$ins = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . soko_t( 'installs' ) . ' WHERE id = %d', $t['install_id'] ), ARRAY_A ); // phpcs:ignore
+		} elseif ( $t['job_id'] ) {
+			$ins = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . soko_t( 'installs' ) . ' WHERE job_id = %d', $t['job_id'] ), ARRAY_A ); // phpcs:ignore
+		}
+		$idata = $ins ? soko_json( $ins['data'] ) : array();
+		$visit = $t['visit'] ? $t['visit'] : ( $t['closed'] ? $t['closed'] : $t['created'] );
+		$pdf   = self::page( 'Service report', array( 'Report no. ' . $t['number'], 'Visit ' . $dt( $visit ), 'Reported ' . $dt( $t['created'] ) ) );
+		self::pairs( $pdf, array(
+			array( 'Client', $c ? $c['name'] : $t['name'] ),
+			array( 'Phone', soko_phone_display( $c ? $c['phone'] : $t['phone'] ) ),
+			array( 'System', $j ? trim( preg_replace( '/\s*·\s*(INV|QUO|Q)-?\d+\s*$/u', '', (string) $j['title'] ) ) : ( ! empty( $idata['system'] ) ? $idata['system'] : '' ) ),
+			array( 'Location', $j ? $j['location'] : ( ! empty( $idata['site'] ) ? $idata['site'] : '' ) ),
+			array( 'Installed', ! empty( $idata['installed'] ) ? $dt( $idata['installed'] ) . ( $j ? ' (JOB-' . $j['id'] . ')' : '' ) : '' ),
+			array( 'Technician', $t['assigned'] ),
+		) );
+		$paper = '' === trim( (string) $t['findings'] ) && '' === trim( (string) $t['work_done'] );
+		$blk = function ( $title, $text, $n ) use ( $pdf, $paper ) {
+			self::h( $pdf, $title );
+			if ( '' !== trim( (string) $text ) ) {
+				self::para( $pdf, $text );
+			} else {
+				self::rgb( $pdf, self::LINE, 'draw' );
+				for ( $i = 0; $i < $n; $i++ ) {
+					$pdf->Ln( 6.2 );
+					$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
+				}
+				$pdf->Ln( 2 );
+			}
+		};
+		$blk( 'Problem reported', $t['problem'], 2 );
+		$blk( 'What we found', $t['findings'], 3 );
+		$blk( 'Work done', $t['work_done'], 3 );
+		self::h( $pdf, 'System status after the visit' );
+		$pdf->SetFont( 'Helvetica', 'B', 10 );
+		self::rgb( $pdf, Soko_PDF::INK );
+		$pdf->Cell( 180, 6, self::t( $t['outcome'] ? $t['outcome'] : 'Tested working  /  Working  /  Partly working  /  Faulty  /  Under repair' ), 0, 1 );
+		if ( $ins && $ins['next_service'] ) {
+			$pdf->SetFont( 'Helvetica', '', 9.5 );
+			$pdf->Cell( 180, 5.5, self::t( 'Next service due: ' . $dt( $ins['next_service'] ) ), 0, 1 );
+		}
+		$pdf->Ln( 2 );
+		// Sign-off: technician and client.
+		$bh = 24;
+		if ( $pdf->GetY() + 10 + $bh > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
+			$pdf->AddPage();
+		}
+		self::h( $pdf, 'Sign-off' );
+		$y = $pdf->GetY();
+		foreach ( array( array( 'For ' . soko_setting( 'legal_name' ), $t['assigned'] ), array( 'For the client', '' ) ) as $i => $b ) {
+			$x = 15 + $i * 92;
+			self::rgb( $pdf, self::TINT, 'fill' );
+			self::rgb( $pdf, self::LINE, 'draw' );
+			$pdf->Rect( $x, $y, 88, $bh, 'DF' );
+			$pdf->SetXY( $x + 3, $y + 2 );
+			$pdf->SetFont( 'Helvetica', 'B', 8 );
+			self::rgb( $pdf, Soko_PDF::BLUE );
+			$pdf->Cell( 82, 4, self::t( strtoupper( $b[0] ) ), 0, 2 );
+			$pdf->SetFont( 'Helvetica', '', 8.5 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Cell( 82, 5.5, self::t( 'Name: ' . $b[1] ), 0, 2 );
+			$pdf->Cell( 82, 5.5, 'Sign:', 0, 2 );
+			$pdf->Cell( 82, 5.5, 'Date:', 0, 2 );
+		}
+		$pdf->SetY( $y + $bh + 2 );
+		if ( $ins && ! empty( $ins['code'] ) ) {
+			$yy = $pdf->GetY();
+			Soko_QR::draw( $pdf, home_url( '/installation/?c=' . $ins['code'] ), 15, $yy, 16 );
+			$pdf->SetXY( 34, $yy + 4 );
+			$pdf->SetFont( 'Helvetica', '', 8.5 );
+			self::rgb( $pdf, Soko_PDF::SOFT );
+			$pdf->MultiCell( 160, 4.4, self::t( 'Scan for your warranty, full service history and to report a problem. Support: ' . soko_setting( 'phone' ) . '.' ), 0, 'L' );
+		}
+		return $pdf->Output( 'S' );
+	}
+
+	/* ------------------------------------------------------------ payment voucher */
+
+	/** Kenya shillings in words, for vouchers. */
+	public static function words( $n ) {
+		$n     = round( (float) $n, 2 );
+		$whole = (int) floor( $n );
+		$cents = (int) round( ( $n - $whole ) * 100 );
+		$ones  = array( '', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen' );
+		$tens  = array( '', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety' );
+		$three = function ( $x ) use ( $ones, $tens ) {
+			$out = array();
+			if ( $x >= 100 ) {
+				$out[] = $ones[ (int) floor( $x / 100 ) ] . ' hundred';
+				$x    %= 100;
+				if ( $x ) {
+					$out[] = 'and';
+				}
+			}
+			if ( $x >= 20 ) {
+				$out[] = $tens[ (int) floor( $x / 10 ) ] . ( $x % 10 ? '-' . $ones[ $x % 10 ] : '' );
+			} elseif ( $x ) {
+				$out[] = $ones[ $x ];
+			}
+			return implode( ' ', $out );
+		};
+		if ( 0 === $whole ) {
+			$txt = 'zero';
+		} else {
+			$parts = array();
+			foreach ( array( 1000000000 => 'billion', 1000000 => 'million', 1000 => 'thousand', 1 => '' ) as $div => $word ) {
+				if ( $whole >= $div ) {
+					$chunk  = (int) floor( $whole / $div );
+					$whole %= $div;
+					$parts[] = trim( $three( $chunk ) . ' ' . $word );
+				}
+			}
+			$txt = implode( ' ', $parts );
+		}
+		return ucfirst( 'Kenya shillings ' . $txt . ( $cents ? ', and ' . $three( $cents ) . ' cents' : '' ) . ' only' );
+	}
+
+	/** Payment voucher for money paid out: who was paid, how much (also in words), why, and who prepared, approved and received it. */
+	public static function voucher( $e ) {
+		$dt  = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
+		$amt = (float) $e['amount'] * Soko_Accounts::rate_of( $e );
+		$pdf = self::page( 'Payment voucher', array( 'Voucher no. PV-' . str_pad( (string) $e['id'], 4, '0', STR_PAD_LEFT ), 'Date ' . $dt( $e['date'] ) ) );
+		$job = $e['job_id'] ? Soko_Ops::job( (int) $e['job_id'] ) : null;
+		self::pairs( $pdf, array(
+			array( 'Paid to', $e['supplier'] ? $e['supplier'] : '______________________________' ),
+			array( 'Supplier KRA PIN', $e['supplier_pin'] ),
+			array( 'Paid by', ( 'Petty cash' === $e['method'] ? 'Petty cash' : $e['method'] ) . ( $e['reference'] ? ', ref. ' . $e['reference'] : '' ) ),
+			array( 'For job', $job ? 'JOB-' . $job['id'] . ', ' . $job['title'] : '' ),
+		) );
+		$pdf->Ln( 1 );
+		$m = function ( $n ) { return number_format( (float) $n, 2, '.', ',' ); };
+		$rows = array( array( $e['category'] . ( $e['description'] ? ': ' . $e['description'] : '' ), $m( (float) $e['amount'] - (float) $e['vat'] ), $m( $e['vat'] ), $m( $e['amount'] ) ) );
+		self::table( $pdf, array( 'Being payment for', 'Net', 'VAT', 'Amount' ), $rows, array( 105, 25, 22, 28 ), array( 'L', 'R', 'R', 'R' ) );
+		$pdf->SetFont( 'Helvetica', 'B', 11 );
+		self::rgb( $pdf, Soko_PDF::INK );
+		$pdf->Cell( 95, 8, '', 0, 0 );
+		$pdf->Cell( 40, 8, 'Total paid', 0, 0, 'R' );
+		$pdf->Cell( 45, 8, self::t( ( $e['currency'] && 'KES' !== $e['currency'] ? $e['currency'] . ' ' . $m( $e['amount'] ) . ' (KES ' . $m( $amt ) . ')' : 'KES ' . $m( $amt ) ) ), 0, 1, 'R' );
+		$pdf->SetFont( 'Helvetica', 'I', 9.5 );
+		$pdf->MultiCell( 180, 5, self::t( 'Amount in words: ' . self::words( $amt ) . '.' ), 0, 'L' );
+		$pdf->Ln( 3 );
+		$bh = 24;
+		self::h( $pdf, 'Sign-off' );
+		$y   = $pdf->GetY();
+		$by  = $e['user_id'] ? get_userdata( (int) $e['user_id'] ) : null;
+		foreach ( array( array( 'Prepared by', $by ? $by->display_name : '' ), array( 'Approved by', '' ), array( 'Received by (payee)', '' ) ) as $i => $b ) {
+			$x = 15 + $i * 61;
+			self::rgb( $pdf, self::TINT, 'fill' );
+			self::rgb( $pdf, self::LINE, 'draw' );
+			$pdf->Rect( $x, $y, 58, $bh, 'DF' );
+			$pdf->SetXY( $x + 3, $y + 2 );
+			$pdf->SetFont( 'Helvetica', 'B', 8 );
+			self::rgb( $pdf, Soko_PDF::BLUE );
+			$pdf->Cell( 52, 4, self::t( strtoupper( $b[0] ) ), 0, 2 );
+			$pdf->SetFont( 'Helvetica', '', 8.5 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Cell( 52, 5.5, self::t( 'Name: ' . $b[1] ), 0, 2 );
+			$pdf->Cell( 52, 5.5, 'Sign:', 0, 2 );
+			$pdf->Cell( 52, 5.5, 'Date:', 0, 2 );
+		}
+		$pdf->SetY( $y + $bh + 2 );
+		self::stamp_block( $pdf, $e['receipt'] ? 'Receipt or invoice from the supplier is on file.' : 'Attach the supplier\'s receipt or invoice.' );
+		return $pdf->Output( 'S' );
+	}
+
+	/* ------------------------------------------------------------ petty cash surrender */
+
+	/** Petty Cash Surrender: every payment in the period with its M-Pesa code, the cash count, and three sign-offs. */
+	public static function petty_surrender( $s, $rows ) {
+		self::$tight = count( $rows ) > 6;
+		$name = function ( $uid ) { $u = $uid ? get_userdata( (int) $uid ) : null; return $u ? $u->display_name : ''; };
+		$dt   = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : ''; };
+		$pdf  = self::page( 'Petty cash surrender', array( 'No. ' . $s['number'], 'Date submitted ' . $dt( $s['date'] ), 'Status: ' . $s['status'] ) );
+		self::pairs( $pdf, array(
+			array( 'Surrendered by', $name( $s['holder'] ) ),
+			array( 'Department', $s['department'] ? $s['department'] : '—' ),
+			array( 'Period covered', $dt( $s['period_from'] ) . ( $s['period_to'] && $s['period_to'] !== $s['period_from'] ? ' to ' . $dt( $s['period_to'] ) : '' ) ),
+			array( 'Payments', count( $rows ) . ( count( $rows ) === 1 ? ' payment' : ' payments' ) ),
+		) );
+		$m     = function ( $n ) { return number_format( (float) $n, 2, '.', ',' ); };
+		$lines = array();
+		$total = 0;
+		foreach ( array_values( $rows ) as $i => $r ) {
+			$what  = $r['description'] . ( $r['job_id'] ? ' (JOB-' . $r['job_id'] . ')' : '' );
+			$lines[] = array( (string) ( $i + 1 ), date_i18n( 'd/m/Y', strtotime( $r['date'] ) ), $r['paid_time'] ? substr( $r['paid_time'], 0, 5 ) : '', $r['reference'], $r['supplier'], $what, $m( $r['amount'] ) );
+			$total  += (float) $r['amount'];
+		}
+		$pdf->Ln( 1 );
+		self::table( $pdf, array( 'No.', 'Date', 'Time', 'M-Pesa ref', 'Paid to', 'Particulars', 'Amount (KES)' ), $lines, array( 8, 21, 12, 25, 45, 47, 22 ), array( 'C', 'L', 'L', 'L', 'L', 'L', 'R' ) );
+		// Total, set apart from the lines.
+		$pdf->SetFont( 'Helvetica', 'B', 10 );
+		self::rgb( $pdf, Soko_PDF::INK );
+		$pdf->Cell( 158, 7, self::t( 'Total amount surrendered (KES)' ), 0, 0, 'R' );
+		$pdf->Cell( 22, 7, self::t( $m( $total ) ), 0, 1, 'R' );
+		self::rgb( $pdf, Soko_PDF::BLUE, 'draw' );
+		$pdf->Line( 120, $pdf->GetY(), 195, $pdf->GetY() );
+		$pdf->Ln( 2 );
+
+		// The count: what should be left in hand against what was counted, on one line.
+		if ( null !== $s['expected'] ) {
+			$cnt   = null !== $s['counted'] ? (float) $s['counted'] : null;
+			$parts = array( 'Cash that should be in hand: KES ' . $m( $s['expected'] ), 'Counted: ' . ( null !== $cnt ? 'KES ' . $m( $cnt ) : 'not counted' ) );
+			if ( null !== $cnt ) {
+				$d       = round( $cnt - (float) $s['expected'], 2 );
+				$parts[] = abs( $d ) < 0.01 ? 'Difference: none' : ( $d < 0 ? 'Shortage' : 'Surplus' ) . ': KES ' . $m( abs( $d ) );
+			}
+			self::rgb( $pdf, self::TINT, 'fill' );
+			$pdf->SetFont( 'Helvetica', '', 8.5 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Cell( 180, 7, self::t( '  Cash count  ·  ' . implode( '   ·   ', $parts ) ), 0, 1, 'L', true );
+			$pdf->Ln( 1 );
+		}
+		if ( trim( (string) $s['notes'] ) ) {
+			self::para( $pdf, 'Notes: ' . trim( $s['notes'] ), 9 );
+		}
+
+		// Three sign-offs, as on the office's form.
+		$boxes = array(
+			array( 'Surrendered by', $name( $s['holder'] ), $s['created'] ),
+			array( 'Approved by', 'Approved' === $s['status'] || 'Received' === $s['status'] ? $name( $s['approved_by'] ) : '', 'Approved' === $s['status'] || 'Received' === $s['status'] ? $s['approved_at'] : '' ),
+			array( 'Received by finance', 'Received' === $s['status'] ? $name( $s['received_by'] ) : '', 'Received' === $s['status'] ? $s['received_at'] : '' ),
+		);
+		$bh = 22;
+		if ( $pdf->GetY() + 9 + $bh > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
+			$pdf->AddPage();
+		}
+		self::h( $pdf, 'Sign-off' );
+		$y     = $pdf->GetY();
+		$stamp = (string) soko_setting( 'company_stamp', '' );
+		foreach ( $boxes as $i => $b ) {
+			$x = 15 + $i * 61;
+			self::rgb( $pdf, self::TINT, 'fill' );
+			self::rgb( $pdf, self::LINE, 'draw' );
+			$pdf->Rect( $x, $y, 58, $bh, 'DF' );
+			if ( 2 === $i && $b[2] && $stamp ) {
+				$f = self::local( $stamp );
+				if ( $f ) {
+					self::img( $pdf, $f, $x + 30, $y + 2, 26, $bh - 4 );
+				}
+			}
+			$pdf->SetXY( $x + 3, $y + 2 );
+			$pdf->SetFont( 'Helvetica', 'B', 8 );
+			self::rgb( $pdf, Soko_PDF::BLUE );
+			$pdf->Cell( 52, 4, self::t( strtoupper( $b[0] ) ), 0, 2 );
+			$pdf->SetFont( 'Helvetica', '', 8.5 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->Cell( 52, 5, self::t( 'Name: ' . $b[1] ), 0, 2 );
+			$pdf->Cell( 52, 5, 'Sign:', 0, 2 );
+			self::rgb( $pdf, self::LINE, 'draw' );
+			$pdf->Line( $x + 12, $pdf->GetY() - 1, $x + 55, $pdf->GetY() - 1 );
+			$pdf->Cell( 52, 5, self::t( 'Date: ' . ( $b[2] ? date_i18n( 'j M Y', strtotime( $b[2] ) ) . ( 0 === $i ? '' : ' (in the Desk)' ) : '' ) ), 0, 2 );
+		}
+		$pdf->SetY( $y + $bh + 2 );
+		self::$tight = false;
+		return $pdf->Output( 'S' );
 	}
 
 	/* ------------------------------------------------------------ job report */

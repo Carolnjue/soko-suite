@@ -111,6 +111,7 @@ final class Soko_Ops {
 		$r( '/partners/invoice', 'POST', array( __CLASS__, 'partner_invoices' ), function () { return soko_office_sales() ? true : self::err( 'You do not have access to this.', 403 ); } );
 		$r( '/tickets', 'POST', array( __CLASS__, 'save_ticket' ), self::perm( array( 'soko_support' ) ) );
 		$r( '/tickets/(?P<id>\d+)', 'POST', array( __CLASS__, 'save_ticket' ), self::perm( array( 'soko_support' ) ) );
+		$r( '/tickets/(?P<id>\d+)/report\.pdf', 'GET', array( __CLASS__, 'ticket_pdf' ), self::perm( array( 'soko_support', 'soko_jobs' ) ) );
 
 		$r( '/sprices', 'GET', array( __CLASS__, 'sprices' ), self::perm( array( 'soko_purchases', 'soko_reports', 'soko_board' ) ) );
 		$r( '/sprices', 'POST', array( __CLASS__, 'add_sprice' ), self::perm( array( 'soko_purchases' ) ) );
@@ -473,6 +474,10 @@ final class Soko_Ops {
 			'install'   => $wpdb->get_row( $wpdb->prepare( 'SELECT id, code, optin, next_service FROM ' . soko_t( 'installs' ) . ' WHERE job_id = %d', $id ), ARRAY_A ), // phpcs:ignore
 			'timeline'  => self::timeline( $j, $docs ),
 			'can_work'  => self::can_sheet( $id ) ? 1 : 0,
+			'can_dss'   => ( soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) ) ? 1 : 0,
+			'warranty_default' => self::warranty_text( $j ),
+			'conditions' => self::conditions(),
+			'verify_url' => home_url( '/verify/' ),
 			'can_return' => self::can_work_job( $id ) ? 1 : 0,
 			'can_issue' => ( soko_can( 'soko_stock' ) || soko_can( 'soko_equipment' ) || soko_can( 'soko_settings' ) ) ? 1 : 0,
 		);
@@ -600,10 +605,33 @@ final class Soko_Ops {
 		$b  = (array) $req->get_json_params();
 		$sh = is_array( $j['sheet'] ) ? $j['sheet'] : array();
 		$txt = function ( $v, $len = 500 ) { return sanitize_textarea_field( mb_substr( (string) $v, 0, $len ) ); };
-		foreach ( array( 'work' => 2000, 'comment' => 1000, 'client_name' => 120, 'tech_name' => 120, 'requested_by' => 120 ) as $k => $len ) {
+		$locked = ! empty( $sh['signed_at'] ) && ! empty( $sh['dss_at'] );
+		// Status can change after handover (a later visit finds it faulty, the warranty runs out); it is kept with its history.
+		if ( isset( $b['condition'] ) && in_array( $b['condition'], self::conditions(), true ) && ( empty( $sh['condition'] ) || $sh['condition'] !== $b['condition'] ) ) {
+			if ( ! empty( $sh['condition'] ) ) {
+				$sh['condition_log']   = isset( $sh['condition_log'] ) ? (array) $sh['condition_log'] : array();
+				$sh['condition_log'][] = array( 'from' => $sh['condition'], 'to' => $b['condition'], 'at' => soko_now(), 'by' => wp_get_current_user()->display_name, 'note' => $txt( isset( $b['condition_note'] ) ? $b['condition_note'] : '', 200 ) );
+				self::log( $id, 'status', 'Job card status changed to ' . $b['condition'] );
+			}
+			$sh['condition'] = $b['condition'];
+		}
+		if ( $locked ) {
+			foreach ( array( 'work', 'site_desc', 'solution', 'warranty_note', 'job_label', 'started', 'commissioned', 'completed_on', 'client_name' ) as $k ) {
+				unset( $b[ $k ] ); // signed by both sides: the card's content is final
+			}
+		}
+		foreach ( array( 'work' => 3000, 'site_desc' => 2000, 'solution' => 2000, 'warranty_note' => 400, 'job_label' => 160, 'comment' => 1000, 'client_name' => 120, 'tech_name' => 120, 'requested_by' => 120 ) as $k => $len ) {
 			if ( isset( $b[ $k ] ) ) {
 				$sh[ $k ] = $txt( $b[ $k ], $len );
 			}
+		}
+		foreach ( array( 'started', 'commissioned', 'completed_on' ) as $k ) {
+			if ( isset( $b[ $k ] ) ) {
+				$sh[ $k ] = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $b[ $k ] ) ? (string) $b[ $k ] : '';
+			}
+		}
+		if ( empty( $sh['vcode'] ) ) {
+			$sh['vcode'] = self::new_vcode();
 		}
 		foreach ( array( 'serials', 'readings' ) as $k ) {
 			if ( isset( $b[ $k ] ) && is_array( $b[ $k ] ) ) {
@@ -649,6 +677,20 @@ final class Soko_Ops {
 				self::log( $id, 'signed', 'Job card signed by ' . $sh['client_name'] );
 			}
 		}
+		// Sign-off for the company: the authorised signatory's name and signature go on the card.
+		if ( ! empty( $b['dss_sign'] ) ) {
+			if ( ! ( soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) ) ) {
+				return self::err( 'Only the office signs off job cards for the company.', 403 );
+			}
+			if ( empty( $sh['dss_at'] ) ) {
+				$sh['dss_at']    = soko_now();
+				$sh['dss_by']    = get_current_user_id();
+				$sh['dss_name']  = (string) soko_setting( 'jc_signatory', '' ) ? (string) soko_setting( 'jc_signatory', '' ) : wp_get_current_user()->display_name;
+				$sh['dss_title'] = (string) soko_setting( 'jc_signatory_title', 'Technical Director' );
+				$sh['dss_sig']   = (string) soko_setting( 'jc_signature', '' );
+				self::log( $id, 'signed', 'Job card signed off for the company by ' . $sh['dss_name'] );
+			}
+		}
 		if ( ! empty( $b['paper'] ) && is_string( $b['paper'] ) ) {
 			$sh['paper'] = soko_rel( esc_url_raw( $b['paper'] ) ); // a photo of a signed paper job card
 			if ( empty( $sh['signed_at'] ) ) {
@@ -656,8 +698,131 @@ final class Soko_Ops {
 				self::log( $id, 'signed', 'Signed paper job card added' );
 			}
 		}
+		if ( ! empty( $sh['signed_at'] ) && ! empty( $sh['dss_at'] ) && empty( $sh['fp'] ) ) {
+			$sh['fp'] = self::fingerprint( $j, $sh ); // fixed the moment both sides have signed
+		}
 		$wpdb->update( soko_t( 'jobs' ), array( 'sheet' => wp_json_encode( $sh ), 'updated' => soko_now() ), array( 'id' => $id ) );
 		return array( 'message' => 'Saved.', 'sheet' => $sh );
+	}
+
+	/** What a job can be marked as on its job card. */
+	public static function conditions() {
+		return array( 'Tested working', 'Working', 'Partly working', 'Faulty', 'Under repair', 'Warranty expired' );
+	}
+
+	/** A code printed on the card and its QR, to confirm the card is genuine (no 0/O or 1/I to misread). */
+	public static function new_vcode() {
+		$a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+		$c = '';
+		for ( $i = 0; $i < 12; $i++ ) {
+			$c .= $a[ random_int( 0, strlen( $a ) - 1 ) ];
+		}
+		return $c;
+	}
+
+	/** Short fingerprint of what was signed; any later change to the card would not match it. */
+	public static function fingerprint( $j, $sh ) {
+		$keys = array( 'job_label', 'started', 'commissioned', 'completed_on', 'site_desc', 'work', 'solution', 'warranty_note', 'client_name', 'signed_at', 'dss_name', 'dss_at' );
+		$v    = array( (int) $j['id'], (int) $j['customer_id'] );
+		foreach ( $keys as $k ) {
+			$v[] = isset( $sh[ $k ] ) ? (string) $sh[ $k ] : '';
+		}
+		return strtoupper( substr( hash_hmac( 'sha256', wp_json_encode( $v ), wp_salt( 'auth' ) ), 0, 8 ) );
+	}
+
+	/** Warranty line for the card, built from the products on the job and the agreed workmanship warranty. */
+	public static function warranty_text( $j ) {
+		$base  = Soko_Ledger::base_warranty();
+		$names = array();
+		foreach ( (array) get_option( 'soko_categories', array() ) as $c ) {
+			if ( isset( $c['id'] ) ) {
+				$names[ $c['id'] ] = isset( $c['name'] ) ? $c['name'] : $c['id'];
+			}
+		}
+		$out = array();
+		$kva = (float) $j['kva'] > 0 ? (float) $j['kva'] : Soko_Ledger::kva_from( $j['size'] );
+		$choice = '';
+		$docs = self::job_docs( $j );
+		foreach ( $docs as $d ) {
+			if ( ! empty( $d['meta']['workmanship'] ) ) {
+				$choice = $d['meta']['workmanship'];
+			}
+			if ( ! $kva && ! empty( $d['meta']['kva'] ) ) {
+				$kva = (float) $d['meta']['kva'];
+			}
+			if ( 'invoice' !== $d['type'] && count( $docs ) > 1 ) {
+				continue;
+			}
+			foreach ( (array) $d['lines'] as $l ) {
+				$p = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
+				if ( ! $p || 'product' !== $p['kind'] ) {
+					continue;
+				}
+				$w = trim( (string) $p['warranty'] );
+				if ( '' === $w && isset( $base[ $p['cat'] ] ) ) {
+					$w = $base[ $p['cat'] ];
+				}
+				if ( '' === $w ) {
+					continue;
+				}
+				$what = isset( $names[ $p['cat'] ] ) ? $names[ $p['cat'] ] : $p['name'];
+				$out[ strtolower( $what ) ] = preg_replace( '/\s*warranty\s*$/i', '', $w ) . ' on ' . strtolower( $what );
+			}
+		}
+		$wk = Soko_Ledger::workmanship_for( $kva, $choice );
+		if ( $wk ) {
+			$out['workmanship'] = preg_replace( '/\s*warranty\s*$/i', '', $wk ) . ' on workmanship';
+		}
+		return implode( ', ', array_values( $out ) );
+	}
+
+	/** Public check of a job card from its QR or code: genuine or not, and whether it still matches what was signed. */
+	public static function verify_page( $code ) {
+		global $wpdb;
+		$code = strtoupper( preg_replace( '/[^A-Za-z0-9]/', '', (string) $code ) );
+		$row  = null;
+		if ( strlen( $code ) === 12 ) {
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id FROM ' . soko_t( 'jobs' ) . ' WHERE sheet LIKE %s LIMIT 1', '%"vcode":"' . $wpdb->esc_like( $code ) . '"%' ), ARRAY_A ); // phpcs:ignore
+		}
+		echo '<section class="phero sky slim"><div class="wrap"><div class="pcopy"><span class="kick">Job card check</span>';
+		if ( ! $row ) {
+			echo '<h1>' . ( $code ? 'No job card has this code' : 'Check a job card' ) . '</h1><p>' . ( $code ? 'This code is not on any job card issued by ' . esc_html( soko_setting( 'business' ) ) . '. Check the code printed under the QR, or call us on ' . esc_html( soko_setting( 'phone' ) ) . '.' : 'Scan the QR code on the job card, or type the code printed under it.' ) . '</p>';
+			echo '<form class="nfsearch" method="get"><label class="sr" for="vc">Job card code</label><input id="vc" name="c" placeholder="Code under the QR" value="' . esc_attr( $code ) . '"><button class="btn b-sun">Check</button></form></div></div></section>';
+			return;
+		}
+		$j  = self::job( (int) $row['id'] );
+		$sh = is_array( $j['sheet'] ) ? $j['sheet'] : array();
+		$c  = $j['customer_id'] ? Soko_Ledger::customer( (int) $j['customer_id'] ) : null;
+		$ok = ! empty( $sh['fp'] ) && hash_equals( (string) $sh['fp'], self::fingerprint( $j, $sh ) );
+		$dt = function ( $x ) { return $x ? date_i18n( 'j M Y', strtotime( $x ) ) : '—'; };
+		$nm = $c ? $c['name'] : ( isset( $sh['client_name'] ) ? $sh['client_name'] : '' );
+		echo '<h1>' . ( ! empty( $sh['fp'] ) ? ( $ok ? 'Genuine job card' : 'This job card has been changed' ) : 'Job card not yet signed off' ) . '</h1><p>' . ( ! empty( $sh['fp'] ) ? ( $ok ? 'Issued and signed by ' . esc_html( soko_setting( 'legal_name' ) ) . '. Compare the details below with the printed card.' : 'The details no longer match what was signed. Call ' . esc_html( soko_setting( 'phone' ) ) . '.' ) : 'This card exists but has not been signed by both the client and the company yet.' ) . '</p></div></div></section>';
+		echo '<section class="band"><div class="wrap co"><div class="panel"><table class="ins-t"><tbody>';
+		$rows = array(
+			array( 'Job card', 'JOB-' . $j['id'] ),
+			array( 'Client', $nm ),
+			array( 'Location', $j['location'] ),
+			array( 'Job', ! empty( $sh['job_label'] ) ? $sh['job_label'] : $j['title'] ),
+			array( 'Installation started', $dt( ! empty( $sh['started'] ) ? $sh['started'] : '' ) ),
+			array( 'Commissioned', $dt( ! empty( $sh['commissioned'] ) ? $sh['commissioned'] : '' ) ),
+			array( 'Completed', $dt( ! empty( $sh['completed_on'] ) ? $sh['completed_on'] : $j['completed'] ) ),
+			array( 'Status', ! empty( $sh['condition'] ) ? $sh['condition'] : '—' ),
+			array( 'Signed by the client', ! empty( $sh['signed_at'] ) ? $sh['client_name'] . ', ' . $dt( $sh['signed_at'] ) : '—' ),
+			array( 'Signed for the company', ! empty( $sh['dss_at'] ) ? $sh['dss_name'] . ( ! empty( $sh['dss_title'] ) ? ', ' . $sh['dss_title'] : '' ) . ', ' . $dt( $sh['dss_at'] ) : '—' ),
+			array( 'Fingerprint', ! empty( $sh['fp'] ) ? $sh['fp'] : '—' ),
+		);
+		foreach ( $rows as $r ) {
+			echo '<tr><td><b>' . esc_html( $r[0] ) . '</b></td><td>' . esc_html( $r[1] ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+		if ( ! empty( $sh['condition_log'] ) ) {
+			echo '<h3>Status history</h3><ul class="ins-l">';
+			foreach ( (array) $sh['condition_log'] as $l ) {
+				echo '<li><span>' . esc_html( $l['from'] . ' → ' . $l['to'] . ( $l['note'] ? ': ' . $l['note'] : '' ) ) . '</span><b>' . esc_html( $dt( $l['at'] ) ) . '</b></li>';
+			}
+			echo '</ul>';
+		}
+		echo '</div></div></section>';
 	}
 
 	/** Store a file under uploads with an unguessable name (signatures, sheets). */
@@ -1442,9 +1607,45 @@ final class Soko_Ops {
 		if ( ! empty( $b['note'] ) ) {
 			$log[] = array( 'at' => soko_now(), 'text' => sanitize_textarea_field( $b['note'] ), 'by' => $by );
 		}
+		// The service visit report: what was found, what was done, and how the system was left.
+		foreach ( array( 'findings', 'work_done' ) as $k ) {
+			if ( isset( $b[ $k ] ) && (string) $b[ $k ] !== (string) $t[ $k ] ) {
+				$upd[ $k ] = sanitize_textarea_field( mb_substr( (string) $b[ $k ], 0, 3000 ) );
+			}
+		}
+		if ( isset( $b['outcome'] ) && ( '' === $b['outcome'] || in_array( $b['outcome'], self::conditions(), true ) ) && $b['outcome'] !== $t['outcome'] ) {
+			$upd['outcome'] = $b['outcome'];
+			if ( $b['outcome'] ) {
+				$log[] = array( 'at' => soko_now(), 'text' => 'System left: ' . $b['outcome'], 'by' => $by );
+				$jid   = isset( $upd['job_id'] ) ? (int) $upd['job_id'] : (int) $t['job_id'];
+				$job   = $jid ? self::job( $jid ) : null;
+				if ( $job ) {
+					// The job card's status follows the latest visit, with the change kept in its history.
+					$sh = is_array( $job['sheet'] ) ? $job['sheet'] : array();
+					if ( empty( $sh['condition'] ) || $sh['condition'] !== $b['outcome'] ) {
+						if ( ! empty( $sh['condition'] ) ) {
+							$sh['condition_log']   = isset( $sh['condition_log'] ) ? (array) $sh['condition_log'] : array();
+							$sh['condition_log'][] = array( 'from' => $sh['condition'], 'to' => $b['outcome'], 'at' => soko_now(), 'by' => $by, 'note' => 'Service visit ' . $t['number'] );
+						}
+						$sh['condition'] = $b['outcome'];
+						$wpdb->update( soko_t( 'jobs' ), array( 'sheet' => wp_json_encode( $sh ) ), array( 'id' => $jid ) );
+						self::log( $jid, 'status', 'Status after visit ' . $t['number'] . ': ' . $b['outcome'], $t['number'] );
+					}
+				}
+			}
+		}
 		$upd['log'] = wp_json_encode( $log );
 		$wpdb->update( $T, $upd, array( 'id' => $id ) );
 		return array( 'message' => 'Saved.' );
+	}
+
+	public static function ticket_pdf( $req ) {
+		global $wpdb;
+		$t = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . soko_t( 'tickets' ) . ' WHERE id = %d', (int) $req['id'] ), ARRAY_A ); // phpcs:ignore
+		if ( ! $t ) {
+			return self::err( 'Ticket not found.', 404 );
+		}
+		Soko_API::send_file( Soko_Ops_PDF::service_report( $t ), 'application/pdf', sanitize_file_name( $t['number'] . '-service-report.pdf' ), true );
 	}
 
 	/* ================================================================ supplier prices, requests for quotation, ratings */

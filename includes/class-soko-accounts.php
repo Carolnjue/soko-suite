@@ -21,6 +21,7 @@ class Soko_Accounts {
 			array( '1010', 'M-Pesa', 'asset', 'mpesa' ),
 			array( '1020', 'Bank', 'asset', 'bank' ),
 			array( self::kc( 'bank_usd', '1021' ), 'Bank USD', 'asset', 'bank_usd' ),
+			array( self::kc( 'petty', '1030' ), 'Petty cash', 'asset', 'petty' ),
 			array( '1100', 'Accounts receivable (customers)', 'asset', 'ar' ),
 			array( '1200', 'Stock (inventory)', 'asset', 'stock' ),
 			array( self::kc( 'wip', '1210' ), 'Work in progress (jobs)', 'asset', 'wip' ),
@@ -204,6 +205,9 @@ class Soko_Accounts {
 		}
 		if ( 'cash' === $m ) {
 			return '1000';
+		}
+		if ( 'pettycash' === $m ) {
+			return self::kc( 'petty', '1030' );
 		}
 		return '1020';
 	}

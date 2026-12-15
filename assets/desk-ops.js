@@ -182,10 +182,30 @@
   };
 
   /* ------------------------------------------------------------ job card tab: works on the phone, offline too */
+  /* The job card's own details: what goes on the printed card, editable until both sides have signed. */
+  var jcBox = function (j, sh, f) {
+    var locked = !!(sh.signed_at && sh.dss_at);
+    var conds = (f.conditions || ['Tested working', 'Working', 'Partly working', 'Faulty', 'Under repair', 'Warranty expired']).map(function (c) { return [c, c]; });
+    var arrived = sh.arrived ? String(sh.arrived).slice(0, 10) : '';
+    var fd = function (lab, k, v, t, o) { return '<div' + (locked ? ' data-lockf' : '') + '>' + K.field(lab, k, v, t, o || {}) + '</div>'; };
+    return '<div class="box"><h3>Job card</h3>' +
+      (locked ? '<div class="notice ok">Signed by the client and for the company, so the card is final. Only its status can change, and each change is kept with the date.</div>' : '<p class="sub">This is what prints on the job card the client receives. Write it in full; nothing here is fixed wording.</p>') +
+      fd('Job', 'job_label', sh.job_label || String(j.title || '').replace(/\s*·\s*(INV|QUO|Q)-?\d+\s*$/, ''), 'text', { hint: 'Short summary in the Job column, e.g. 8kW with 16kWh lithium battery and 7kWp solar.' }) +
+      '<div class="grid3">' + fd('Installation started', 'started', sh.started || arrived || j.date || '', 'date') + fd('Commissioned on', 'commissioned', sh.commissioned || j.completed || '', 'date') + fd('Completed on', 'completed_on', sh.completed_on || j.completed || '', 'date') + '</div>' +
+      '<div class="grid2">' + K.field('Status', 'condition', sh.condition || 'Tested working', 'select', { options: conds, hint: locked ? 'Changing it later is recorded in the status history.' : '' }) + (locked ? K.field('Reason for the change', 'condition_note', '', 'text', { ph: 'e.g. Inverter fault found on service visit' }) : K.field('Requested by', 'requested_by', sh.requested_by || '', 'text', { ph: 'Who asked for the work' })) + '</div>' +
+      fd('Site description', 'site_desc', sh.site_desc || '', 'textarea', { ph: 'The site and the scope, e.g. Supply and installation of an 8kW solar PV system with a 16.1kWh lithium battery, testing and commissioning.' }) +
+      fd('Job description and remarks', 'work', sh.work || '', 'textarea', { ph: 'What was supplied and installed, where, and how it was protected and earthed.' }) +
+      fd('Solution', 'solution', sh.solution || '', 'textarea', { ph: 'How the system now runs for the client, e.g. solar first with KPLC as backup, remote monitoring on Wi-Fi.' }) +
+      fd('Warranty', 'warranty_note', sh.warranty_note || f.warranty_default || '', 'text', { hint: 'Filled in from the products on the job. Change it if anything was agreed differently.' }) +
+      (sh.vcode ? '<p class="tiny">Check code <b class="mono">' + esc(String(sh.vcode).replace(/(.{4})(?=.)/g, '$1-')) + '</b>' + (sh.fp ? ' · fingerprint <b class="mono">' + esc(sh.fp) + '</b>' : '') + ' · anyone can confirm the card at <a target="_blank" rel="noopener" href="' + esc((f.verify_url || '/verify/') + '?c=' + sh.vcode) + '">' + esc(String(f.verify_url || '/verify/').replace(/^https?:\/\//, '')) + '</a></p>' : '') +
+      (sh.dss_at ? '<p class="tiny">Signed for the company by ' + esc(sh.dss_name || '') + ' on ' + ds(sh.dss_at) + '.</p>' : '') +
+      '</div>';
+  };
+
   var sheetTab = function (body, f, reload) {
     var j = f.job, sh = j.sheet || {}, id = j.id, c = f.customer || {};
     var before = (sh.before || []).slice(), after = (sh.after || []).slice();
-    var signed = !!sh.signed_at;
+    var signed = !!sh.signed_at, locked = !!(sh.signed_at && sh.dss_at);
     var waiting = queue().filter(function (q) { return q.job === id; }).length;
     var rowsH = function (list, key, ph) { return '<div data-rows="' + key + '">' + (list.length ? list : [{ item: '', value: '' }]).map(function (r) { return '<div class="grid2 rrow"><input data-ri placeholder="' + ph[0] + '" value="' + esc(r.item) + '"><input data-rv placeholder="' + ph[1] + '" value="' + esc(r.value) + '"></div>'; }).join('') + '</div><button class="btn sm" type="button" data-addr="' + key + '">' + ic(I.plus) + 'Add a line</button>'; };
     var thumbs = function (list) { return list.map(function (p, i) { return '<figure><img src="' + esc(p.data || p.url) + '" alt=""><figcaption>' + (p.at ? ds(p.at) + ' ' + K.t(p.at) : '') + (p.data ? ' · waiting' : '') + '</figcaption>' + (f.can_work && !signed ? '<button type="button" class="btn ghost sm" data-rmph="' + i + '" aria-label="Remove photo">' + ic(I.x) + '</button>' : '') + '</figure>'; }).join(''); };
@@ -193,7 +213,8 @@
       (signed ? '<div class="notice ok">Signed by ' + esc(sh.client_name) + ' on ' + d(sh.signed_at) + ' ' + K.t(sh.signed_at) + '.' + (c.phone ? ' <a target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(c.phone) + '?text=' + encodeURIComponent('Hello ' + String(c.name || '').split(' ')[0] + ', thank you. Your job card for JOB-' + id + ' is ready; we will also email it.') + '">Tell the client on WhatsApp</a>' : '') + '</div>' : '') +
       '<div class="box"><h3>On arrival</h3>' + (sh.arrived ? '<p>Arrived ' + d(sh.arrived) + ' ' + K.t(sh.arrived) + '</p>' : (f.can_work ? '<button class="btn sun" data-arr>I have arrived on site</button>' : '<p class="sub">Not recorded.</p>')) +
       '<div class="flabel">Before photos</div><div class="phgrid" data-ph="before">' + thumbs(before) + '</div>' + (f.can_work && !signed ? '<label class="btn sm">' + ic(I.plus) + 'Take or add photos<input type="file" accept="image/*" capture="environment" multiple hidden data-up="before"></label>' : '') + '</div>' +
-      '<div class="box"><h3>Work done</h3>' + K.field('Requested by', 'requested_by', sh.requested_by || '', 'text', { ph: 'Who asked for the work, e.g. the facility manager' }) + K.field('Work description', 'work', sh.work || '', 'textarea', { ph: 'What was installed, changed or fixed' }) +
+      jcBox(j, sh, f) +
+      '<div class="box"><h3>Serial numbers and photos</h3>' +
       '<div class="flabel">Serial numbers</div>' + rowsH(sh.serials || [], 'serials', ['Item, e.g. Inverter', 'Serial number']) +
       '<div class="flabel" style="margin-top:12px">Test readings at handover</div>' + rowsH(sh.readings || [], 'readings', ['Check, e.g. Battery charge', 'Reading']) +
       '<div class="flabel" style="margin-top:12px">After photos</div><div class="phgrid" data-ph="after">' + thumbs(after) + '</div>' + (f.can_work && !signed ? '<label class="btn sm">' + ic(I.plus) + 'Take or add photos<input type="file" accept="image/*" capture="environment" multiple hidden data-up="after"></label>' : '') + '</div>' +
@@ -201,8 +222,9 @@
       '<div class="grid2">' + K.field('Client name', 'client_name', sh.client_name || c.name || '', 'text') + K.field('Technician name', 'tech_name', sh.tech_name || (K.me.name || ''), 'text') + '</div>' +
       (signed ? '' : '<div class="flabel">Client signature</div><canvas class="sigpad" data-sig></canvas><button class="btn sm ghost" type="button" data-sigc>Clear</button>') +
       K.field('Client agrees to service reminders', 'optin', sh.optin ? 1 : 0, 'toggle', { hint: 'Sends a reminder when the next service is due.' }) + '</div>' +
-      (f.can_work ? '<div class="acts"><button class="btn" data-save>Save</button>' + (signed ? '' : '<button class="btn sun" data-sign>Client signs off</button>') + '</div>' : '') +
+      (f.can_work || f.can_dss ? '<div class="acts"><button class="btn" data-save>Save</button>' + (signed || !f.can_work ? '' : '<button class="btn sun" data-sign>Client signs off</button>') + (f.can_dss && !sh.dss_at ? '<button class="btn" data-dss>' + ic(I.check) + 'Sign off for the company</button>' : '') + '<button class="btn ghost" data-jcpdf>' + ic(I.dl) + 'Job card PDF</button></div>' : '') +
       '<details class="tech"><summary>No phone on site? Use the paper job card</summary><p class="sub">Print the blank job card, fill it in by hand and get it signed, then add a photo of it here.</p><div class="acts"><button class="btn" data-paper>Print blank job card</button>' + (f.can_work ? '<button class="btn" data-ppic>Add photo of signed job card</button>' : '') + '</div>' + (sh.paper ? '<p class="tiny"><a target="_blank" rel="noopener" href="' + esc(sh.paper) + '">Signed paper job card</a></p>' : '') + '</details>';
+    $$('[data-lockf] input, [data-lockf] textarea, [data-lockf] select', body).forEach(function (el) { el.disabled = true; });
     var sig = $('[data-sig]', body) ? pad($('[data-sig]', body)) : null;
     var sc = $('[data-sigc]', body); if (sc) sc.onclick = function () { sig.clear(); };
     $$('[data-addr]', body).forEach(function (b) { b.onclick = function () { $('[data-rows="' + b.dataset.addr + '"]', body).insertAdjacentHTML('beforeend', '<div class="grid2 rrow"><input data-ri><input data-rv></div>'); }; });
@@ -228,7 +250,9 @@
     });
     var collect = function () {
       var x = K.read(body), rows = function (key) { return $$('[data-rows="' + key + '"] .rrow', body).map(function (r) { return { item: $('[data-ri]', r).value.trim(), value: $('[data-rv]', r).value.trim() }; }).filter(function (r) { return r.item || r.value; }); };
-      return { work: x.work, requested_by: x.requested_by, comment: x.comment, client_name: x.client_name, tech_name: x.tech_name, optin: x.optin, serials: rows('serials'), readings: rows('readings'), before: lists.before, after: lists.after };
+      var out = { requested_by: x.requested_by, comment: x.comment, client_name: x.client_name, tech_name: x.tech_name, optin: x.optin, serials: rows('serials'), readings: rows('readings'), before: lists.before, after: lists.after, condition: x.condition, condition_note: x.condition_note };
+      if (!locked) ['job_label', 'started', 'commissioned', 'completed_on', 'site_desc', 'work', 'solution', 'warranty_note'].forEach(function (k) { if (k in x) out[k] = x[k]; });
+      return out;
     };
     var send = function (b, msg) {
       var pending = b.before.concat(b.after).some(function (p) { return p.data; });
@@ -239,6 +263,11 @@
       b.before = b.before.map(function (p) { return { url: p.url, at: p.at, geo: p.geo }; }); b.after = b.after.map(function (p) { return { url: p.url, at: p.at, geo: p.geo }; });
       return K.api('jobs/' + id + '/sheet', { body: b }).then(function () { K.toast(msg || 'Saved'); reload('sheet'); }).catch(function (e) { if (!e.status) { var q = queue(); q.push({ job: id, body: b }); setQueue(q); K.toast('No signal: saved on this phone.'); } else K.fail(e); });
     };
+    var dss = $('[data-dss]', body); if (dss) dss.onclick = function () {
+      var b = collect(); b.dss_sign = 1;
+      K.confirm('Sign off this job card for the company? Your authorised signatory\'s name and signature (Settings, Documents) go on it. Once the client has also signed, the card can no longer be changed.', 'Sign off').then(function (ok) { if (ok) send(b, 'Signed off for the company.'); });
+    };
+    var jp = $('[data-jcpdf]', body); if (jp) jp.onclick = function () { K.open('jobs/' + id + '/sheet.pdf'); };
     var arr = $('[data-arr]', body); if (arr) arr.onclick = function () { var b = collect(); b.arrived = 1; send(b, 'Arrival recorded'); };
     var sv = $('[data-save]', body); if (sv) sv.onclick = function () { send(collect()); };
     var sg = $('[data-sign]', body); if (sg) sg.onclick = function () {
@@ -425,9 +454,12 @@
       }
       var m2 = K.modal(esc(t.number) + ' · ' + esc(t.customer || t.name), '<p><b>' + esc(t.problem) + '</b></p><p class="tiny">' + esc([t.phone ? K.phone(t.phone) : '', t.job, 'opened ' + d(t.created) + ' ' + K.t(t.created), 'via ' + t.source].filter(Boolean).join(' · ')) + '</p>' +
         '<div class="grid3">' + K.field('Status', 'status', t.status, 'select', { options: [['Open', 'Open'], ['Visit booked', 'Visit booked'], ['Waiting', 'Waiting for parts or client'], ['Fixed', 'Fixed'], ['Closed', 'Closed']] }) + K.field('Priority', 'priority', t.priority, 'select', { options: [['Urgent', 'Urgent'], ['High', 'High'], ['Normal', 'Normal'], ['Low', 'Low']] }) + K.field('With', 'assigned', t.assigned, 'text', { list: 'tkteam2' }) + '</div><datalist id="tkteam2">' + (team || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
-        '<div class="grid2">' + K.field('Book a visit', 'visit', '', 'datetime-local') + K.field('Job', 'job_id', t.job_id || '', 'select', { options: [['0', 'No job']].concat(jobs.map(function (j) { return [j.id, j.title]; })) }) + '</div>' + K.field('Add to the log', 'note', '', 'textarea', { ph: 'What was done or said' }) +
+        '<div class="grid2">' + K.field('Book a visit', 'visit', '', 'datetime-local') + K.field('Job', 'job_id', t.job_id || '', 'select', { options: [['0', 'No job']].concat(jobs.map(function (j) { return [j.id, j.title]; })) }) + '</div>' +
+        '<details class="tech"' + (t.findings || t.work_done ? ' open' : '') + '><summary>Service visit report</summary><p class="sub">What the client receives after the visit. The status also updates the job card.</p>' + K.field('What we found', 'findings', t.findings || '', 'textarea', { ph: 'The cause of the problem' }) + K.field('Work done', 'work_done', t.work_done || '', 'textarea', { ph: 'What was repaired, replaced, reset or tested' }) + K.field('System status after the visit', 'outcome', t.outcome || '', 'select', { options: [['', 'Not set yet'], ['Tested working', 'Tested working'], ['Working', 'Working'], ['Partly working', 'Partly working'], ['Faulty', 'Faulty'], ['Under repair', 'Under repair'], ['Warranty expired', 'Warranty expired']] }) + '</details>' +
+        K.field('Add to the log', 'note', '', 'textarea', { ph: 'What was done or said' }) +
         '<div class="flabel">Log</div><ol class="tline">' + (t.log || []).slice().reverse().map(function (l) { return '<li><time>' + ds(l.at) + ' ' + K.t(l.at) + '</time><span>' + esc(l.text) + (l.by ? ' <small>' + esc(l.by) + '</small>' : '') + '</span></li>'; }).join('') + '</ol>',
-        (t.phone ? '<a class="btn" href="tel:' + esc(t.phone) + '">' + ic(I.phone) + 'Call</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(t.phone) + '">' + ic(I.wa) + 'WhatsApp</a>' : '') + (+t.job_id ? '<button class="btn" data-tjf>Job file</button>' : '') + '<button class="btn" data-mx>Close</button><button class="btn pri" data-go>Save</button>', true);
+        (t.phone ? '<a class="btn" href="tel:' + esc(t.phone) + '">' + ic(I.phone) + 'Call</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(t.phone) + '">' + ic(I.wa) + 'WhatsApp</a>' : '') + (+t.job_id ? '<button class="btn" data-tjf>Job file</button>' : '') + '<button class="btn" data-trp>' + ic(I.dl) + 'Service report</button><button class="btn" data-mx>Close</button><button class="btn pri" data-go>Save</button>', true);
+      $('[data-trp]', m2).onclick = function () { K.api('tickets/' + t.id, { body: K.read(m2) }).then(function () { K.open('tickets/' + t.id + '/report.pdf'); }).catch(K.fail); };
       var tj = $('[data-tjf]', m2); if (tj) tj.onclick = function () { K.closeModal(); K.jobFile(+t.job_id, 'support'); };
       $('[data-go]', m2).onclick = function () { K.api('tickets/' + t.id, { body: K.read(m2) }).then(function (r) { K.closeModal(); K.toast(r.message); K.route(); }).catch(K.fail); };
     });
@@ -513,6 +545,95 @@
     }).catch(function () { host.innerHTML = ''; });
   };
 
+  /* ============================================================ PETTY CASH (imprest): float, payments, surrender, approval */
+  K.pettyBox = function (host, opts) {
+    opts = opts || {};
+    K.api('petty').then(function (p) {
+      if (!p.finance && !p.me.holds) { host.innerHTML = ''; return; }
+      var me = p.me, fin = +p.finance;
+      var waiting = p.surrenders.filter(function (s) { return +s.can_approve; }).length;
+      var html = '<div class="box"><h3>Petty cash' + (waiting ? ' <em class="pill">' + waiting + ' to approve</em>' : '') + '</h3>' +
+        '<p class="sub">Each person holding petty cash records every payment as they make it, with the M-Pesa code. At the end of the period they surrender; someone else approves it, finance receives it, and the payments reach the books and the jobs.</p>';
+      if (me.holds) {
+        html += '<div class="kpis"><div class="kpi"><small>Cash I should have</small><b class="' + (me.balance < 0 ? 'down' : '') + '">' + money(me.balance) + '</b></div>' + (me.float ? '<div class="kpi"><small>My float</small><b>' + money(me.float) + '</b></div>' : '') + '<div class="kpi"><small>Payments not yet surrendered</small><b>' + p.mine.length + '</b></div></div>' +
+          '<div class="acts"><button class="btn sun" data-pspend>' + ic(I.plus) + 'Record a payment</button>' + (p.mine.length ? '<button class="btn" data-psurr>Surrender ' + p.mine.length + ' payment' + (p.mine.length > 1 ? 's' : '') + '</button>' : '') + '</div>';
+        if (p.mine.length) html += K.table([
+          { k: 'date', label: 'Date', f: function (r) { return ds(r.date) + (r.paid_time ? '<br><small>' + esc(r.paid_time) + '</small>' : ''); } },
+          { k: 'reference', label: 'M-Pesa ref', f: function (r) { return '<span class="mono">' + esc(r.reference || '—') + '</span>'; } },
+          { k: 'supplier', label: 'Paid to' },
+          { k: 'description', label: 'Particulars', f: function (r) { return esc(r.description) + (r.job ? '<br><small>' + esc(r.job) + '</small>' : ''); } },
+          { k: 'amount', label: 'Amount', cls: 'num', f: function (r) { return money(r.amount); } },
+          { k: 'x', label: '', f: function (r) { return '<button class="btn ghost sm" data-pdel="' + r.id + '" aria-label="Remove">' + ic(I.trash) + '</button>'; } }
+        ], p.mine);
+      }
+      if (fin) {
+        html += '<h3 style="margin-top:16px">Who holds petty cash</h3>' + (p.holders.length ? K.table([
+          { k: 'name', label: 'Holder' },
+          { k: 'float', label: 'Float', cls: 'num', f: function (r) { return r.float ? money(r.float) : '—'; } },
+          { k: 'balance', label: 'Should have now', cls: 'num', f: function (r) { return '<b class="' + (r.balance < 0 ? 'down' : '') + '">' + money(r.balance) + '</b>'; } },
+          { k: 'open', label: 'Not surrendered', f: function (r) { return r.open ? r.open + ' · ' + money(r.open_total) : '—'; } },
+          { k: 'x', label: '', f: function (r) { return '<button class="btn sm" data-pgive="' + r.id + '">Give or take back cash</button>'; } }
+        ], p.holders) : '<p class="sub">No one holds petty cash yet.</p>') +
+          '<div class="acts"><button class="btn" data-pgive="0">' + ic(I.plus) + 'Issue petty cash to someone</button></div>';
+      }
+      if (p.surrenders.length) {
+        html += '<h3 style="margin-top:16px">Surrenders</h3>' + K.table([
+          { k: 'number', label: 'No.', f: function (r) { return '<b class="mono">' + esc(r.number) + '</b><br><small>' + ds(r.date) + '</small>'; } },
+          { k: 'holder_name', label: 'By' },
+          { k: 'period', label: 'Period', f: function (r) { return ds(r.period_from) + (r.period_to !== r.period_from ? ' – ' + ds(r.period_to) : ''); } },
+          { k: 'amount', label: 'Amount', cls: 'num', f: function (r) { return money(r.amount); } },
+          { k: 'status', label: 'Status', f: function (r) { return K.badge({ Submitted: 'pending', Approved: 'accepted', Received: 'received', Rejected: 'declined' }[r.status] || 'draft', r.status === 'Submitted' ? 'Waiting for approval' : r.status === 'Rejected' ? 'Sent back' : r.status) + (r.approved_name && r.status !== 'Submitted' ? '<br><small>' + esc(r.approved_name) + '</small>' : ''); } },
+          { k: 'x', label: '', f: function (r) { return '<div class="acts"><button class="btn sm" data-ppdf="' + r.id + '">' + ic(I.dl) + 'PDF</button>' + (+r.can_approve ? '<button class="btn sm pri" data-pact="approve" data-id="' + r.id + '">Approve</button><button class="btn sm ghost" data-pact="reject" data-id="' + r.id + '">Send back</button>' : '') + (+r.can_receive ? '<button class="btn sm" data-pact="receive" data-id="' + r.id + '">Received by finance</button>' : '') + (fin && r.status === 'Received' ? '<button class="btn sm" data-ptop="' + r.holder + '" data-amt="' + r.amount + '">Top up float</button>' : '') + '</div>'; } }
+        ], p.surrenders);
+      }
+      host.innerHTML = html + '</div>';
+      var again = function () { K.pettyBox(host, opts); K.refreshBadges && K.refreshBadges(); };
+      var jobsOpt = function (sel) { K.api('jobs').then(function (jobs) { if (!sel) return; sel.innerHTML += jobs.filter(function (j) { return !j.completed; }).map(function (j) { return '<option value="' + j.id + '">' + esc(j.title) + '</option>'; }).join(''); }).catch(function () {}); };
+      var sp = $('[data-pspend]', host); if (sp) sp.onclick = function () {
+        var now = new Date(), receipt = '';
+        var m = K.modal('Record a petty cash payment', '<div class="grid2">' + K.field('Date', 'date', K.iso(now), 'date') + K.field('Time', 'time', now.toTimeString().slice(0, 5), 'time') + '</div>' +
+          '<div class="grid2">' + K.field('M-Pesa code', 'reference', '', 'text', { ph: 'e.g. UG6RAR38W', hint: 'Leave blank only for a cash payment.' }) + K.field('Amount (KES)', 'amount', '', 'number', { min: 0 }) + '</div>' +
+          K.field('Paid to', 'paid_to', '', 'text', { ph: 'Person or shop, with the till or account number if any' }) + K.field('Particulars', 'particulars', '', 'text', { ph: 'What it was for, e.g. Lunch allowance, 2 technicians' }) +
+          '<div class="grid2">' + K.field('Expense category', 'category', '', 'select', { options: [['', 'Choose']].concat((p.cats || []).map(function (c) { return [c, c]; })) }) + '<div class="f"><label>For a job (optional)</label><select name="job_id"><option value="0">Not for a job</option></select></div></div>' +
+          '<div class="acts"><button type="button" class="btn sm" data-prc>' + ic(I.plus) + 'Add a photo of the receipt</button><span class="tiny" data-prcs></span></div>',
+          '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Save</button>');
+        jobsOpt($('[name=job_id]', m));
+        $('[data-prc]', m).onclick = function () { K.pickImage().then(function (u) { u = Array.isArray(u) ? u[0] : u; if (u) { receipt = u; $('[data-prcs]', m).textContent = 'Receipt added.'; } }); };
+        $('[data-go]', m).onclick = function () { var f = K.read(m); if (!f.category) { K.toast('Choose the expense category.', true); return; } f.receipt = receipt; K.api('petty/spend', { body: f }).then(function (r) { K.closeModal(); K.toast(r.message); again(); }).catch(K.fail); };
+      };
+      var su = $('[data-psurr]', host); if (su) su.onclick = function () {
+        var tot = p.mine.reduce(function (a, r) { return a + (+r.amount || 0); }, 0);
+        var m = K.modal('Surrender petty cash', '<p>' + p.mine.length + ' payment' + (p.mine.length > 1 ? 's' : '') + ', <b>' + money(tot) + '</b>, from ' + ds(p.mine[0].date) + ' to ' + ds(p.mine[p.mine.length - 1].date) + '.</p>' +
+          K.field('Department', 'department', '', 'text', { ph: 'e.g. Operations' }) +
+          K.field('Cash I have counted now (KES)', 'counted', '', 'number', { min: 0, hint: 'You should have ' + money(me.balance) + ' left. Count it and enter what you have; any difference is shown on the surrender.' }) +
+          K.field('Notes (optional)', 'notes', '', 'textarea'),
+          '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Send for approval</button>');
+        $('[data-go]', m).onclick = function () { var f = K.read(m); K.api('petty/surrender', { body: f }).then(function (r) { K.closeModal(); K.toast(r.message); again(); }).catch(K.fail); };
+      };
+      $$('[data-pdel]', host).forEach(function (b) { b.onclick = function () { K.confirm('Remove this payment?', 'Remove', true).then(function (ok) { if (ok) K.api('petty/spend/' + b.dataset.pdel + '/delete', { body: {} }).then(function (r) { K.toast(r.message); again(); }).catch(K.fail); }); }; });
+      $$('[data-ppdf]', host).forEach(function (b) { b.onclick = function () { K.open('petty/surrender/' + b.dataset.ppdf + '.pdf'); }; });
+      var giveForm = function (holder, kind, amt) {
+        var opts2 = (p.staff || []).map(function (u) { return [u.id, u.name]; });
+        var m = K.modal(kind === 'topup' ? 'Top up the float' : 'Give or take back petty cash', K.field('Holder', 'holder', holder || '', 'select', { options: [['', 'Choose']].concat(opts2) }) +
+          '<div class="grid2">' + K.field('What', 'kind', kind || 'issue', 'select', { options: [['issue', 'Issue cash'], ['topup', 'Top up the float'], ['return', 'Take back unused cash']] }) + K.field('Amount (KES)', 'amount', amt || '', 'number', { min: 0 }) + '</div>' +
+          '<div class="grid2">' + K.field('From or into', 'method', 'M-Pesa', 'select', { options: [['M-Pesa', 'M-Pesa'], ['Bank', 'Bank'], ['Cash', 'Cash on hand']] }) + K.field('M-Pesa or bank reference', 'reference', '', 'text') + '</div>' +
+          '<div class="grid2">' + K.field('Date', 'date', K.iso(new Date()), 'date') + K.field('Float to keep (KES, optional)', 'float', '', 'number', { min: 0, hint: 'The fixed amount this person should hold. Each top-up brings them back to it.' }) + '</div>',
+          '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Save</button>');
+        $('[data-go]', m).onclick = function () { var f = K.read(m); K.api('petty/issue', { body: f }).then(function (r) { K.closeModal(); K.toast(r.message); again(); }).catch(K.fail); };
+      };
+      $$('[data-pgive]', host).forEach(function (b) { b.onclick = function () { giveForm(+b.dataset.pgive || '', 'issue'); }; });
+      $$('[data-ptop]', host).forEach(function (b) { b.onclick = function () { giveForm(+b.dataset.ptop, 'topup', b.dataset.amt); }; });
+      $$('[data-pact]', host).forEach(function (b) {
+        b.onclick = function () {
+          var w = b.dataset.pact, go = function (extra) { K.api('petty/surrender/' + b.dataset.id + '/' + w, { body: extra || {} }).then(function (r) { K.closeModal(); K.toast(r.message); again(); }).catch(K.fail); };
+          if (w === 'reject') { var m = K.modal('Send the surrender back', K.field('What needs correcting', 'reason', '', 'text'), '<button class="btn" data-mx>Cancel</button><button class="btn danger" data-go>Send back</button>'); $('[data-go]', m).onclick = function () { go(K.read(m)); }; return; }
+          if (w === 'approve') { var s0 = p.surrenders.filter(function (x) { return +x.id === +b.dataset.id; })[0] || {}; var m2 = K.modal('Approve ' + esc(s0.number || ''), '<p>Check each payment against its M-Pesa message or receipt before approving. Open the PDF to see them all.</p>' + K.field('Cash counted (KES)', 'counted', s0.counted == null ? '' : s0.counted, 'number', { min: 0, hint: 'Should be ' + money(s0.expected) + '. A shortage or surplus is put through the books.' }), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Approve</button>'); $('[data-go]', m2).onclick = function () { go(K.read(m2)); }; return; }
+          go();
+        };
+      });
+    }).catch(function () { host.innerHTML = ''; });
+  };
+
   /* ============================================================ CLAIMS (added to Expenses) */
   var baseExpenses = K.V.expenses;
   if (baseExpenses) K.V.expenses = function (v, arg) {
@@ -523,6 +644,7 @@
       clearInterval(wait);
       var host = document.createElement('div'); $('.head', v).insertAdjacentElement('afterend', host);
       K.claimsBox(host);
+      var ph = document.createElement('div'); host.insertAdjacentElement('beforebegin', ph); K.pettyBox(ph);
     }, 120);
   };
 
@@ -543,6 +665,7 @@
   if (baseHome) K.V.home = function (v, arg) {
     baseHome(v, arg);
     var wants = [];
+    if (!K.can('expenses')) { var pw = setInterval(function () { if (!v.isConnected) { clearInterval(pw); return; } var hd = $('.head', v); if (!hd) return; clearInterval(pw); var ph = document.createElement('div'); hd.insertAdjacentElement('afterend', ph); K.pettyBox(ph); }, 120); }
     if (K.can('equipment')) wants.push(K.api('equipment').then(function (r) { var late = r.filter(function (e) { return +e.overdue; }); var tx = late.length + ' overdue ' + late.map(function (e) { return e.id; }).join(','); return late.length && !K.dismissed(tx) ? '<a class="notice" data-dkey="' + esc(tx) + '" href="#equipment" style="display:block;text-decoration:none">' + late.length + ' tool' + (late.length > 1 ? 's are' : ' is') + ' overdue: ' + esc(late.slice(0, 3).map(function (e) { return e.name + ' (' + e.holder + ')'; }).join(', ')) + (late.length > 3 ? '…' : '') + '</a>' : ''; }).catch(function () { return ''; }));
     if (K.can('tickets')) wants.push(K.api('tickets').then(function (r) { var u = r.filter(function (t) { return t.priority === 'Urgent' && ['Fixed', 'Closed'].indexOf(t.status) < 0; }); var tx = 'urgent ' + u.map(function (t) { return t.id; }).join(','); return u.length && !K.dismissed(tx) ? '<a class="notice" data-dkey="' + esc(tx) + '" href="#tickets" style="display:block;text-decoration:none">' + u.length + ' urgent support ticket' + (u.length > 1 ? 's' : '') + ' open.</a>' : ''; }).catch(function () { return ''; }));
     if (!wants.length) return;

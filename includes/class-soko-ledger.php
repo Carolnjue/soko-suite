@@ -555,7 +555,7 @@ final class Soko_Ledger {
 			$row['currency'] = 'KES'; // no rate known: the API refuses this before it gets here
 			$row['rate']     = 1;
 		}
-		$days       = 'quote' === $type ? (int) soko_setting( 'quote_valid', 14 ) : (int) soko_setting( 'invoice_due', 14 );
+		$days       = 'quote' === $type ? (int) soko_setting( 'quote_valid', 7 ) : (int) soko_setting( 'invoice_due', 3 );
 		$row['due'] = ! empty( $d['due'] ) && ( ! $prev || $prev['date'] === $row['date'] || $d['due'] !== $prev['due'] ) ? sanitize_text_field( $d['due'] ) : gmdate( 'Y-m-d', strtotime( $row['date'] . ' +' . $days . ' days' ) );
 		$meta = isset( $d['meta'] ) ? (array) $d['meta'] : ( $prev ? soko_json( $prev['meta'] ) : array() );
 		$src  = $prev ? $prev['source'] : ( isset( $d['source'] ) ? sanitize_key( $d['source'] ) : 'desk' );

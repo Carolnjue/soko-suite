@@ -1709,7 +1709,7 @@ final class Soko_API {
 			$m[ $pk ] = $v;
 		}
 		if ( ! $office && ! empty( $b['due'] ) && ( $id ? (string) $b['due'] !== (string) $cur['due'] && 'invoice' === $cur['type'] : 'invoice' === ( isset( $b['type'] ) ? $b['type'] : 'invoice' ) ) ) {
-			$days = (int) soko_setting( 'invoice_due', 14 );
+			$days = (int) soko_setting( 'invoice_due', 3 );
 			$std  = gmdate( 'Y-m-d', strtotime( ( ! empty( $b['date'] ) ? $b['date'] : soko_today() ) . ' +' . $days . ' days' ) );
 			if ( (string) $b['due'] !== $std ) {
 				unset( $b['due'] ); // the standard due date applies; only the office changes it

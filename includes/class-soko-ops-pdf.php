@@ -1179,10 +1179,10 @@ final class Soko_Ops_PDF {
 		foreach ( $items as $n => $l ) {
 			$a       = (float) $l['qty'] * (float) $l['cost'];
 			$total  += $a;
-			$rows[]  = array( (string) ( $n + 1 ), $l['name'], soko_num( $l['qty'] ), soko_money_exact( $l['cost'] ), soko_money_exact( $a ) );
+			$rows[]  = array( (string) ( $n + 1 ), $l['name'], soko_num( $l['qty'] ) . ( ! empty( $l['unit'] ) && 'Lot' !== $l['unit'] ? ' ' . $l['unit'] : '' ), soko_money_exact( $l['cost'] ), soko_money_exact( $a ) );
 		}
 		$rows[] = array( '', 'Total' . ( (float) $po['vat'] > 0 ? ' (including VAT ' . soko_money_exact( $po['vat'] ) . ')' : '' ), '', '', soko_money_exact( $total ) );
-		self::table( $pdf, array( '#', 'Item', 'Qty', 'Unit price', 'Amount' ), $rows, array( 10, 90, 20, 30, 30 ), array( 'L', 'L', 'R', 'R', 'R' ) );
+		self::table( $pdf, array( '#', 'Item', 'Quantity', 'Price per unit', 'Amount' ), $rows, array( 10, 80, 30, 30, 30 ), array( 'L', 'L', 'R', 'R', 'R' ) );
 		if ( ! empty( $po['notes'] ) ) {
 			self::h( $pdf, 'Notes' );
 			self::para( $pdf, $po['notes'] );

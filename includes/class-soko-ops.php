@@ -240,7 +240,7 @@ final class Soko_Ops {
 				if ( $ij !== (int) $job_id ) {
 					continue;
 				}
-				$rows[] = array( 'number' => $po['number'], 'date' => substr( (string) ( $po['received'] ? $po['received'] : $po['date'] ), 0, 10 ), 'supplier' => (string) $po['supplier'], 'item' => $it['name'], 'qty' => (float) $it['qty'], 'cost' => round( (float) $it['qty'] * (float) $it['cost'], 2 ), 'status' => 'received' === $po['status'] ? 'Received' : 'Ordered' );
+				$rows[] = array( 'number' => $po['number'], 'date' => substr( (string) ( $po['received'] ? $po['received'] : $po['date'] ), 0, 10 ), 'supplier' => (string) $po['supplier'], 'item' => $it['name'], 'qty' => (float) $it['qty'], 'unit' => isset( $it['unit'] ) ? (string) $it['unit'] : '', 'cost' => round( (float) $it['qty'] * (float) $it['cost'], 2 ), 'status' => 'received' === $po['status'] ? 'Received' : 'Ordered' );
 			}
 		}
 		return $rows;
@@ -602,7 +602,7 @@ final class Soko_Ops {
 			$net = ( $incl ? $a - $v : $a ) * $fx;
 			$k   = $pid ? 'p' . $pid : 'n' . $norm( $l['description'] );
 			if ( ! isset( $rows[ $k ] ) ) {
-				$rows[ $k ] = array( 'product_id' => $pid, 'item' => (string) $l['description'], 'quoted_qty' => 0, 'charged' => 0, 'quoted' => 0, 'actual_qty' => 0, 'actual' => 0, 'parts' => array() );
+				$rows[ $k ] = array( 'product_id' => $pid, 'unit' => isset( $l['unit'] ) && 'Lot' !== $l['unit'] ? (string) $l['unit'] : '', 'item' => (string) $l['description'], 'quoted_qty' => 0, 'charged' => 0, 'quoted' => 0, 'actual_qty' => 0, 'actual' => 0, 'parts' => array() );
 			}
 			$rows[ $k ]['quoted_qty'] += (float) $l['qty'];
 			$rows[ $k ]['charged']    += $net;

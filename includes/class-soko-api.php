@@ -2543,7 +2543,8 @@ final class Soko_API {
 			// Each line can be for stock or for a project: a job, or a client's invoice (its project is opened if it has none).
 			$ref = isset( $l['for'] ) ? $l['for'] : ( isset( $b['for'] ) ? $b['for'] : ( isset( $b['job_id'] ) ? $b['job_id'] : '' ) );
 			$jid = class_exists( 'Soko_Ops' ) ? Soko_Ops::resolve_target( $ref ) : 0;
-			$lines[] = array( 'product_id' => $p ? (int) $p['id'] : 0, 'name' => $name, 'qty' => $q, 'cost' => $c, 'job_id' => $jid );
+			$unit    = mb_substr( trim( sanitize_text_field( isset( $l['unit'] ) ? $l['unit'] : '' ) ), 0, 20 );
+			$lines[] = array( 'product_id' => $p ? (int) $p['id'] : 0, 'name' => $name, 'qty' => $q, 'unit' => '' !== $unit ? $unit : ( $p && ! empty( $p['unit'] ) ? $p['unit'] : 'Pcs' ), 'cost' => $c, 'job_id' => $jid );
 			$total  += $q * $c;
 		}
 		$jobs_on = array_unique( array_map( function ( $x ) { return (int) $x['job_id']; }, $lines ) );

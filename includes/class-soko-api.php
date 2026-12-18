@@ -392,6 +392,7 @@ final class Soko_API {
 	}
 
 	public static function store_checkout( $req ) {
+		global $wpdb;
 		$t = self::throttle( 'checkout', 40 );
 		if ( is_wp_error( $t ) ) {
 			return $t;
@@ -422,6 +423,7 @@ final class Soko_API {
 		$lines = array();
 		$goods = false;
 		$installing = false;
+		$offers = array();
 		foreach ( (array) ( isset( $b['items'] ) ? $b['items'] : array() ) as $it ) {
 			$p = Soko_Ledger::product( (int) $it['id'] );
 			if ( ! $p || ! $p['visible'] ) {
@@ -431,13 +433,15 @@ final class Soko_API {
 				$goods = true;
 			}
 			$qty     = max( 1, min( 500, (int) $it['qty'] ) );
-			if ( 'product' === $p['kind'] && $p['available'] <= 0 && $qty > 20 ) {
-				return new WP_Error( 'soko', sprintf( '%s is ordered in for you. For more than 20, please call us so we can confirm the delivery date.', $p['name'] ), array( 'status' => 409 ) );
+			// Any quantity can be ordered: what is not in the store is sourced from the supplier and delivered direct.
+			// An online offer covers as many pieces as are left (taken once the whole order checks out); the rest is at the normal price.
+			$take = ! empty( $p['offer'] ) ? (int) min( $qty, floor( $p['offer']['left'] ) ) : 0;
+			if ( $take > 0 ) {
+				$lines[] = array( 'product_id' => $p['id'], 'qty' => $take, 'price' => (float) $p['offer']['price'], 'description' => $p['name'] . ' (online offer)', '_offer' => 1 );
 			}
-			if ( 'product' === $p['kind'] && $p['available'] > 0 && $qty > $p['available'] ) {
-				return new WP_Error( 'soko', sprintf( 1 === (int) $p['available'] ? 'Only %d × %s is available right now.' : 'Only %d × %s are available right now. Please lower the quantity, or call us to order more.', (int) $p['available'], $p['name'] ), array( 'status' => 409 ) );
+			if ( $qty - $take > 0 ) {
+				$lines[] = array( 'product_id' => $p['id'], 'qty' => $qty - $take );
 			}
-			$lines[] = array( 'product_id' => $p['id'], 'qty' => $qty );
 			if ( ! empty( $it['install'] ) && $p['install_fee'] > 0 ) {
 				$installing = true;
 				$lines[] = array( 'description' => 'Installation: ' . $p['name'], 'qty' => $qty, 'price' => $p['install_fee'], 'vatable' => 1 );
@@ -474,6 +478,21 @@ final class Soko_API {
 			return new WP_Error( 'soko', 'Please choose delivery or pick up.', array( 'status' => 400 ) );
 		}
 		$c['type'] = ! empty( $c['kra'] ) ? 'Business' : 'Home';
+		// Take the offer pieces now. If someone else took the last ones a moment ago, those pieces go at the normal price.
+		$offers = array();
+		foreach ( $lines as $li => $ln ) {
+			if ( empty( $ln['_offer'] ) ) {
+				continue;
+			}
+			unset( $lines[ $li ]['_offer'] );
+			if ( $wpdb->query( $wpdb->prepare( 'UPDATE ' . soko_t( 'products' ) . ' SET offer_left = offer_left - %d WHERE id = %d AND offer_left >= %d', (int) $ln['qty'], (int) $ln['product_id'], (int) $ln['qty'] ) ) ) { // phpcs:ignore
+				$offers[ (int) $ln['product_id'] ] = ( isset( $offers[ (int) $ln['product_id'] ] ) ? $offers[ (int) $ln['product_id'] ] : 0 ) + (int) $ln['qty'];
+			} else {
+				unset( $lines[ $li ]['price'] );
+				$lines[ $li ]['description'] = '';
+			}
+		}
+		$lines = array_values( $lines );
 		$doc = Soko_Ledger::save_doc(
 			array(
 				'type'     => 'invoice',
@@ -481,7 +500,7 @@ final class Soko_API {
 				'lines'    => $lines,
 				'source'   => 'web',
 				'notes'    => implode( "\n", $notes ),
-				'meta'     => array( 'delivery' => $di, 'install' => $installing ? 1 : 0, 'install_date' => isset( $b['install_date'] ) ? sanitize_text_field( $b['install_date'] ) : '' ),
+				'meta'     => array( 'delivery' => $di, 'install' => $installing ? 1 : 0, 'install_date' => isset( $b['install_date'] ) ? sanitize_text_field( $b['install_date'] ) : '' ) + ( $offers ? array( 'offer_used' => $offers ) : array() ),
 			)
 		);
 		global $wpdb;
@@ -1204,6 +1223,10 @@ final class Soko_API {
 		$meta['cancelled_by']  = wp_get_current_user()->display_name;
 		$meta['cancelled_on']  = soko_now();
 		$wpdb->update( soko_t( 'docs' ), array( 'meta' => wp_json_encode( $meta ) ), array( 'id' => $d['id'] ) );
+		// Online offer pieces on a cancelled order go back on offer.
+		foreach ( (array) ( isset( $meta['offer_used'] ) ? $meta['offer_used'] : array() ) as $opid => $oq ) {
+			$wpdb->query( $wpdb->prepare( 'UPDATE ' . soko_t( 'products' ) . ' SET offer_left = LEAST( offer_qty, offer_left + %d ) WHERE id = %d', (int) $oq, (int) $opid ) ); // phpcs:ignore
+		}
 		$doc = Soko_Ledger::set_status( $d['id'], 'void' );
 		soko_log( 'Cancelled ' . $d['number'] . ': ' . $reason, 'invoice', $d['number'] );
 		Soko_Ledger::notify_customer( $doc, 'cancelled' );
@@ -1318,6 +1341,7 @@ final class Soko_API {
 	}
 
 	public static function save_product( $req ) {
+		global $wpdb;
 		$b = $req->get_json_params();
 		if ( ! self::sees_cost() ) {
 			unset( $b['cost'] );
@@ -1337,10 +1361,17 @@ final class Soko_API {
 		if ( ! soko_sets_price() ) {
 			// Only the Owner and Manager set selling prices; others keep the price as it is.
 			if ( ! empty( $req['id'] ) ) {
-				unset( $b['price'], $b['was'], $b['install_fee'] );
+				unset( $b['price'], $b['was'], $b['install_fee'], $b['offer_price'], $b['offer_qty'], $b['offer_ends'] );
 			} elseif ( ! soko_sees_price() || ! isset( $b['price'] ) ) {
 				return new WP_Error( 'soko', 'Ask the owner or manager to set the selling price of a new product.', array( 'status' => 403 ) );
 			}
+		}
+		$cur_price = isset( $b['price'] ) ? (float) $b['price'] : ( ! empty( $req['id'] ) ? (float) $wpdb->get_var( $wpdb->prepare( 'SELECT price FROM ' . soko_t( 'products' ) . ' WHERE id = %d', (int) $req['id'] ) ) : 0 ); // phpcs:ignore
+		if ( ! empty( $b['offer_price'] ) && (float) $b['offer_price'] >= $cur_price ) {
+			return new WP_Error( 'soko', 'The offer price must be below the normal selling price.', array( 'status' => 400 ) );
+		}
+		if ( ! empty( $b['offer_price'] ) && (float) $b['offer_price'] > 0 && empty( $b['offer_qty'] ) ) {
+			return new WP_Error( 'soko', 'Enter how many pieces are on offer.', array( 'status' => 400 ) );
 		}
 		if ( isset( $b['price'] ) && (float) $b['price'] <= 0 ) {
 			return new WP_Error( 'soko', 'Enter a selling price above zero.', array( 'status' => 400 ) );

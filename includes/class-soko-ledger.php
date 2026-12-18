@@ -68,6 +68,15 @@ final class Soko_Ledger {
 		foreach ( array( 'price', 'was', 'cost', 'stock', 'reorder', 'watts', 'kwh', 'install_fee' ) as $k ) {
 			$r[ $k ] = (float) $r[ $k ];
 		}
+		// An online offer (a set number of pieces at a special price, website only) is live while pieces are left and the end date has not passed.
+		$op = isset( $r['offer_price'] ) ? (float) $r['offer_price'] : 0;
+		$ol = isset( $r['offer_left'] ) ? (float) $r['offer_left'] : 0;
+		$oe = isset( $r['offer_ends'] ) && $r['offer_ends'] && '0000-00-00' !== $r['offer_ends'] ? (string) $r['offer_ends'] : '';
+		$r['offer_price'] = $op;
+		$r['offer_qty']   = isset( $r['offer_qty'] ) ? (float) $r['offer_qty'] : 0;
+		$r['offer_left']  = $ol;
+		$r['offer_ends']  = $oe;
+		$r['offer']       = ( $op > 0 && $ol > 0 && ( '' === $oe || $oe >= soko_today() ) ) ? array( 'price' => $op, 'qty' => $r['offer_qty'], 'left' => $ol, 'ends' => $oe ) : null;
 		$c           = soko_category( $r['cat'] );
 		$r['cat_name'] = $c['name'];
 		$r['icon']   = $c['icon'];
@@ -167,6 +176,20 @@ final class Soko_Ledger {
 	public static function save_product( $d, $id = 0 ) {
 		global $wpdb;
 		$fields = array( 'sku', 'name', 'cat', 'brand', 'kind', 'price', 'was', 'cost', 'reorder', 'unit', 'runs', 'description', 'warranty', 'tag', 'watts', 'kwh', 'install_fee', 'featured', 'visible', 'vatable', 'sort' );
+		// Online offer: setting the number of pieces starts the count again; clearing the price ends the offer.
+		if ( isset( $d['offer_price'] ) || isset( $d['offer_qty'] ) || isset( $d['offer_ends'] ) ) {
+			$cur_o = $id ? $wpdb->get_row( $wpdb->prepare( 'SELECT offer_price, offer_qty, offer_left, offer_ends FROM ' . soko_t( 'products' ) . ' WHERE id = %d', $id ), ARRAY_A ) : null; // phpcs:ignore
+			$o_p   = max( 0, (float) ( isset( $d['offer_price'] ) ? $d['offer_price'] : ( $cur_o ? $cur_o['offer_price'] : 0 ) ) );
+			$o_q   = max( 0, (float) ( isset( $d['offer_qty'] ) ? $d['offer_qty'] : ( $cur_o ? $cur_o['offer_qty'] : 0 ) ) );
+			$o_e   = isset( $d['offer_ends'] ) ? ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $d['offer_ends'] ) ? $d['offer_ends'] : null ) : ( $cur_o && $cur_o['offer_ends'] && '0000-00-00' !== $cur_o['offer_ends'] ? $cur_o['offer_ends'] : null );
+			$extra = array( 'offer_price' => $o_p, 'offer_qty' => $o_q, 'offer_ends' => $o_e );
+			if ( ! $cur_o || (float) $cur_o['offer_qty'] !== $o_q || ( (float) $cur_o['offer_price'] <= 0 && $o_p > 0 ) ) {
+				$extra['offer_left'] = $o_q;
+			}
+			if ( $o_p <= 0 ) {
+				$extra['offer_left'] = 0;
+			}
+		}
 		$row    = array();
 		foreach ( $fields as $f ) {
 			if ( isset( $d[ $f ] ) ) {
@@ -188,6 +211,9 @@ final class Soko_Ledger {
 		}
 		if ( isset( $d['images'] ) ) {
 			$row['images'] = wp_json_encode( soko_rel( array_values( array_filter( array_map( 'esc_url_raw', soko_abs( (array) $d['images'] ) ) ) ) ) );
+		}
+		if ( ! empty( $extra ) ) {
+			$row = array_merge( $row, $extra );
 		}
 		$row['updated'] = soko_now();
 		if ( isset( $d['name'] ) && ( ! $id || ! empty( $d['reslug'] ) ) ) {

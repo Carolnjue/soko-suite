@@ -211,6 +211,8 @@ header.main{position:sticky;top:0;z-index:40;background:var(--glass);backdrop-fi
 .stock{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--soft);font-weight:500;margin-top:2px}
 .stock i{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
 .stock.low i{background:var(--warn)}.stock.out i{background:#9aa6bb}
+.stock.offer{color:#b45309;font-weight:700}.stock.offer i{background:#f7941d}
+.offer-note{font-size:13px;color:var(--soft);margin:6px 0 0;line-height:1.5}
 .addbtn{flex:none;width:46px;height:46px;border-radius:14px;border:0;background:var(--blue);color:#fff;display:grid;place-items:center;transition:.2s}
 .addbtn:hover{background:var(--sun);color:#1b1100;transform:scale(1.05)}
 

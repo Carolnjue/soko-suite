@@ -236,11 +236,13 @@ final class Soko_Store {
 		$low  = 'product' === $p['kind'] && $p['stock'] > 0 && $p['stock'] <= $p['reorder'];
 		$out  = 'product' === $p['kind'] && $p['stock'] <= 0;
 		$spec = $p['specs'] ? reset( $p['specs'] ) : '';
+		list( $dp, $dw ) = self::shop_price( $p );
 		$data = array(
 			'id'      => $p['id'],
 			'name'    => $p['name'],
-			'price'   => $p['price'],
-			'was'     => $p['was'],
+			'price'   => $dp,
+			'was'     => $dw,
+			'normal'  => $p['price'],
 			'img'     => $p['images'] ? $p['images'][0] : '',
 			'icon'    => $p['icon'],
 			'cat'     => $p['cat_name'],
@@ -248,7 +250,8 @@ final class Soko_Store {
 			'runs'    => $p['runs'],
 			'specs'   => $p['specs'],
 			'warranty' => $p['warranty'],
-			'stock'   => $out ? 0 : $p['stock'],
+			'stock'   => 1, // the count in the store is never shown on the website
+			'offer'   => ! empty( $p['offer'] ) ? array( 'left' => $p['offer']['left'], 'qty' => $p['offer']['qty'], 'ends' => $p['offer']['ends'] ) : null,
 			'kind'    => $p['kind'],
 			'install' => $p['install_fee'],
 			'url'     => $p['url'],
@@ -260,14 +263,30 @@ final class Soko_Store {
 			$chips .= '<li title="' . esc_attr( $k ) . '">' . esc_html( $v ) . '</li>';
 		}
 		$h  = '<article class="card" data-p="' . esc_attr( wp_json_encode( $data ) ) . '">';
-		$h .= '<div class="media"><a class="art" href="' . esc_url( $p['url'] ) . '" tabindex="-1" aria-hidden="true">' . self::art( $p ) . '</a>' . ( $p['tag'] ? '<span class="tag">' . esc_html( $p['tag'] ) . '</span>' : '' ) . ( $p['was'] > $p['price'] ? '<span class="off">−' . (int) round( 100 - $p['price'] / $p['was'] * 100 ) . '%</span>' : '' ) . '<button class="qv" data-quick aria-label="Quick view: ' . esc_attr( $p['name'] ) . '"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Quick view</button></div>';
+		$h .= '<div class="media"><a class="art" href="' . esc_url( $p['url'] ) . '" tabindex="-1" aria-hidden="true">' . self::art( $p ) . '</a>' . ( $p['tag'] ? '<span class="tag">' . esc_html( $p['tag'] ) . '</span>' : '' ) . ( ! empty( $p['offer'] ) ? '<span class="off">Online offer</span>' : ( $p['was'] > $p['price'] ? '<span class="off">−' . (int) round( 100 - $p['price'] / $p['was'] * 100 ) . '%</span>' : '' ) ) . '<button class="qv" data-quick aria-label="Quick view: ' . esc_attr( $p['name'] ) . '"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Quick view</button></div>';
 		$h .= '<div class="body"><span class="cat-name">' . esc_html( $p['brand'] ? $p['brand'] . ' · ' . $p['cat_name'] : $p['cat_name'] ) . '</span><h3><a href="' . esc_url( $p['url'] ) . '">' . esc_html( $p['name'] ) . '</a></h3>' . ( $chips ? '<ul class="chips">' . $chips . '</ul>' : '' ) . '<p class="runs">' . esc_html( $p['runs'] ) . '</p>';
-		$h .= '<div class="pfoot"><div><div class="price"><b>' . esc_html( soko_money( $p['price'] ) ) . '</b>' . ( $p['was'] > $p['price'] ? '<s>' . esc_html( soko_money( $p['was'] ) ) . '</s>' : '' ) . '</div>';
+		list( $sp, $sw ) = self::shop_price( $p );
+		$h .= '<div class="pfoot"><div><div class="price"><b>' . esc_html( soko_money( $sp ) ) . '</b>' . ( $sw > $sp ? '<s>' . esc_html( soko_money( $sw ) ) . '</s>' : '' ) . '</div>';
 		if ( 'product' === $p['kind'] ) {
-			$h .= '<span class="stock' . ( $low ? ' low' : '' ) . ( $out ? ' out' : '' ) . '"><i></i>' . ( $out ? 'Order in, 1 week' : ( $low ? 'Only ' . (int) $p['stock'] . ' left' : 'In stock' ) ) . '</span>';
+			$h .= self::avail_label( $p );
 		}
 		$h .= '</div><button class="addbtn" data-add="' . (int) $p['id'] . '" aria-label="Add ' . esc_attr( $p['name'] ) . ' to cart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/><path d="M14 4v6M11 7h6"/></svg></button></div></div></article>';
 		return $h;
+	}
+
+	/** What the shop shows for availability: never the count in the store, only that it can be ordered and how soon it arrives. */
+	public static function avail_label( $p, $long = false ) {
+		if ( ! empty( $p['offer'] ) ) {
+			$o = $p['offer'];
+			return '<span class="stock offer"><i></i>Online offer: ' . esc_html( soko_num( $o['left'] ) ) . ' of ' . esc_html( soko_num( $o['qty'] ) ) . ' left' . ( $o['ends'] ? ', ends ' . esc_html( date_i18n( 'j M', strtotime( $o['ends'] ) ) ) : '' ) . '</span>';
+		}
+		$note = trim( (string) soko_setting( 'stock_note', '' ) );
+		return '<span class="stock"><i></i>Available' . ( $long && '' !== $note ? ' · ' . esc_html( $note ) : '' ) . '</span>';
+	}
+
+	/** The price the shop charges now: the online offer price while it lasts. */
+	public static function shop_price( $p ) {
+		return ! empty( $p['offer'] ) ? array( (float) $p['offer']['price'], max( (float) $p['price'], (float) $p['was'] ) ) : array( (float) $p['price'], (float) $p['was'] );
 	}
 
 	public static function quote_form( $context = '' ) {
@@ -346,7 +365,7 @@ final class Soko_Store {
 			}
 			echo '</select></label>';
 		}
-		echo '<label><input type="checkbox" data-f-stock> In stock</label><label>Sort <select data-f-sort><option value="">Most popular</option><option value="lo">Price: low to high</option><option value="hi">Price: high to low</option><option value="az">Name A to Z</option></select></label></div></div>';
+		echo '<label>Sort <select data-f-sort><option value="">Most popular</option><option value="lo">Price: low to high</option><option value="hi">Price: high to low</option><option value="az">Name A to Z</option></select></label></div></div>';
 		echo '<div class="grid g3" data-shop-grid>';
 		foreach ( $list as $p ) {
 			echo self::card( $p ); // phpcs:ignore
@@ -376,12 +395,12 @@ final class Soko_Store {
 			'description' => wp_strip_all_tags( $p['runs'] . ' ' . $p['description'] ),
 			'brand'    => $p['brand'] ? array( '@type' => 'Brand', 'name' => $p['brand'] ) : null,
 			'image'    => $p['images'],
-			'offers'   => array( '@type' => 'Offer', 'priceCurrency' => 'KES', 'price' => $p['price'], 'availability' => 'https://schema.org/' . ( 'product' !== $p['kind'] || $p['stock'] > 0 ? 'InStock' : 'BackOrder' ), 'url' => $p['url'] ),
+			'offers'   => array( '@type' => 'Offer', 'priceCurrency' => 'KES', 'price' => self::shop_price( $p )[0], 'availability' => 'https://schema.org/InStock', 'url' => $p['url'] ),
 		);
 		$wa   = 'https://wa.me/' . soko_phone( $s['whatsapp'] ) . '?text=' . rawurlencode( 'Hello, I would like to ask about the ' . $p['name'] . ' (' . soko_money( $p['price'] ) . '): ' . $p['url'] );
 		$low  = 'product' === $p['kind'] && $p['stock'] > 0 && $p['stock'] <= $p['reorder'];
 		$out  = 'product' === $p['kind'] && $p['stock'] <= 0;
-		$data = array( 'id' => $p['id'], 'name' => $p['name'], 'price' => $p['price'], 'kwh' => $p['kwh'], 'watts' => $p['watts'], 'install' => $p['install_fee'], 'cat' => $p['cat'] );
+		$data = array( 'id' => $p['id'], 'name' => $p['name'], 'price' => self::shop_price( $p )[0], 'kwh' => $p['kwh'], 'watts' => $p['watts'], 'install' => $p['install_fee'], 'cat' => $p['cat'] );
 		echo '<section class="band pdp" data-product="' . esc_attr( wp_json_encode( $data ) ) . '"><div class="wrap">';
 		echo '<nav class="crumbs"><a href="' . esc_url( home_url( '/shop/' ) ) . '">Shop</a><span>/</span><a href="' . esc_url( home_url( '/shop/' . $p['cat'] . '/' ) ) . '">' . esc_html( $p['cat_name'] ) . '</a><span>/</span>' . esc_html( $p['name'] ) . '</nav>';
 		echo '<div class="pdp-grid"><div class="gallery"><div class="gmain art">' . self::art( $p, 200, false ) . ( $p['tag'] ? '<span class="tag">' . esc_html( $p['tag'] ) . '</span>' : '' ) . '</div>'; // phpcs:ignore
@@ -393,9 +412,13 @@ final class Soko_Store {
 			echo '</div>';
 		}
 		echo '</div><div class="buy"><span class="cat-name">' . esc_html( $p['cat_name'] ) . ( $p['brand'] ? ' · ' . esc_html( $p['brand'] ) : '' ) . '</span><h1>' . esc_html( $p['name'] ) . '</h1>';
-		echo '<div class="price big"><b>' . esc_html( soko_money( $p['price'] ) ) . '</b>' . ( $p['was'] > $p['price'] ? '<s>' . esc_html( soko_money( $p['was'] ) ) . '</s><em class="save">Save ' . esc_html( soko_money( $p['was'] - $p['price'] ) ) . '</em>' : '' ) . '</div>';
+		list( $sp, $sw ) = self::shop_price( $p );
+		echo '<div class="price big"><b>' . esc_html( soko_money( $sp ) ) . '</b>' . ( $sw > $sp ? '<s>' . esc_html( soko_money( $sw ) ) . '</s><em class="save">Save ' . esc_html( soko_money( $sw - $sp ) ) . '</em>' : '' ) . '</div>';
 		if ( 'product' === $p['kind'] ) {
-			echo '<span class="stock' . ( $low ? ' low' : '' ) . ( $out ? ' out' : '' ) . '">' . ( $out ? 'Order in: about a week' : ( $low ? 'Only ' . (int) $p['stock'] . ' left in stock' : 'In stock, ready to deliver' ) ) . '</span>';
+			echo self::avail_label( $p, true ); // phpcs:ignore
+			if ( ! empty( $p['offer'] ) ) {
+				echo '<p class="offer-note">Online only: this price applies to orders placed on this website while the offer pieces last. After that the normal price of ' . esc_html( soko_money( $p['price'] ) ) . ' applies.</p>';
+			}
 		}
 		$svc = 'product' !== $p['kind'];
 		if ( $p['runs'] ) {
@@ -406,7 +429,7 @@ final class Soko_Store {
 		}
 		echo '<div class="buyrow"><div class="qty" data-qty' . ( 'product' !== $p['kind'] ? ' hidden' : '' ) . '><button type="button" data-d="-1" aria-label="One less">−</button><input type="number" min="1" value="1" aria-label="Quantity"><button type="button" data-d="1" aria-label="One more">+</button></div><button class="btn b-blue" data-add-pdp>Add to cart</button><button class="btn b-sun" data-buy-pdp>Buy now</button></div>';
 		echo '<a class="wa-ask" href="' . esc_url( $wa ) . '" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/></svg>Ask an engineer about this on WhatsApp</a>';
-		echo '<ul class="perks"><li>' . soko_icon( 'battery', 22 ) . 'Easy payment, official receipt for every payment</li>' . ( $svc ? '<li>' . soko_icon( 'kit', 22 ) . 'We call within one working day to book a time</li><li>' . soko_icon( 'shield', 22 ) . 'Done by EPRA-licensed technicians</li>' : '<li>' . soko_icon( 'kit', 22 ) . ( $out ? 'Delivered, or ready to collect, as soon as it arrives' : 'Nairobi delivery same or next day' ) . '</li><li>' . soko_icon( 'shield', 22 ) . 'Warranty: ' . esc_html( $p['warranty'] ? $p['warranty'] : 'manufacturer warranty' ) . '</li>' ) . '</ul></div></div>'; // phpcs:ignore
+		echo '<ul class="perks"><li>' . soko_icon( 'battery', 22 ) . 'Easy payment, official receipt for every payment</li>' . ( $svc ? '<li>' . soko_icon( 'kit', 22 ) . 'We call within one working day to book a time</li><li>' . soko_icon( 'shield', 22 ) . 'Done by EPRA-licensed technicians</li>' : '<li>' . soko_icon( 'kit', 22 ) . esc_html( trim( (string) soko_setting( 'stock_note', '' ) ) ? soko_setting( 'stock_note' ) : 'Nairobi delivery same or next day' ) . '</li><li>' . soko_icon( 'shield', 22 ) . 'Warranty: ' . esc_html( $p['warranty'] ? $p['warranty'] : 'manufacturer warranty' ) . '</li>' ) . '</ul></div></div>'; // phpcs:ignore
 		echo '<div class="pdp-more"><div><h2>Specifications</h2><table class="specs">';
 		foreach ( $p['specs'] as $k => $v ) {
 			echo '<tr><th scope="row">' . esc_html( $k ) . '</th><td>' . esc_html( $v ) . '</td></tr>';
@@ -619,7 +642,7 @@ final class Soko_Store {
 	public static function catalogue_js() {
 		$out = array();
 		foreach ( Soko_Ledger::products( array( 'visible' => 1 ) ) as $p ) {
-			$out[] = array( 'id' => $p['id'], 'sku' => $p['sku'], 'name' => $p['name'], 'price' => $p['price'], 'cat' => $p['cat'], 'watts' => $p['watts'], 'kwh' => $p['kwh'], 'img' => $p['images'] ? $p['images'][0] : '', 'icon' => $p['icon'], 'install' => $p['install_fee'], 'url' => $p['url'], 'kind' => $p['kind'], 'stock' => $p['stock'] );
+			$out[] = array( 'id' => $p['id'], 'sku' => $p['sku'], 'name' => $p['name'], 'price' => self::shop_price( $p )[0], 'normal' => $p['price'], 'offer' => ! empty( $p['offer'] ) ? array( 'left' => $p['offer']['left'], 'qty' => $p['offer']['qty'], 'ends' => $p['offer']['ends'] ) : null, 'cat' => $p['cat'], 'watts' => $p['watts'], 'kwh' => $p['kwh'], 'img' => $p['images'] ? $p['images'][0] : '', 'icon' => $p['icon'], 'install' => $p['install_fee'], 'url' => $p['url'], 'kind' => $p['kind'], 'stock' => 1 );
 		}
 		return $out;
 	}

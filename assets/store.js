@@ -82,16 +82,16 @@
     saveCart(true);
     if (!silent) toast('Added to cart: ' + byId[id].name, ['View cart', S.home + 'cart/']);
   }
-  function backorder(id) { var p = byId[id]; return !!(p && p.kind === 'product' && p.stock <= 0); }
-  function maxQty(id) { var p = byId[id]; if (!p || p.kind !== 'product') return 50; return p.stock > 0 ? Math.min(500, Math.floor(p.stock)) : 20; }
-  function capMsg(id, cap) { return backorder(id) ? 'We order this in for you (about a week). For more than ' + cap + ', please call us.' : 'Only ' + cap + ' available. Call us for larger orders.'; }
-  function lineTotal(c) { var p = byId[c.id]; return (p.price + (c.install ? p.install : 0)) * c.qty; }
+  function backorder() { return false; } // stock is never shown or limited online: what is not in the store is sourced and delivered
+  function maxQty(id) { var p = byId[id]; return !p || p.kind !== 'product' ? 50 : 500; }
+  function capMsg(id, cap) { return 'For more than ' + cap + ', please call us and we will confirm delivery.'; }
+  function lineTotal(c) { var p = byId[c.id], o = p.offer, n = p.normal || p.price, at = o ? Math.min(c.qty, Math.floor(o.left)) : c.qty; return at * p.price + (c.qty - at) * n + (c.install ? p.install * c.qty : 0); }
   function subtotal() { return cart.reduce(function (a, c) { return a + lineTotal(c); }, 0); }
   function thumb(p) { return '<div class="thumb">' + (p.img ? '<img src="' + esc(p.img) + '" alt="">' : (S.icons[p.icon] || '').replace(/width="100" height="100"/, 'width="38" height="38"')) + '</div>'; }
   function linesHTML(edit) {
     return cart.map(function (c, i) {
       var p = byId[c.id];
-      return '<div class="line">' + thumb(p) + '<div><h4>' + esc(p.name) + '</h4><small>' + money(p.price) + (c.install ? ' + installation ' + money(p.install) : '') + '</small>' + (backorder(c.id) ? '<small class="bo">Ordered in for you: about a week</small>' : '') + (edit ? '<button class="rm" data-rm="' + i + '">Remove</button>' : '') + '</div>' +
+      return '<div class="line">' + thumb(p) + '<div><h4>' + esc(p.name) + '</h4><small>' + money(p.price) + (c.install ? ' + installation ' + money(p.install) : '') + '</small>' + (p.offer && c.qty > Math.floor(p.offer.left) ? '<small class="bo">' + Math.floor(p.offer.left) + ' at the online offer price, ' + (c.qty - Math.floor(p.offer.left)) + ' at ' + money(p.normal || p.price) + '</small>' : '') + (edit ? '<button class="rm" data-rm="' + i + '">Remove</button>' : '') + '</div>' +
         (edit && p.kind === 'product' ? '<span class="qty"><button data-cq="' + i + '" data-d="-1" aria-label="One less"' + (c.qty <= 1 ? ' disabled' : '') + '>−</button><b>' + c.qty + '</b><button data-cq="' + i + '" data-d="1" aria-label="One more">+</button></span>' : (c.qty > 1 ? '<b>× ' + c.qty + '</b>' : '')) + '<b class="ltot">' + money(lineTotal(c)) + '</b></div>';
     }).join('');
   }
@@ -158,7 +158,7 @@
     openDrawer('<div class="dhead"><b>' + esc(p.cat) + '</b><button class="ico" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
       '<div class="dbody"><div class="art' + (p.img ? '' : ' ic') + '">' + (p.img ? '<img src="' + esc(p.img) + '" alt="">' : '<span class="ill">' + (S.icons[p.icon] || '').replace(/width="100" height="100"/, 'width="130" height="130"') + '</span>') + (p.tag ? '<span class="tag">' + esc(p.tag) + '</span>' : '') + '</div>' +
       '<h2>' + esc(p.name) + '</h2><div class="price"><b>' + money(p.price) + '</b>' + (p.was > p.price ? '<s>' + money(p.was) + '</s>' : '') + '</div>' +
-      (p.kind === 'product' ? '<span class="stock' + (p.stock <= 0 ? ' out' : '') + '">' + (p.stock <= 0 ? 'Order in, 1 week' : p.stock + ' in stock') + '</span>' : '') +
+      (p.kind === 'product' ? '<span class="stock' + (p.offer ? ' offer' : '') + '"><i></i>' + (p.offer ? 'Online offer: ' + p.offer.left + ' of ' + p.offer.qty + ' left' : 'Available') + '</span>' : '') +
       '<div class="runsbox">' + (S.icons.bulb || '').replace(/width="100" height="100"/, 'width="30" height="30"') + '<div><b>What it powers</b><p>' + esc(p.runs) + '</p></div></div>' +
       '<table class="specs">' + Object.keys(p.specs || {}).map(function (k) { return '<tr><th>' + esc(k) + '</th><td>' + esc(p.specs[k]) + '</td></tr>'; }).join('') + (p.warranty ? '<tr><th>Warranty</th><td>' + esc(p.warranty) + '</td></tr>' : '') + '</table>' +
       (hasInst ? '<div class="opts"><label><input type="radio" name="qinst" value="0" checked><span>Supply only</span><b>No installation</b></label><label><input type="radio" name="qinst" value="1"><span>Supply and install</span><b>+ ' + money(p.install) + '</b></label></div>' : '') +
@@ -866,7 +866,7 @@ document.querySelectorAll('[data-theme-toggle]').forEach(function (b) {
       row('Brand', function (p) { return esc(p.brand || '—'); }) + row('Category', function (p) { return esc(p.cat); }) +
       keys.map(function (k) { return row(k, function (p) { return esc((p.specs || {})[k] || '—'); }); }).join('') +
       row('What it powers', function (p) { return esc(p.runs || '—'); }) + row('Warranty', function (p) { return esc(p.warranty || '—'); }) +
-      row('Installation', function (p) { return p.install > 0 ? money(p.install) : '—'; }) + row('Availability', function (p) { return p.stock > 0 ? 'In stock' : 'Order in, 1 week'; }) +
+      row('Installation', function (p) { return p.install > 0 ? money(p.install) : '—'; }) + row('Availability', function (p) { return p.offer ? 'Online offer: ' + p.offer.left + ' left' : 'Available'; }) +
       row('', function (p) { return '<button class="btn b-sun" data-add="' + p.id + '">Add to cart</button>'; }) + '</tbody></table>';
     var d = document.createElement('div'); d.className = 'pjmodal'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'Compare products');
     d.innerHTML = '<div class="pjbox cmpbox"><button class="ico pjx" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="pjb"><h3>Compare products</h3><div class="cmpscroll">' + html + '</div></div></div>';

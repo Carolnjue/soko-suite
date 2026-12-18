@@ -970,7 +970,7 @@ final class Soko_API {
 			if ( ! empty( $b['date'] ) && is_wp_error( self::pick_date( $b['date'] ) ) ) {
 				return new WP_Error( 'soko', 'Pick a valid date for the expense.', array( 'status' => 400 ) );
 			}
-			if ( isset( $b['method'] ) && '' !== $b['method'] && ! in_array( strtolower( str_replace( array( '-', ' ' ), '', (string) $b['method'] ) ), array( 'mpesa', 'bank', 'cash', 'card', 'cheque', 'notpaidyet', 'banktransfer' ), true ) && ! in_array( (string) $b['method'], Soko_Accounts::money_codes(), true ) ) {
+			if ( isset( $b['method'] ) && '' !== $b['method'] && ! in_array( strtolower( str_replace( array( '-', ' ' ), '', (string) $b['method'] ) ), array( 'mpesa', 'bank', 'cash', 'card', 'cheque', 'notpaidyet', 'banktransfer' ), true ) && ! preg_match( '/^paid personally/i', (string) $b['method'] ) && ! in_array( (string) $b['method'], Soko_Accounts::money_codes(), true ) ) {
 				return new WP_Error( 'soko', 'Choose how it was paid from the list.', array( 'status' => 400 ) );
 			}
 			if ( isset( $b['vat'] ) && ( (float) $b['vat'] < 0 || ( isset( $b['amount'] ) && (float) $b['vat'] >= (float) $b['amount'] && (float) $b['vat'] > 0 ) ) ) {
@@ -1035,6 +1035,16 @@ final class Soko_API {
 
 		if ( 'expenses' === $name && ! isset( $row['user_id'] ) ) {
 			$row['user_id'] = get_current_user_id();
+		}
+		// Paid from the owner's (or a manager's) own phone or pocket: the cost counts as usual, and the company owes it back,
+		// so it is booked as an approved claim of the person who paid and appears under claims to pay back.
+		if ( 'expenses' === $name && isset( $row['method'] ) && preg_match( '/^paid personally/i', (string) $row['method'] ) ) {
+			if ( empty( $row['claimant'] ) && ( ! $id || ! (int) $wpdb->get_var( $wpdb->prepare( 'SELECT claimant FROM ' . soko_t( 'expenses' ) . ' WHERE id = %d', $id ) ) ) ) { // phpcs:ignore
+				$row['claimant'] = get_current_user_id();
+			}
+			if ( empty( $row['status'] ) || ! in_array( $row['status'], array( 'Approved', 'Reimbursed' ), true ) ) {
+				$row['status'] = 'Approved';
+			}
 		}
 		$t = soko_t( $e[0] );
 		if ( $id ) {
@@ -1826,7 +1836,7 @@ final class Soko_API {
 		if ( in_array( $b['action'], array( 'credit', 'refund', 'apply_credit', 'deliver' ), true ) && ( $lk = Soko_Accounts::locked( $when ) ) ) { // phpcs:ignore
 			return $lk;
 		}
-		if ( in_array( $b['action'], array( 'convert', 'void', 'duplicate', 'stk', 'status' ), true ) && ! self::can_bill() && ! ( 'status' === $b['action'] && ( soko_can( 'soko_reports' ) || soko_can( 'soko_settings' ) ) ) ) {
+		if ( in_array( $b['action'], array( 'convert', 'void', 'duplicate', 'reissue', 'stk', 'status' ), true ) && ! self::can_bill() && ! ( 'status' === $b['action'] && ( soko_can( 'soko_reports' ) || soko_can( 'soko_settings' ) ) ) ) {
 			return new WP_Error( 'soko_forbidden', 'This is done by the sales or accounts team.', array( 'status' => 403 ) );
 		}
 		switch ( $b['action'] ) {
@@ -2147,6 +2157,50 @@ final class Soko_API {
 				return array( 'message' => 'Refund of ' . soko_money( $amt ) . ' recorded.' );
 			case 'void':
 				return self::void_invoice( $d, isset( $b['reason'] ) ? $b['reason'] : '' );
+			case 'reissue':
+				// A cancelled invoice that still needs to be paid: a new invoice with the same client, items, project and quotation.
+				if ( 'invoice' !== $d['type'] || 'void' !== $d['status'] ) {
+					return new WP_Error( 'soko', 'Only a cancelled invoice can be reissued.', array( 'status' => 400 ) );
+				}
+				if ( ! empty( $d['meta']['reissued_as'] ) ) {
+					return new WP_Error( 'soko', $d['number'] . ' was already reissued as ' . $d['meta']['reissued_as'] . '. Record the payment there.', array( 'status' => 400 ) );
+				}
+				global $wpdb;
+				$meta = array_intersect_key( (array) $d['meta'], array_flip( array( 'location', 'project_type', 'requirements', 'site_condition', 'terms', 'warranty', 'advance', 'prepared_by', 'no_vat', 'kva', 'install', 'workmanship' ) ) );
+				$meta['reissued_from'] = $d['number'];
+				$n = Soko_Ledger::save_doc( array( 'type' => 'invoice', 'customer_id' => $d['customer_id'], 'lines' => $d['lines'], 'notes' => $d['notes'], 'status' => 'issued', 'currency' => $d['currency'], 'rate' => $d['rate'], 'parent_id' => (int) $d['parent_id'], 'meta' => $meta ) );
+				if ( is_wp_error( $n ) ) {
+					return $n;
+				}
+				$upd = array();
+				if ( (int) $d['job_id'] ) {
+					$upd['job_id'] = (int) $d['job_id'];
+				}
+				if ( ! empty( $d['job_costed'] ) ) {
+					$upd['job_costed'] = (int) $d['job_costed'];
+				}
+				if ( $upd ) {
+					$wpdb->update( soko_t( 'docs' ), $upd, array( 'id' => $n['id'] ) );
+				}
+				if ( (int) $d['job_id'] ) {
+					$wpdb->query( $wpdb->prepare( 'UPDATE ' . soko_t( 'jobs' ) . ' SET doc_id = %d WHERE id = %d AND doc_id = %d', $n['id'], (int) $d['job_id'], (int) $d['id'] ) ); // phpcs:ignore
+				}
+				// The quotation now points at the live invoice, so its deposit and balance follow it.
+				if ( (int) $d['parent_id'] ) {
+					$q = Soko_Ledger::doc( (int) $d['parent_id'] );
+					if ( $q && 'quote' === $q['type'] && isset( $q['meta']['invoice_id'] ) && (int) $q['meta']['invoice_id'] === (int) $d['id'] ) {
+						$qm               = (array) $q['meta'];
+						$qm['invoice_id'] = (int) $n['id'];
+						$wpdb->update( soko_t( 'docs' ), array( 'meta' => wp_json_encode( $qm ) ), array( 'id' => $q['id'] ) );
+					}
+				}
+				$om                = (array) $d['meta'];
+				$om['reissued_as'] = $n['number'];
+				$om['reissued_id'] = (int) $n['id'];
+				$wpdb->update( soko_t( 'docs' ), array( 'meta' => wp_json_encode( $om ) ), array( 'id' => $d['id'] ) );
+				soko_log( 'Reissued ' . $d['number'] . ' as ' . $n['number'], 'invoice', $n['number'] );
+				Soko_Accounts::flush();
+				return array( 'doc' => Soko_Ledger::doc( (int) $n['id'] ), 'message' => $n['number'] . ' issued in place of ' . $d['number'] . '.' );
 			case 'duplicate':
 				if ( ! in_array( $d['type'], array( 'quote', 'invoice' ), true ) ) {
 					return new WP_Error( 'soko', 'Only quotations and invoices can be copied.', array( 'status' => 400 ) );

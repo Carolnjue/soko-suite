@@ -95,6 +95,8 @@ final class Soko_Ops {
 		$r( '/claims', 'GET', array( __CLASS__, 'claims' ), self::perm( array( 'soko_jobs', 'soko_expenses' ) ) );
 		$r( '/claims/(?P<id>\d+)/(?P<what>approve|reject|reimburse)', 'POST', array( __CLASS__, 'claim_action' ), self::perm( array( 'soko_expenses' ) ) );
 
+		$r( '/tool-kits', 'GET', function () { $k = get_option( 'soko_tool_kits', array() ); return is_array( $k ) ? array_values( $k ) : array(); }, self::perm( array( 'soko_equipment', 'soko_jobs', 'soko_settings' ) ) );
+		$r( '/tool-kits', 'POST', array( __CLASS__, 'save_kit' ), self::perm( array( 'soko_equipment', 'soko_settings' ) ) );
 		$r( '/equipment', 'GET', array( __CLASS__, 'equipment' ), self::perm( array( 'soko_equipment', 'soko_jobs', 'soko_settings' ) ) );
 		$r( '/equipment', 'POST', array( __CLASS__, 'save_equipment' ), self::perm( array( 'soko_equipment', 'soko_settings' ) ) );
 		$r( '/equipment/(?P<id>\d+)', 'POST', array( __CLASS__, 'save_equipment' ), self::perm( array( 'soko_equipment', 'soko_settings' ) ) );
@@ -1586,6 +1588,31 @@ final class Soko_Ops {
 	}
 
 	/** Sign a tool out to a person (and job) with a return date, or back in with its condition. */
+	/** A named set of tools taken to a kind of job (solar installation, welding, CCTV), so they go out in one step. */
+	public static function save_kit( $req ) {
+		$b    = (array) $req->get_json_params();
+		$name = trim( sanitize_text_field( isset( $b['name'] ) ? $b['name'] : '' ) );
+		$kits = get_option( 'soko_tool_kits', array() );
+		$kits = is_array( $kits ) ? $kits : array();
+		if ( '' === $name ) {
+			return self::err( 'Name the kit, for example "Solar installation" or "Welding".' );
+		}
+		$key = strtolower( $name );
+		if ( ! empty( $b['delete'] ) ) {
+			unset( $kits[ $key ] );
+			update_option( 'soko_tool_kits', $kits, false );
+			return array( 'message' => 'Kit ' . $name . ' removed.' );
+		}
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', (array) ( isset( $b['ids'] ) ? $b['ids'] : array() ) ) ) ) );
+		if ( ! $ids ) {
+			return self::err( 'Tick the tools that belong in this kit.' );
+		}
+		$kits[ $key ] = array( 'name' => mb_substr( $name, 0, 60 ), 'ids' => $ids );
+		update_option( 'soko_tool_kits', $kits, false );
+		soko_log( 'Saved tool kit ' . $name, 'equipment', $name );
+		return array( 'message' => 'Kit ' . $name . ' saved with ' . count( $ids ) . ' tool' . ( 1 === count( $ids ) ? '' : 's' ) . '.' );
+	}
+
 	public static function equip_move( $req ) {
 		global $wpdb;
 		$T = soko_t( 'equipment' );

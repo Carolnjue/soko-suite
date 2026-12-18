@@ -235,8 +235,11 @@
   };
   var x0 = function (o, k) { return o && o[k] !== undefined; };
   var costCard = function (cs) {
-    var good = cs.actual_profit >= cs.expected_profit - 0.5;
-    return '<div class="kpis jfk"><div class="kpi"><small>Agreed price (excl. VAT)</small><b>' + money(cs.agreed) + '</b><span class="tiny">from the ' + esc(cs.agreed_from || 'job') + '</span></div><div class="kpi"><small>Expected profit</small><b>' + money(cs.expected_profit) + '</b><span class="tiny">cost ' + money(cs.expected_cost) + '</span></div><div class="kpi"><small>Profit so far</small><b class="' + (good ? 'up' : 'down') + '">' + money(cs.actual_profit) + '</b><span class="tiny">cost ' + money(cs.actual_cost) + '</span></div><div class="kpi"><small>Margin</small><b class="' + (cs.margin_pct >= (+K.me.settings.margin_alert || 15) ? 'up' : 'down') + '">' + pct(cs.margin_pct) + '</b><span class="tiny">' + (cs.variance ? (cs.variance > 0 ? '+' : '') + money(cs.variance) + ' against expected' : 'as expected') + '</span></div></div>';
+    var alertAt = +K.me.settings.margin_alert || 15, est = cs.expected_cost > 0.5, ok = cs.margin_pct >= alertAt;
+    return '<div class="kpis jfk"><div class="kpi"><small>Agreed price (excl. VAT)</small><b>' + money(cs.agreed) + '</b><span class="tiny">from the ' + esc(cs.agreed_from || 'job') + '</span></div>' +
+      '<div class="kpi"><small>Expected profit</small><b>' + (est ? money(cs.expected_profit) : '—') + '</b><span class="tiny">' + (est ? 'cost estimate ' + money(cs.expected_cost) : 'no cost estimate on the quotation') + '</span></div>' +
+      '<div class="kpi"><small>Profit so far</small><b class="' + (cs.actual_profit >= 0 && ok ? 'up' : 'down') + '">' + money(cs.actual_profit) + '</b><span class="tiny">cost so far ' + money(cs.actual_cost) + '</span></div>' +
+      '<div class="kpi"><small>Margin</small><b class="' + (ok ? 'up' : 'down') + '">' + pct(cs.margin_pct) + '</b><span class="tiny">' + (est && Math.abs(cs.variance) > 0.5 ? (cs.variance > 0 ? '+' : '') + money(cs.variance) + ' against the estimate' : 'alert below ' + alertAt + '%') + '</span></div></div>';
   };
 
   /* ------------------------------------------------------------ job card tab: works on the phone, offline too */

@@ -512,7 +512,8 @@ final class Soko_Ops {
 				}
 				$p = Soko_Ledger::product( (int) $l['product_id'] );
 				if ( $p && 'product' === $p['kind'] ) {
-					$t += (float) $l['qty'] * ( (float) $l['cost'] > 0 ? (float) $l['cost'] : (float) $p['cost'] );
+					// The cost known when the document was written: a later supplier price must not move the estimate.
+					$t += (float) $l['qty'] * (float) $l['cost'];
 				}
 			}
 			return $t;

@@ -35,6 +35,32 @@ final class Soko_Ledger {
 			return null;
 		}
 		$r          = (array) $r;
+		// A package (a ready-made system) is made of other products: its cost is theirs, and it can be supplied while every part can.
+		$r['min_price'] = isset( $r['min_price'] ) ? (float) $r['min_price'] : 0;
+		$raw_parts      = isset( $r['parts'] ) && is_string( $r['parts'] ) ? $r['parts'] : '[]';
+		$r['parts']     = array();
+		if ( 'package' === ( isset( $r['kind'] ) ? $r['kind'] : '' ) ) {
+			$pc = 0;
+			$av = null;
+			foreach ( (array) json_decode( $raw_parts, true ) as $pt ) {
+				$cp = isset( $pt['product_id'] ) ? self::product( (int) $pt['product_id'] ) : null;
+				$q  = isset( $pt['qty'] ) ? (float) $pt['qty'] : 0;
+				if ( ! $cp || $q <= 0 || 'package' === $cp['kind'] ) {
+					continue;
+				}
+				$r['parts'][] = array( 'product_id' => (int) $cp['id'], 'name' => $cp['name'], 'qty' => $q, 'unit' => $cp['unit'], 'cost' => (float) $cp['cost'], 'stock' => (float) $cp['stock'], 'kind' => $cp['kind'] );
+				$pc          += $q * (float) $cp['cost'];
+				if ( 'product' === $cp['kind'] ) {
+					$n  = floor( max( 0, isset( $cp['available'] ) ? $cp['available'] : $cp['stock'] ) / $q );
+					$av = null === $av ? $n : min( $av, $n );
+				}
+			}
+			$r['cost']      = round( $pc, 2 );
+			$r['parts_cost'] = round( $pc, 2 );
+			$r['stock']     = null === $av ? 0 : $av;
+			$r['available'] = $r['stock'];
+			$r['held']      = 0;
+		}
 		if ( 'product' === ( isset( $r['kind'] ) ? $r['kind'] : '' ) ) {
 			$h           = self::held();
 			$r['held']   = isset( $h[ (int) $r['id'] ] ) ? $h[ (int) $r['id'] ] : 0;
@@ -167,6 +193,48 @@ final class Soko_Ledger {
 		return self::product_row( $r );
 	}
 
+	/**
+	 * Document lines with each package opened into its parts, for stock, materials and costing.
+	 * Each part carries its share of the package price, in proportion to its cost.
+	 */
+	public static function parts_lines( $lines ) {
+		$out = array();
+		foreach ( (array) $lines as $l ) {
+			$p = ! empty( $l['product_id'] ) ? self::product( (int) $l['product_id'] ) : null;
+			if ( ! $p || 'package' !== $p['kind'] || empty( $p['parts'] ) ) {
+				$out[] = $l;
+				continue;
+			}
+			$pq    = (float) $l['qty'];
+			$total = 0;
+			foreach ( $p['parts'] as $pt ) {
+				$total += $pt['qty'] * $pt['cost'];
+			}
+			foreach ( $p['parts'] as $pt ) {
+				$share = $total > 0 ? $pt['qty'] * $pt['cost'] / $total : 1 / count( $p['parts'] );
+				$q     = $pq * $pt['qty'];
+				$out[] = array_merge( $l, array(
+					'product_id'  => $pt['product_id'],
+					'description' => $pt['name'],
+					'qty'         => $q,
+					'price'       => $q > 0 ? round( (float) $l['price'] * $pq * $share / $q, 2 ) : 0,
+					'cost'        => $pt['cost'],
+					'unit'        => $pt['unit'],
+					'kind'        => $pt['kind'],
+					'package'     => $p['name'],
+				) );
+			}
+		}
+		return $out;
+	}
+
+	/** The parts of a package, as one line of text for documents: "2 × 550 W panel, 1 × 5 kVA inverter". */
+	public static function parts_text( $p ) {
+		return implode( ', ', array_map( function ( $pt ) {
+			return soko_num( $pt['qty'] ) . ' × ' . $pt['name'];
+		}, (array) $p['parts'] ) );
+	}
+
 	public static function product_by_sku( $sku ) {
 		global $wpdb;
 		$t = soko_t( 'products' );
@@ -175,7 +243,18 @@ final class Soko_Ledger {
 
 	public static function save_product( $d, $id = 0 ) {
 		global $wpdb;
-		$fields = array( 'sku', 'name', 'cat', 'brand', 'kind', 'price', 'was', 'cost', 'reorder', 'unit', 'runs', 'description', 'warranty', 'tag', 'watts', 'kwh', 'install_fee', 'featured', 'visible', 'vatable', 'sort' );
+		$fields = array( 'sku', 'name', 'cat', 'brand', 'kind', 'price', 'was', 'cost', 'reorder', 'unit', 'runs', 'description', 'warranty', 'tag', 'watts', 'kwh', 'install_fee', 'featured', 'visible', 'vatable', 'sort', 'min_price' );
+		if ( isset( $d['parts'] ) && is_array( $d['parts'] ) ) {
+			$pts = array();
+			foreach ( $d['parts'] as $pt ) {
+				$pp = isset( $pt['product_id'] ) ? (int) $pt['product_id'] : 0;
+				$pq = isset( $pt['qty'] ) ? (float) $pt['qty'] : 0;
+				if ( $pp && $pq > 0 && $pp !== (int) $id ) {
+					$pts[] = array( 'product_id' => $pp, 'qty' => $pq );
+				}
+			}
+			$parts_json = wp_json_encode( $pts );
+		}
 		// Online offer: setting the number of pieces starts the count again; clearing the price ends the offer.
 		if ( isset( $d['offer_price'] ) || isset( $d['offer_qty'] ) || isset( $d['offer_ends'] ) ) {
 			$cur_o = $id ? $wpdb->get_row( $wpdb->prepare( 'SELECT offer_price, offer_qty, offer_left, offer_ends FROM ' . soko_t( 'products' ) . ' WHERE id = %d', $id ), ARRAY_A ) : null; // phpcs:ignore
@@ -214,6 +293,12 @@ final class Soko_Ledger {
 		}
 		if ( ! empty( $extra ) ) {
 			$row = array_merge( $row, $extra );
+		}
+		if ( isset( $parts_json ) ) {
+			$row['parts'] = $parts_json;
+		}
+		if ( isset( $row['kind'] ) && ! in_array( $row['kind'], array( 'product', 'service', 'package' ), true ) ) {
+			$row['kind'] = 'product';
 		}
 		$row['updated'] = soko_now();
 		if ( isset( $d['name'] ) && ( ! $id || ! empty( $d['reslug'] ) ) ) {
@@ -506,7 +591,7 @@ final class Soko_Ledger {
 			}
 			$lines[] = array(
 				'product_id'  => $pid,
-				'description' => sanitize_text_field( ! empty( $l['description'] ) ? $l['description'] : ( $prod ? $prod['name'] : 'Item' ) ),
+				'description' => mb_substr( sanitize_text_field( $prod && 'package' === $prod['kind'] && ! empty( $prod['parts'] ) && ( empty( $l['description'] ) || $l['description'] === $prod['name'] ) ? $prod['name'] . ' (includes ' . self::parts_text( $prod ) . ')' : ( ! empty( $l['description'] ) ? $l['description'] : ( $prod ? $prod['name'] : 'Item' ) ) ), 0, 255 ),
 				'qty'         => $qty,
 				'price'       => isset( $l['price'] ) && '' !== $l['price'] ? (float) $l['price'] : ( $prod ? $prod['price'] : 0 ),
 				'cost'        => $pid && isset( $old_costs[ $pid ] ) ? $old_costs[ $pid ] : ( $prod ? $prod['cost'] : ( isset( $l['cost'] ) ? (float) $l['cost'] : 0 ) ),
@@ -1119,6 +1204,15 @@ final class Soko_Ledger {
 		foreach ( $inv['lines'] as $l ) {
 			if ( $l['product_id'] ) {
 				$p = self::product( $l['product_id'] );
+				if ( $p && 'package' === $p['kind'] ) {
+					// A package leaves stock as its parts, each at its own cost.
+					foreach ( $p['parts'] as $pt ) {
+						if ( 'product' === $pt['kind'] ) {
+							self::move( $pt['product_id'], -1 * $l['qty'] * $pt['qty'], 'Sold', $inv['number'], true, $pt['cost'], $date );
+						}
+					}
+					continue;
+				}
 				if ( $p && 'product' === $p['kind'] ) {
 					// Freeze the cost of the sale: a line sold before its cost was known takes today's cost, once.
 					$c = (float) $l['cost'] > 0 ? (float) $l['cost'] : (float) $p['cost'];

@@ -99,6 +99,36 @@
     return !!d && ph.indexOf(d) > -1;
   };
   K.method = function (m) { var map = { mpesa: 'M-Pesa', 'm-pesa': 'M-Pesa', mpesa_bank: 'M-Pesa to ' + (((K.me && K.me.settings && K.me.settings.bank) || {}).name || 'bank') + ' Paybill', bank: 'Bank transfer', cash: 'Cash', card: 'Card', cheque: 'Cheque' }; m = String(m || ''); if (/^\d{4}$/.test(m)) { var bk = ((window.DESK && DESK.banks) || []).filter(function (b) { return String(b[0]) === m; })[0]; if (bk) return bk[1]; } return map[m.toLowerCase()] || (m.charAt(0).toUpperCase() + m.slice(1)); };
+  // WhatsApp from the Desk opens in one tab, reused for every client, instead of a new WhatsApp Web tab each time.
+  // On a computer the chat opens in WhatsApp Web; on a phone the WhatsApp app opens as before.
+  K.openWa = function (href) {
+    var u; try { u = new URL(href, location.href); } catch (e) { return false; }
+    var phone = '', text = u.searchParams.get('text') || '';
+    if (/wa\.me$/.test(u.hostname)) phone = u.pathname.replace(/\D/g, '');
+    else if (/whatsapp\.com$/.test(u.hostname)) phone = (u.searchParams.get('phone') || '').replace(/\D/g, '');
+    else return false;
+    var mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (mobile) { window.location.href = href; return true; }
+    var web = 'https://web.whatsapp.com/send?phone=' + phone + (text ? '&text=' + encodeURIComponent(text) : '');
+    var w = window.open(web, 'dss-whatsapp');
+    if (w) { try { w.focus(); } catch (e) {} }
+    return true;
+  };
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href*="wa.me/"],a[href*="whatsapp.com/send"]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (K.openWa(a.href)) e.preventDefault();
+  });
+  // Document lines with each package opened into its items (pm: products by id). Used for stock checks and supplier orders.
+  K.expandParts = function (lines, pm) {
+    var out = [];
+    (lines || []).forEach(function (l) {
+      var p = pm[l.product_id];
+      if (p && p.kind === 'package' && (p.parts || []).length) p.parts.forEach(function (pt) { out.push({ product_id: pt.product_id, description: pt.name, qty: (+l.qty || 0) * (+pt.qty || 0), unit: pt.unit, kind: pt.kind }); });
+      else out.push(l);
+    });
+    return out;
+  };
   K.waNum = function (p) { var d = String(p || '').replace(/\D/g, ''); if (/^0\d{9}$/.test(d)) d = '254' + d.slice(1); else if (/^[17]\d{8}$/.test(d)) d = '254' + d; return d; };
   K.url = function (path) { return D.api + path + (path.indexOf('?') > -1 ? '&' : '?') + '_wpnonce=' + D.nonce; };
   /* A website order counts as a sale once the team confirms it or it is paid. */

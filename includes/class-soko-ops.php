@@ -154,7 +154,7 @@ final class Soko_Ops {
 		$ids = array_filter( array( (int) $d['id'], (int) $d['parent_id'] ) );
 		$wpdb->query( "UPDATE $D SET job_id = " . (int) $job_id . ' WHERE job_id = 0 AND id IN (' . implode( ',', $ids ) . ')' ); // phpcs:ignore
 		$has_goods = false;
-		foreach ( (array) $d['lines'] as $l ) {
+		foreach ( Soko_Ledger::parts_lines( $d['lines'] ) as $l ) {
 			if ( ! empty( $l['product_id'] ) ) {
 				$p = Soko_Ledger::product( (int) $l['product_id'] );
 				$has_goods = $has_goods || ( $p && 'product' === $p['kind'] );
@@ -337,7 +337,7 @@ final class Soko_Ops {
 		$out = array();
 		foreach ( self::job_docs( $j ) as $d ) {
 			if ( 'invoice' === $d['type'] && empty( $d['job_costed'] ) && ! empty( $d['meta']['stock_done'] ) ) {
-				foreach ( (array) $d['lines'] as $l ) {
+				foreach ( Soko_Ledger::parts_lines( $d['lines'] ) as $l ) {
 					if ( ! empty( $l['product_id'] ) ) {
 						$out[ (int) $l['product_id'] ] = $d['number'];
 					}
@@ -506,7 +506,7 @@ final class Soko_Ops {
 		};
 		$cost_of = function ( $d ) {
 			$t = 0;
-			foreach ( (array) $d['lines'] as $l ) {
+			foreach ( Soko_Ledger::parts_lines( $d['lines'] ) as $l ) {
 				if ( empty( $l['product_id'] ) ) {
 					continue;
 				}
@@ -592,7 +592,7 @@ final class Soko_Ops {
 		$norm = function ( $n ) { return trim( preg_replace( '/\s+/', ' ', strtolower( (string) $n ) ) ); };
 		$rows = array();
 		$acc  = null;
-		foreach ( $basis ? (array) $basis['lines'] : array() as $l ) {
+		foreach ( $basis ? Soko_Ledger::parts_lines( $basis['lines'] ) : array() as $l ) {
 			$pid = (int) $l['product_id'];
 			$p   = $pid ? Soko_Ledger::product( $pid ) : null;
 			if ( ( $p && 'service' === $p['kind'] && ! preg_match( '/accessor/i', (string) $l['description'] ) ) || preg_match( $skip, (string) $l['description'] ) ) {
@@ -792,7 +792,7 @@ final class Soko_Ops {
 			}
 		}
 		if ( $basis ) {
-			foreach ( (array) $basis['lines'] as $l ) {
+			foreach ( Soko_Ledger::parts_lines( $basis['lines'] ) as $l ) {
 				$p = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
 				if ( $p && 'product' === $p['kind'] ) {
 					$k = (int) $p['id'];
@@ -1085,7 +1085,7 @@ final class Soko_Ops {
 			if ( 'invoice' !== $d['type'] && count( $docs ) > 1 ) {
 				continue;
 			}
-			foreach ( (array) $d['lines'] as $l ) {
+			foreach ( Soko_Ledger::parts_lines( $d['lines'] ) as $l ) {
 				$p = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
 				if ( ! $p || 'product' !== $p['kind'] ) {
 					continue;
@@ -1219,7 +1219,7 @@ final class Soko_Ops {
 		$plan = array();
 		foreach ( $docs as $d ) {
 			if ( 'invoice' === $d['type'] && ! empty( $d['job_costed'] ) ) {
-				foreach ( (array) $d['lines'] as $l ) {
+				foreach ( Soko_Ledger::parts_lines( $d['lines'] ) as $l ) {
 					$p = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
 					if ( $p && 'product' === $p['kind'] ) {
 						$plan[ (int) $p['id'] ] = ( isset( $plan[ (int) $p['id'] ] ) ? $plan[ (int) $p['id'] ] : 0 ) + (float) $l['qty'];
@@ -1293,7 +1293,7 @@ final class Soko_Ops {
 			if ( 'invoice' !== $d['type'] && count( self::job_docs( $j ) ) > 1 ) {
 				continue;
 			}
-			foreach ( (array) $d['lines'] as $l ) {
+			foreach ( Soko_Ledger::parts_lines( $d['lines'] ) as $l ) {
 				$p = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
 				if ( ! $p || 'product' !== $p['kind'] ) {
 					continue;

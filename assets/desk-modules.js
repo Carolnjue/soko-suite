@@ -176,7 +176,7 @@
       if (isInv && !isVoid && d.source === 'web' && d.fulfil !== 'delivered' && K.can('purchases')) {
         K.products().then(function (ps) {
           var pm = {}; ps.forEach(function (p) { pm[p.id] = p; });
-          var sh = (d.lines || []).filter(function (l) { var p = pm[l.product_id]; return p && p.kind === 'product' && +l.qty > Math.max(0, +p.stock); }).map(function (l) { var p = pm[l.product_id]; return { product_id: p.id, name: p.name, qty: Math.round((+l.qty - Math.max(0, +p.stock)) * 100) / 100, unit: K.unitOf(p) }; });
+          var sh = K.expandParts(d.lines, pm).filter(function (l) { var p = pm[l.product_id]; return p && p.kind === 'product' && +l.qty > Math.max(0, +p.stock); }).map(function (l) { var p = pm[l.product_id]; return { product_id: p.id, name: p.name, qty: Math.round((+l.qty - Math.max(0, +p.stock)) * 100) / 100, unit: K.unitOf(p) }; });
           var db = document.querySelector('.drawer.on .db') || document.querySelector('.drawer .db');
           if (!sh.length || !db || K._openDocId !== id) return;
           var bx = document.createElement('div'); bx.className = 'notice'; bx.style.margin = '12px 16px';
@@ -265,7 +265,7 @@
           }
           if (a === 'credit') {
             var mc = K.modal('Credit note against ' + esc(d.number), '<p class="sub">Use a credit note to reduce what the customer owes, for example for returned goods or a discount agreed after invoicing. It lowers sales and VAT in your accounts.</p><div class="grid2">' + K.field('Amount (including VAT)', 'amount', '', 'number') + K.field('Reason', 'reason', '', 'text', { ph: 'e.g. One panel returned' }) + '</div>', '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-cn>Issue credit note</button>');
-            var goods = (d.lines || []).filter(function (l) { return +l.product_id > 0 && l.kind === 'product'; });
+            var pmc = {}; (productsCache || []).forEach(function (x) { pmc[x.id] = x; }); var goods = K.expandParts(d.lines, pmc).filter(function (l) { return +l.product_id > 0 && l.kind === 'product'; });
             $('.grid2', mc).insertAdjacentHTML('afterend', K.field('Credit note date', 'date', K.today(), 'date') + (goods.length ? '<h3 style="margin-top:12px">Items coming back (optional)</h3><p class="tiny">They go back into stock at the cost they were sold at.</p>' + goods.map(function (l) { return '<div class="grid2" style="align-items:center"><span>' + esc(l.description) + ' <span class="tiny">(' + K.num(l.qty) + ' sold)</span></span><input type="number" min="0" max="' + (+l.qty) + '" step="1" placeholder="0" data-rs="' + l.product_id + '" aria-label="Quantity returned of ' + esc(l.description) + '"></div>'; }).join('') : ''));
             $('[data-cn]', mc).onclick = function () { var f = K.read(mc); f.restock = $$('[data-rs]', mc).filter(function (i) { return +i.value > 0; }).map(function (i) { return { product_id: +i.dataset.rs, qty: +i.value }; }); if (!(+f.amount > 0)) { K.toast('Enter the amount of the credit note.', true); return; } if (!String(f.reason || '').trim()) { K.toast('Give the reason, for example "One panel returned".', true); return; } act('credit', f).then(function () { K.closeModal(); K.openDoc(d.id); K.refreshBadges(); }).catch(K.fail); };
             return;
@@ -362,7 +362,7 @@
       var ps = $('[data-ps]', m), pd = $('[data-pd]', m);
       var pdraw = function () {
         var q = ps.value.toLowerCase(), list = prods.filter(function (p) { return !q || (p.name + ' ' + p.sku + ' ' + p.cat_name).toLowerCase().indexOf(q) > -1; }).slice(0, 12);
-        pd.innerHTML = list.map(function (p) { return '<button type="button" data-pp="' + p.id + '"><span>' + esc(p.name) + '<br><small>' + esc(p.sku) + ' · ' + (p.kind === 'product' ? K.num(p.stock) + ' in stock' : 'service') + '</small></span><b>' + money(p.price) + '</b></button>'; }).join('') || '<div class="tiny" style="padding:10px">No match. Use a custom line.</div>';
+        pd.innerHTML = list.map(function (p) { return '<button type="button" data-pp="' + p.id + '"><span>' + esc(p.name) + '<br><small>' + esc(p.sku) + ' · ' + (p.kind === 'product' ? K.num(p.stock) + ' in stock' : p.kind === 'package' ? 'package of ' + (p.parts || []).length + ' items' : 'service') + '</small></span><b>' + money(p.price) + '</b></button>'; }).join('') || '<div class="tiny" style="padding:10px">No match. Use a custom line.</div>';
         pd.hidden = false;
       };
       ps.addEventListener('focus', pdraw); ps.addEventListener('input', pdraw);
@@ -731,22 +731,24 @@
       var goods = ps.filter(function (p) { return p.kind === 'product'; });
       var val = goods.reduce(function (a, p) { return a + p.stock * (p.cost || 0); }, 0);
       var low = goods.filter(function (p) { return (p.stock - (p.held || 0)) <= p.reorder; });
-      v.innerHTML = K.head('Products and stock', 'Your catalogue drives the website shop. Stock drops when an invoice is paid or delivered, and rises when a purchase order is received.', (K.can('purchases') ? '<a class="btn" href="#purchases">Purchase orders</a>' : '') + (K.canProducts() ? '<button class="btn sun" data-np>' + ic(I.plus) + 'Add product</button>' : '')) +
+      v.innerHTML = K.head('Products and stock', 'Your catalogue drives the website shop. Stock drops when an invoice is paid or delivered, and rises when a purchase order is received.', (K.can('purchases') ? '<a class="btn" href="#purchases">Purchase orders</a>' : '') + (K.me.sets_price ? '<button class="btn" data-imp>' + ic(I.dl) + 'Import price list</button>' : '') + (K.canProducts() ? '<button class="btn sun" data-np>' + ic(I.plus) + (stockState.tab === 'packs' ? 'New package' : 'Add product') + '</button>' : '')) +
         '<div class="kpis">' + (K.can('reports') ? '<div class="kpi link" data-go="#reports" data-set=\'{"rep": {"type": "stock", "p": "month"}}\'><small>Stock value at cost</small><b>' + money(val) + '</b></div>' : '<div class="kpi"><small>Units in stock</small><b>' + K.num(goods.reduce(function (a, p) { return a + (+p.stock || 0); }, 0)) + '</b></div>') + '<div class="kpi link" data-go="#stock" data-set=\'{"stock": {"tab": "items", "low": 0, "q": "", "cat": ""}}\'><small>Products</small><b>' + ps.length + '</b><i class="mut">' + ps.filter(function (p) { return +p.visible; }).length + ' on the website</i></div><div class="kpi link" data-go="#stock" data-set=\'{"stock": {"tab": "items", "low": 1, "q": "", "cat": ""}}\'><small>At or below reorder level</small><b>' + low.length + '</b><i class="' + (low.length ? 'down' : 'up') + '">' + (low.length ? 'order soon' : 'all good') + '</i></div></div>' +
-        K.tabs('stock', K.canProducts() ? [['items', 'Products', ps.length || ''], ['cats', 'Categories', (K.cats || []).length || '']] : [['items', 'Products', ps.length || '']], K.canProducts() ? stockState.tab : 'items') + '<div data-b></div>';
-      var npb = $('[data-np]', v); if (npb) npb.onclick = function () { K.editProduct(0); };
+        K.tabs('stock', [['items', 'Products', ps.filter(function (p) { return p.kind !== 'package'; }).length || ''], ['packs', 'Packages', ps.filter(function (p) { return p.kind === 'package'; }).length || '']].concat(K.canProducts() ? [['cats', 'Categories', (K.cats || []).length || '']] : []).concat([['show', 'Showroom QR', '']]), stockState.tab) + '<div data-b></div>';
+      var npb = $('[data-np]', v); if (npb) npb.onclick = function () { K.editProduct(0, stockState.tab === 'packs' ? 'package' : ''); };
+      var imb = $('[data-imp]', v); if (imb) imb.onclick = function () { K.importPrices(); };
       $$('[data-tabs] button', v).forEach(function (b) { b.onclick = function () { stockState.tab = b.dataset.t; K.V.stock(v); }; });
       var b = $('[data-b]', v);
-      if (stockState.tab === 'cats') return K.catEditor(b);
+      if (stockState.tab === 'cats' && K.canProducts()) return K.catEditor(b);
+      if (stockState.tab === 'show') return K.showroom(b);
       var draw = function () {
-        var list = ps.filter(function (p) { return (!stockState.cat || p.cat === stockState.cat) && (!stockState.low || (p.kind === 'product' && (p.stock - (p.held || 0)) <= p.reorder)) && (!stockState.q || (p.name + ' ' + p.sku + ' ' + p.brand).toLowerCase().indexOf(stockState.q.toLowerCase()) > -1); });
+        var list = ps.filter(function (p) { return (stockState.tab === 'packs' ? p.kind === 'package' : p.kind !== 'package') && (!stockState.cat || p.cat === stockState.cat) && (!stockState.low || (p.kind === 'product' && (p.stock - (p.held || 0)) <= p.reorder)) && (!stockState.q || (p.name + ' ' + p.sku + ' ' + p.brand).toLowerCase().indexOf(stockState.q.toLowerCase()) > -1); });
         b.innerHTML = '<div class="box"><div class="toolbar"><input type="search" placeholder="Search name, code or brand" value="' + esc(stockState.q) + '" data-q><select data-c><option value="">All categories</option>' + K.cats.map(function (c) { return '<option value="' + esc(c.id) + '"' + (stockState.cat === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select><label class="tog" style="border:0;padding:0;gap:6px"><input type="checkbox" data-l' + (stockState.low ? ' checked' : '') + '> Low stock only</label></div>' +
           K.table([
             { k: 'name', label: 'Product', f: function (p) { return '<div style="display:flex;gap:10px;align-items:center"><span class="thumbc">' + (p.images && p.images[0] ? '<img src="' + esc(p.images[0]) + '" alt="">' : K.icon(p.icon, 28)) + '</span><span><b>' + esc(p.name) + '</b><div class="tiny">' + esc(p.sku) + (p.brand ? ' · ' + esc(p.brand) : '') + '</div></span></div>'; } },
             { k: 'cat_name', label: 'Category' },
             (K.can('reports') || K.can('purchases') ? { k: 'cost', label: 'Cost', n: 1, f: function (p) { return p.cost != null ? money(p.cost, 1) : ''; } } : null),
             { k: 'price', label: 'Price', n: 1, f: function (p) { return money(p.price, 1); } },
-            { k: 'stock', label: 'In stock', n: 1, f: function (p) { return p.kind !== 'product' ? '<span class="tiny">Service</span>' : ((p.stock - (p.held || 0)) <= p.reorder ? K.badge('low', K.num(p.stock)) : K.num(p.stock)) + (p.held > 0 ? '<br><small class="tiny" title="Held for unpaid website orders from the last 48 hours">' + K.num(p.held) + ' held</small>' : ''); } },
+            { k: 'stock', label: stockState.tab === 'packs' ? 'Can supply now' : 'In stock', n: 1, f: function (p) { return p.kind === 'package' ? K.num(p.stock) + '<br><small class="tiny">' + (p.parts || []).length + ' items</small>' : p.kind !== 'product' ? '<span class="tiny">Service</span>' : ((p.stock - (p.held || 0)) <= p.reorder ? K.badge('low', K.num(p.stock)) : K.num(p.stock)) + (p.held > 0 ? '<br><small class="tiny" title="Held for unpaid website orders from the last 48 hours">' + K.num(p.held) + ' held</small>' : ''); } },
             { k: 'reorder', label: 'Reorder at', n: 1, f: function (p) { return p.kind === 'product' ? K.num(p.reorder) : ''; } },
             { k: 'visible', label: 'On website', f: function (p) { return (K.canProducts() ? '<input type="checkbox" class="sw" data-vis="' + p.id + '"' + (+p.visible ? ' checked' : '') + ' aria-label="Show on website">' : (+p.visible ? 'Yes' : 'Hidden')); } }
           ], list, { click: 1, sortKey: stockState.sortKey, sortDir: stockState.sortDir, empty: 'No products match' }) + '</div>';
@@ -760,16 +762,18 @@
       draw();
     }).catch(K.fail);
   };
-  K.editProduct = function (id) {
+  K.editProduct = function (id, kind) {
     var load = id ? K.products().then(function (ps) { return ps.filter(function (p) { return +p.id === +id; })[0]; }) : Promise.resolve(null);
     Promise.all([load, id ? K.api('products/' + id + '/moves') : Promise.resolve([])]).then(function (res) {
-      var p = res[0] || { kind: 'product', visible: 1, vatable: 1, specs: {}, images: [], cat: (K.cats[0] || {}).id, unit: 'pc', warranty: '1 year' }, moves = res[1];
+      var p = res[0] || { kind: kind || 'product', visible: 1, vatable: 1, specs: {}, images: [], cat: (K.cats[0] || {}).id, unit: 'pc', warranty: '1 year' }, moves = res[1];
       var specs = Object.keys(p.specs || {}).map(function (k) { return [k, p.specs[k]]; });
       var images = (p.images || []).slice();
       var body = '<div class="grid2">' + K.field('Name', 'name', p.name, 'text') + K.field('Product code', 'sku', p.sku, 'text') + '</div>' +
-        '<div class="grid3">' + K.field('Category', 'cat', p.cat, 'select', { options: K.cats.map(function (c) { return [c.id, c.name]; }) }) + K.field('Brand', 'brand', p.brand, 'text') + K.field('Type', 'kind', p.kind, 'select', { options: [['product', 'Product (counted in stock)'], ['service', 'Service']] }) + '</div>' +
+        '<div class="grid3">' + K.field('Category', 'cat', p.cat, 'select', { options: K.cats.map(function (c) { return [c.id, c.name]; }) }) + K.field('Brand', 'brand', p.brand, 'text') + K.field('Type', 'kind', p.kind, 'select', { options: [['product', 'Product (counted in stock)'], ['package', 'Package (made of other products)'], ['service', 'Service']] }) + '</div>' +
         '<div class="grid3">' + K.field('Selling price (' + (window.DESK && DESK.vat_incl === 0 ? 'before VAT' : 'incl. VAT') + ')', 'price', p.price, 'number') + K.field('Was price (shows a saving)', 'was', p.was || '', 'number') + (K.can('reports') || K.can('purchases') ? K.field('Cost price', 'cost', p.cost, 'number', { hint: 'Used for profit reports. Only owners, accounts and purchasing staff can see it.' }) : '<div></div>') + '</div>' +
-        '<div class="grid3">' + (id ? '<div class="f"><label>In stock</label><div style="display:flex;gap:6px"><input value="' + K.num(p.stock) + '" disabled><button class="btn" data-adj type="button">Adjust</button></div></div>' : K.field('Opening stock', 'stock', 0, 'number')) + K.field('Reorder when at or below', 'reorder', p.reorder, 'number') + K.field('Installation fee', 'install_fee', p.install_fee || '', 'number', { hint: 'Offered at checkout. Leave blank to estimate.' }) + '</div>' +
+        (K.me.sets_price ? '<div class="grid3">' + K.field('Lowest price staff can quote', 'min_price', +p.min_price > 0 ? p.min_price : '', 'number', { hint: 'Leave blank for no limit. Below this, the owner or a manager must approve.' }) + '<div></div><div></div></div>' : '') +
+        '<div class="box" data-packbox style="margin:4px 0 14px"><h3>What is in this package</h3><p class="sub">Pick each item and how many go into one package. Selling a package takes these items out of stock. Its cost is the cost of these items.</p><div data-parts></div><button class="btn sm" type="button" data-addpart>' + ic(I.plus) + 'Add item</button><div class="notice" data-packsum style="margin-top:10px"></div></div>' +
+        '<div class="grid3" data-stockrow>' + (id ? '<div class="f"><label>In stock</label><div style="display:flex;gap:6px"><input value="' + K.num(p.stock) + '" disabled><button class="btn" data-adj type="button">Adjust</button></div></div>' : K.field('Opening stock', 'stock', 0, 'number')) + K.field('Reorder when at or below', 'reorder', p.reorder, 'number') + K.field('Installation fee', 'install_fee', p.install_fee || '', 'number', { hint: 'Offered at checkout. Leave blank to estimate.' }) + '</div>' +
         '<details class="projbox"' + (+p.offer_price > 0 ? ' open' : '') + '><summary>Online offer (website only)' + (p.offer ? ' · live: ' + K.num(p.offer.left) + ' of ' + K.num(p.offer.qty) + ' left' : (+p.offer_price > 0 ? ' · ended' : '')) + '</summary><p class="sub">A set number of pieces at a special price, for website orders only, for example a supplier allocation for a flash sale. The website shows the offer price and how many pieces are left; each online order takes pieces off. When they run out, or on the end date, the normal price returns. Quotations and invoices in the Desk always use the normal price.</p><div class="grid3">' + K.field('Offer price', 'offer_price', +p.offer_price || '', 'number', { min: 0 }) + K.field('Pieces on offer', 'offer_qty', +p.offer_qty || '', 'number', { min: 0, hint: 'Changing this starts the count again.' }) + K.field('Offer ends (optional)', 'offer_ends', p.offer_ends || '', 'date') + '</div><p class="tiny">To end the offer early, clear the offer price and save.</p></details>' +
         K.field('What it powers (one line shown on the shop)', 'runs', p.runs, 'text', { ph: 'e.g. Lights, TV, fridge and Wi-Fi, day and night' }) +
         '<div class="flabel">Photos</div><div class="imgs" data-imgs></div><p class="tiny">The first photo is the main one. Products without photos show a clean illustration.</p>' +
@@ -783,6 +787,48 @@
       var drawImgs = function () { $('[data-imgs]', m).innerHTML = images.map(function (u, i) { return '<div class="im"><img src="' + esc(u) + '" alt=""><button type="button" data-rmi="' + i + '" aria-label="Remove">✕</button></div>'; }).join('') + '<button type="button" class="add" data-addimg>+ Add photo</button>'; };
       var drawSpecs = function () { $('[data-specs]', m).innerHTML = specs.map(function (s, i) { return '<div class="r"><input value="' + esc(s[0]) + '" data-sk="' + i + '" placeholder="e.g. Capacity"><input value="' + esc(s[1]) + '" data-sv="' + i + '" placeholder="e.g. 5.12 kWh"><button type="button" class="btn ghost sm" data-sx="' + i + '" aria-label="Remove">' + ic(I.x) + '</button></div>'; }).join(''); };
       drawImgs(); drawSpecs();
+      // Package parts: items from the product list, with quantities; cost and margin follow live.
+      var parts = (p.parts || []).map(function (x) { return { product_id: +x.product_id, qty: +x.qty }; });
+      var sc = K.can('reports') || K.can('purchases');
+      K.products().then(function (all) {
+        var pick = all.filter(function (x) { return x.kind !== 'package' && +x.id !== +id; });
+        var byId = {}; pick.forEach(function (x) { byId[x.id] = x; });
+        var nameOf = function (x) { return x.name + (x.sku ? ' (' + x.sku + ')' : ''); };
+        var dl = '<datalist id="pk-list">' + pick.map(function (x) { return '<option value="' + esc(nameOf(x)) + '">'; }).join('') + '</datalist>';
+        var sum = function () {
+          var cost = parts.reduce(function (a, r) { var x = byId[r.product_id]; return a + (x ? (+x.cost || 0) * (+r.qty || 0) : 0); }, 0);
+          var price = +$('[name=price]', m).value || 0, box = $('[data-packsum]', m);
+          var cf = $('[name=cost]', m); if (cf && $('[name=kind]', m).value === 'package') cf.value = Math.round(cost * 100) / 100;
+          if (!parts.length) { box.textContent = 'No items yet.'; return; }
+          box.innerHTML = sc ? 'Items cost <b>' + money(cost) + '</b> · Selling price <b>' + money(price) + '</b> · Margin <b>' + money(price - cost) + '</b>' + (price > 0 ? ' (' + Math.round((price - cost) / price * 100) + '%)' : '') : parts.length + ' item' + (parts.length === 1 ? '' : 's') + ' in this package.';
+        };
+        var drawParts = function () {
+          $('[data-parts]', m).innerHTML = dl + (parts.length ? '<table class="t"><thead><tr><th>Item</th><th class="n">Qty</th><th>Unit</th>' + (sc ? '<th class="n">Cost each</th><th class="n">Cost</th>' : '') + '<th></th></tr></thead><tbody>' + parts.map(function (r, i) {
+            var x = byId[r.product_id];
+            return '<tr><td><input list="pk-list" data-pn="' + i + '" value="' + esc(x ? nameOf(x) : '') + '" placeholder="Search products" style="min-width:220px"></td><td class="n"><input type="number" min="0" step="any" data-pq="' + i + '" value="' + (r.qty || '') + '" style="width:80px"></td><td>' + esc(x ? x.unit || 'pc' : '') + '</td>' + (sc ? '<td class="n">' + (x ? money(x.cost || 0) : '') + '</td><td class="n">' + (x ? money((x.cost || 0) * (r.qty || 0)) : '') + '</td>' : '') + '<td><button class="btn sm" type="button" data-px="' + i + '" aria-label="Remove">✕</button></td></tr>';
+          }).join('') + '</tbody></table>' : '');
+          sum();
+        };
+        m.addEventListener('change', function (e) {
+          var t = e.target;
+          if (t.dataset.pn != null) { var hit = pick.filter(function (x) { return nameOf(x) === t.value || x.name === t.value; })[0]; if (hit) { parts[t.dataset.pn].product_id = +hit.id; drawParts(); } else K.toast('Pick an item from the list. Add it under Products first if it is new.', true); }
+          if (t.dataset.pq != null) { parts[t.dataset.pq].qty = +t.value; drawParts(); }
+        });
+        m.addEventListener('click', function (e) {
+          if (e.target.closest('[data-addpart]')) { parts.push({ product_id: 0, qty: 1 }); drawParts(); var ins = $$('[data-pn]', m); if (ins.length) ins[ins.length - 1].focus(); }
+          var x = e.target.closest('[data-px]'); if (x) { parts.splice(+x.dataset.px, 1); drawParts(); }
+        });
+        var pr = $('[name=price]', m); if (pr) pr.addEventListener('input', sum);
+        drawParts();
+      });
+      var kindSync = function () {
+        var pk = $('[name=kind]', m).value === 'package';
+        $('[data-packbox]', m).style.display = pk ? '' : 'none';
+        var sr = $('[data-stockrow]', m); if (sr) sr.style.display = pk ? 'none' : '';
+        var cf = $('[name=cost]', m); if (cf) { cf.disabled = pk; }
+      };
+      $('[name=kind]', m).addEventListener('change', kindSync); kindSync();
+      m.getParts = function () { return parts.filter(function (r) { return r.product_id && r.qty > 0; }); };
       m.addEventListener('click', function (e) {
         var t = e.target;
         if (t.closest('[data-addimg]')) K.pickImage().then(function (u) { images = images.concat(u); drawImgs(); });
@@ -799,6 +845,9 @@
       $('[data-s]', m).onclick = function () {
         var f = K.read(m); f.images = images; f.specs = specs.filter(function (s) { return s[0]; }).map(function (s) { return { k: s[0], v: s[1] }; });
         if (!f.name) { K.toast('Give the product a name.', true); return; }
+        if (f.kind === 'package') { f.parts = m.getParts(); delete f.cost; delete f.stock; delete f.reorder; if (!f.parts.length) { K.toast('Add the items that make up this package.', true); return; } }
+        if (f.min_price !== undefined && +f.min_price > 0 && +f.price > 0 && +f.min_price > +f.price) { K.toast('The lowest price cannot be above the selling price.', true); return; }
+        if (f.min_price === '') f.min_price = 0;
         var go = function () { K.api('products' + (id ? '/' + id : ''), { body: f }).then(function () { K.closeModal(); K.toast('Saved. The website shop is updated.'); productsCache = null; if (K.mod === 'stock') K.route(); }).catch(K.fail); };
         if (f.cost !== undefined && +f.cost > 0 && +f.price > 0 && +f.cost > +f.price) return K.confirm('The cost price (' + money(f.cost) + ') is higher than the selling price (' + money(f.price) + '), so each sale makes a loss. Save anyway?', 'Save anyway').then(function (y) { if (y) go(); });
         go();
@@ -807,6 +856,57 @@
       if (del) del.onclick = function () { K.confirm('Delete ' + esc(p.name) + '? If it is on past invoices it will be hidden instead.', 'Delete', true).then(function (y) { if (y) K.api('products/' + id, { method: 'DELETE' }).then(function (r) { K.closeModal(); K.toast(r.message || 'Deleted'); productsCache = null; K.route(); }).catch(K.fail); }); };
     }).catch(K.fail);
   };
+  /* Price list import: read the file, show what will change, then apply. */
+  K.importPrices = function () {
+    var file = null;
+    var m = K.modal('Import price list', '<p class="sub">Use an Excel (.xlsx) or CSV file. The first row names the columns, for example: <b>Item, Code, Selling price, Cost, Lowest price, Category, Unit</b>. Products are matched by code, then by name. New products are added hidden from the website until you check them.</p>' +
+      '<div class="f"><label>Price list file</label><input type="file" accept=".xlsx,.csv" data-pf></div><p class="tiny"><a href="#" data-tpl>Download a blank price list</a></p><div data-pv></div>',
+      '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go disabled>Import</button>');
+    var send = function (confirm) {
+      var fd = new FormData(); fd.append('file', file); if (confirm) fd.append('confirm', '1');
+      return fetch(DESK.api + 'products/import', { method: 'POST', body: fd, headers: { 'X-WP-Nonce': DESK.nonce }, credentials: 'same-origin' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); });
+    };
+    var list = function (rows, label) { return rows.length ? '<h3 style="margin:12px 0 6px">' + label + ' (' + rows.length + ')</h3><div style="max-height:180px;overflow:auto"><table class="t"><tbody>' + rows.slice(0, 200).map(function (r) { return '<tr><td>' + esc(r.name) + '</td><td class="tiny">' + esc(r.change) + '</td></tr>'; }).join('') + '</tbody></table></div>' : ''; };
+    $('[data-tpl]', m).onclick = function (e) {
+      e.preventDefault();
+      var csv = 'Item,Code,Selling price,Cost,Lowest price,Category,Unit\n550 W mono solar panel,PNL-550,18500,14200,17800,Solar panels,pc\n6 mm solar cable,CBL-6,180,120,,Accessories,m\n';
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'Price list.csv'; a.click();
+    };
+    $('[data-pf]', m).onchange = function (e) {
+      file = e.target.files[0]; if (!file) return;
+      $('[data-pv]', m).innerHTML = '<p class="tiny">Reading ' + esc(file.name) + '…</p>';
+      send(false).then(function (r) {
+        var n = r.new.length + r.updated.length;
+        $('[data-pv]', m).innerHTML = '<div class="notice' + (n ? ' ok' : '') + '">' + r.new.length + ' new, ' + r.updated.length + ' to update, ' + r.unchanged + ' already up to date' + (r.skipped.length ? ', ' + r.skipped.length + ' skipped' : '') + '.</div>' + list(r.new, 'New products') + list(r.updated, 'Changes') + (r.skipped.length ? '<h3 style="margin:12px 0 6px">Skipped</h3><ul class="tiny">' + r.skipped.slice(0, 50).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '');
+        var go = $('[data-go]', m); go.disabled = !n; go.textContent = n ? 'Import ' + n + ' change' + (n === 1 ? '' : 's') : 'Nothing to import';
+      }).catch(function (er) { $('[data-pv]', m).innerHTML = '<div class="notice err">' + esc(er && er.message ? er.message : 'The file could not be read.') + '</div>'; });
+    };
+    $('[data-go]', m).onclick = function () {
+      var b = this; b.disabled = true;
+      send(true).then(function (r) { K.closeModal(); K.toast(r.new.length + ' added, ' + r.updated.length + ' updated.'); productsCache = null; if (K.mod === 'stock') K.route(); }).catch(function (er) { b.disabled = false; K.fail(er); });
+    };
+  };
+
+  /* Showroom: printable QR stand cards and the product feed for the WhatsApp / Facebook catalogue. */
+  K.showroom = function (host) {
+    host.innerHTML = '<div class="box"><p class="tiny">Loading…</p></div>';
+    K.api('showroom-cards?as=list').then(function (cards) {
+      var feed = (K.me.site || '/') + 'wp-json/soko/v1/catalogue-feed';
+      host.innerHTML = '<div class="box"><h3>QR stand cards</h3><p class="sub">Tick the cards to print. Each prints on its own A6 page (105 × 148 mm): print on 300 gsm card and stand it next to the items. Customers scan with the phone camera.</p>' +
+        '<div class="checklist">' + cards.map(function (c) { return '<label class="tog" style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)"><input type="checkbox" data-ck="' + esc(c.key) + '"' + (/^(packages|whatsapp|shop)$/.test(c.key) ? ' checked' : '') + '><span><b>' + esc(c.title) + '</b>' + (c.count ? ' <span class="tiny">' + c.count + ' item' + (c.count === 1 ? '' : 's') + '</span>' : '') + '<br><span class="tiny">Opens ' + esc(c.url.replace(/^https?:\/\//, '').split('?')[0]) + '</span></span></label>'; }).join('') + '</div>' +
+        '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-all>Tick all</button><button class="btn sun" data-print>' + ic(I.eye) + 'Open cards to print (PDF)</button></div></div>' +
+        '<div class="box"><h3>WhatsApp and Facebook catalogue</h3><p class="sub">This link lists every product shown on the website, with prices, photos and online offers. In Meta Commerce Manager, open your catalogue, then <b>Data sources</b> &gt; <b>Data feed</b> &gt; <b>Scheduled feed</b>, paste the link and set it to update daily. Products without a photo are left out, because Meta does not accept them.</p>' +
+        '<div class="codebox" style="word-break:break-all">' + esc(feed) + '</div><div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-cpf>Copy link</button><a class="btn" target="_blank" rel="noopener" href="' + esc(feed) + '">' + ic(I.dl) + 'Download the file</a></div></div>';
+      $('[data-print]', host).onclick = function () {
+        var keys = $$('[data-ck]', host).filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.ck; });
+        if (!keys.length) { K.toast('Tick at least one card.', true); return; }
+        K.open('showroom-cards?cards=' + encodeURIComponent(keys.join(',')));
+      };
+      $('[data-all]', host).onclick = function () { var on = $$('[data-ck]', host).some(function (c) { return !c.checked; }); $$('[data-ck]', host).forEach(function (c) { c.checked = on; }); this.textContent = on ? 'Untick all' : 'Tick all'; };
+      $('[data-cpf]', host).onclick = function () { navigator.clipboard.writeText(feed).then(function () { K.toast('Link copied'); }); };
+    }).catch(K.fail);
+  };
+
   K.catEditor = function (host) {
     var cats = JSON.parse(JSON.stringify(K.cats)), names = Object.keys(D.icons);
     var draw = function () {
@@ -943,7 +1043,7 @@
     }
     var d = o.doc, from = function (doc) {
       return K.products().then(function (ps) {
-        return (doc.lines || []).filter(function (l) { var p = +l.product_id ? ps.filter(function (x) { return +x.id === +l.product_id; })[0] : null; return p ? p.kind === 'product' : !skip.test(l.description || ''); }).map(function (l) { var p = +l.product_id ? ps.filter(function (x) { return +x.id === +l.product_id; })[0] : null; return { product_id: p ? p.id : '', name: p ? p.name : l.description, qty: +l.qty || 1, unit: l.unit && l.unit !== 'Lot' ? l.unit : '', quoted: p && +p.cost ? +p.cost : 0 }; });
+        var pmx = {}; ps.forEach(function (x) { pmx[x.id] = x; }); return K.expandParts(doc.lines, pmx).filter(function (l) { var p = +l.product_id ? ps.filter(function (x) { return +x.id === +l.product_id; })[0] : null; return p ? p.kind === 'product' : !skip.test(l.description || ''); }).map(function (l) { var p = +l.product_id ? ps.filter(function (x) { return +x.id === +l.product_id; })[0] : null; return { product_id: p ? p.id : '', name: p ? p.name : l.description, qty: +l.qty || 1, unit: l.unit && l.unit !== 'Lot' ? l.unit : '', quoted: p && +p.cost ? +p.cost : 0 }; });
       });
     };
     from(d).then(function (lines) {

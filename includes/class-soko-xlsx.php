@@ -25,6 +25,96 @@ final class Soko_XLSX {
 	}
 
 	/**
+	 * Read the first sheet of an .xlsx file into rows of text. Works without ZipArchive.
+	 * @return array|WP_Error rows of cells
+	 */
+	public static function read( $file ) {
+		$bin = (string) file_get_contents( $file ); // phpcs:ignore
+		$eocd = strrpos( $bin, "PK\x05\x06" );
+		if ( false === $eocd ) {
+			return new WP_Error( 'soko', 'The file is not an Excel workbook. Save it as .xlsx or .csv and try again.' );
+		}
+		$e     = unpack( 'vdisk/vstart/ventries/vtotal/Vsize/Voffset', substr( $bin, $eocd + 4, 16 ) );
+		$pos   = $e['offset'];
+		$files = array();
+		for ( $i = 0; $i < $e['total']; $i++ ) {
+			if ( "PK\x01\x02" !== substr( $bin, $pos, 4 ) ) {
+				break;
+			}
+			$h    = unpack( 'vmade/vneed/vflag/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnlen/velen/vclen/vdisk/vint/Vext/Voffset', substr( $bin, $pos + 4, 42 ) );
+			$name = substr( $bin, $pos + 46, $h['nlen'] );
+			$files[ $name ] = $h;
+			$pos += 46 + $h['nlen'] + $h['elen'] + $h['clen'];
+		}
+		$get = function ( $name ) use ( $bin, $files ) {
+			if ( ! isset( $files[ $name ] ) ) {
+				return '';
+			}
+			$h  = $files[ $name ];
+			$lh = unpack( 'vnlen/velen', substr( $bin, $h['offset'] + 26, 4 ) );
+			$d  = substr( $bin, $h['offset'] + 30 + $lh['nlen'] + $lh['elen'], $h['csize'] );
+			return 8 === $h['method'] ? (string) @gzinflate( $d ) : $d; // phpcs:ignore
+		};
+		$shared = array();
+		$ss     = $get( 'xl/sharedStrings.xml' );
+		if ( $ss && preg_match_all( '#<si>(.*?)</si>#s', $ss, $m ) ) {
+			foreach ( $m[1] as $si ) {
+				preg_match_all( '#<t[^>]*>(.*?)</t>#s', $si, $t );
+				$shared[] = html_entity_decode( implode( '', $t[1] ), ENT_QUOTES | ENT_XML1, 'UTF-8' );
+			}
+		}
+		$sheet = '';
+		foreach ( array_keys( $files ) as $n ) {
+			if ( preg_match( '#^xl/worksheets/sheet\d+\.xml$#', $n ) && ( '' === $sheet || strnatcmp( $n, $sheet ) < 0 ) ) {
+				$sheet = $n;
+			}
+		}
+		$xml = $sheet ? $get( $sheet ) : '';
+		if ( '' === $xml ) {
+			return new WP_Error( 'soko', 'The workbook has no sheet that could be read. Save it as .csv and try again.' );
+		}
+		$rows = array();
+		preg_match_all( '#<row[^>]*>(.*?)</row>#s', $xml, $rm );
+		foreach ( $rm[1] as $rx ) {
+			$row = array();
+			preg_match_all( '#<c\b([^>]*?)(?:/>|>(.*?)</c>)#s', $rx, $cm, PREG_SET_ORDER );
+			foreach ( $cm as $c ) {
+				$attr = $c[1];
+				$body = isset( $c[2] ) ? $c[2] : '';
+				$col  = preg_match( '#r="([A-Z]+)\d+"#', $attr, $rr ) ? $rr[1] : '';
+				$idx  = 0;
+				foreach ( str_split( $col ) as $ch ) {
+					$idx = $idx * 26 + ord( $ch ) - 64;
+				}
+				$idx = $idx ? $idx - 1 : count( $row );
+				$v   = preg_match( '#<v>(.*?)</v>#s', $body, $vm ) ? $vm[1] : '';
+				if ( preg_match( '#t="s"#', $attr ) ) {
+					$v = isset( $shared[ (int) $v ] ) ? $shared[ (int) $v ] : '';
+				} elseif ( preg_match( '#t="inlineStr"#', $attr ) && preg_match_all( '#<t[^>]*>(.*?)</t>#s', $body, $tm ) ) {
+					$v = html_entity_decode( implode( '', $tm[1] ), ENT_QUOTES | ENT_XML1, 'UTF-8' );
+				} else {
+					$v = html_entity_decode( $v, ENT_QUOTES | ENT_XML1, 'UTF-8' );
+				}
+				$row[ $idx ] = trim( $v );
+			}
+			if ( $row ) {
+				$max = max( array_keys( $row ) );
+				$out = array();
+				for ( $k = 0; $k <= $max; $k++ ) {
+					$out[] = isset( $row[ $k ] ) ? $row[ $k ] : '';
+				}
+				if ( array_filter( $out, 'strlen' ) ) {
+					$rows[] = $out;
+				}
+			}
+			if ( count( $rows ) >= 5000 ) {
+				break;
+			}
+		}
+		return $rows;
+	}
+
+	/**
 	 * @param array $sheets array( 'Sheet name' => array( 'head' => array(), 'rows' => array( array() ) ) )
 	 * @return string binary xlsx, or '' when ZipArchive is missing.
 	 */

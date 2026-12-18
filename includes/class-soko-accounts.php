@@ -290,10 +290,10 @@ class Soko_Accounts {
 		// Cost of goods sold is matched to the sale: posted on the invoice date, at the cost on the invoice line.
 		$P      = soko_t( 'products' );
 		$costed = array();
-		foreach ( $wpdb->get_results( "SELECT d.id AS did, d.number, d.date, l.qty, l.cost AS lcost, p.cost AS pcost, p.name, (SELECT MAX(m.cost) FROM " . soko_t( 'moves' ) . " m WHERE m.ref = d.number AND m.product_id = l.product_id AND m.reason = 'Sold') AS mcost FROM $L l JOIN $D d ON d.id = l.doc_id JOIN $P p ON p.id = l.product_id WHERE d.type = 'invoice' AND d.status <> 'void' AND d.job_costed = 0 AND p.kind = 'product' AND " . self::confirmed_sql( 'd' ), ARRAY_A ) as $l ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( "SELECT d.id AS did, d.number, d.date, l.product_id, l.qty, l.cost AS lcost, p.cost AS pcost, p.name, (SELECT MAX(m.cost) FROM " . soko_t( 'moves' ) . " m WHERE m.ref = d.number AND m.product_id = l.product_id AND m.reason = 'Sold') AS mcost FROM $L l JOIN $D d ON d.id = l.doc_id JOIN $P p ON p.id = l.product_id WHERE d.type = 'invoice' AND d.status <> 'void' AND d.job_costed = 0 AND p.kind = 'product' AND " . self::confirmed_sql( 'd' ), ARRAY_A ) as $l ) { // phpcs:ignore
 			$unit = (float) $l['lcost'] > 0 ? (float) $l['lcost'] : ( (float) $l['mcost'] > 0 ? (float) $l['mcost'] : (float) $l['pcost'] );
 			$val  = round( $l['qty'] * $unit, 2 );
-			$costed[ $l['number'] ] = true;
+			$costed[ $l['number'] ][ (int) $l['product_id'] ] = true;
 			if ( $val > 0 ) {
 				self::add( $out, $l['date'], 'Cost of goods sold, ' . $l['name'] . ' (' . $l['number'] . ')', $l['number'], 'cogs', $l['did'], array( array( '5000', $val ), array( '1200', -$val ) ) );
 			}
@@ -415,7 +415,7 @@ class Soko_Accounts {
 		// 6. Stock, valued at the cost recorded when each movement happened.
 		//    Goods received on supplier bills are posted with the bill (section 5).
 		//    Stock sold on an invoice is costed with the invoice (section 1).
-		foreach ( $wpdb->get_results( 'SELECT m.id, m.qty, m.reason, m.ref, m.created, m.cost AS mcost, p.cost, p.name FROM ' . soko_t( 'moves' ) . " m JOIN $P p ON p.id = m.product_id WHERE m.reason <> 'Received'", ARRAY_A ) as $m ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( 'SELECT m.id, m.product_id, m.qty, m.reason, m.ref, m.created, m.cost AS mcost, p.cost, p.name FROM ' . soko_t( 'moves' ) . " m JOIN $P p ON p.id = m.product_id WHERE m.reason <> 'Received'", ARRAY_A ) as $m ) { // phpcs:ignore
 			$unit = (float) $m['mcost'] > 0 ? (float) $m['mcost'] : (float) $m['cost'];
 			$val  = round( $m['qty'] * $unit, 2 );
 			if ( 'Returned to supplier' === $m['reason'] ) {
@@ -428,8 +428,8 @@ class Soko_Accounts {
 			} elseif ( 'Opening stock' === $m['reason'] ) {
 				self::add( $out, $m['created'], 'Opening stock, ' . $m['name'], '', 'stock', $m['id'], array( array( '1200', $val ), array( '3050', -$val ) ) );
 			} elseif ( 'Sold' === $m['reason'] ) {
-				if ( isset( $costed[ $m['ref'] ] ) ) {
-					continue; // already costed with its invoice
+				if ( isset( $costed[ $m['ref'] ][ (int) $m['product_id'] ] ) ) {
+					continue; // already costed with its invoice (parts of a package are costed here, as they leave stock)
 				}
 				self::add( $out, $m['created'], 'Cost of goods sold, ' . $m['name'] . ( $m['ref'] ? ' (' . $m['ref'] . ')' : '' ), $m['ref'], 'cogs', $m['id'], array( array( '5000', -$val ), array( '1200', $val ) ) );
 			} elseif ( 'Returned' === $m['reason'] ) {

@@ -939,6 +939,77 @@ final class Soko_Ops_PDF {
 		return $pdf->Output( 'S' );
 	}
 
+	/* ------------------------------------------------------------ showroom stand cards */
+
+	/** A6 stand cards (105 x 148 mm, for 300 gsm card in an acrylic stand): one card a page, each with a QR code. */
+	public static function stand_cards( $cards ) {
+		$s   = Soko_Settings::all();
+		$pdf = new Soko_PDF_Doc( 'P', 'mm', array( 105, 148 ) );
+		$pdf->nofoot = true;
+		$pdf->SetAutoPageBreak( false );
+		$pdf->SetMargins( 8, 8, 8 );
+		$site = preg_replace( '#^https?://(www\.)?#', '', untrailingslashit( home_url() ) );
+		foreach ( $cards as $c ) {
+			$pdf->AddPage();
+			$wa = 'whatsapp' === $c['key'];
+			// Header: logo on white, sun line.
+			self::rgb( $pdf, self::NAVY, 'fill' );
+			$pdf->Rect( 0, 0, 105, 24, 'F' );
+			self::rgb( $pdf, Soko_PDF::SUN, 'fill' );
+			$pdf->Rect( 0, 24, 105, 1.4, 'F' );
+			$pdf->SetFillColor( 255, 255, 255 );
+			$pdf->Rect( 8, 5, 40, 14, 'F' );
+			self::img( $pdf, Soko_PDF::logo(), 9, 5.8, 38, 12.4 );
+			$pdf->SetTextColor( 255, 255, 255 );
+			$pdf->SetFont( 'Helvetica', 'B', 8 );
+			$pdf->SetXY( 50, 8.5 );
+			$pdf->Cell( 47, 4, $wa ? 'TALK TO AN ENGINEER' : 'SCAN FOR PRICES', 0, 2, 'R' );
+			$pdf->SetFont( 'Helvetica', '', 7.2 );
+			$pdf->Cell( 47, 4, self::t( $s['tagline'] ? mb_strimwidth( $s['tagline'], 0, 40, '...' ) : $site ), 0, 2, 'R' );
+			// Title and one line.
+			$pdf->SetXY( 8, 31 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->SetFont( 'Helvetica', 'B', strlen( $c['title'] ) > 22 ? 15 : 18 );
+			$pdf->MultiCell( 89, 7.5, self::t( $c['title'] ), 0, 'C' );
+			$pdf->SetFont( 'Helvetica', '', 8.6 );
+			self::rgb( $pdf, Soko_PDF::SOFT );
+			$pdf->SetX( 12 );
+			$pdf->MultiCell( 81, 4.4, self::t( $c['line'] ), 0, 'C' );
+			// QR in a framed square.
+			$qs = 58;
+			$qx = ( 105 - $qs ) / 2;
+			$qy = max( $pdf->GetY() + 5, 56 );
+			if ( $wa ) {
+				$pdf->SetFillColor( 31, 168, 85 );
+			} else {
+				self::rgb( $pdf, Soko_PDF::SUN, 'fill' );
+			}
+			$pdf->Rect( $qx - 4, $qy - 4, $qs + 8, $qs + 8, 'F' );
+			$pdf->SetFillColor( 255, 255, 255 );
+			$pdf->Rect( $qx - 2, $qy - 2, $qs + 4, $qs + 4, 'F' );
+			Soko_QR::draw( $pdf, $c['url'], $qx, $qy, $qs );
+			// Instruction under the code.
+			$pdf->SetXY( 8, $qy + $qs + 7 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->SetFont( 'Helvetica', 'B', 10 );
+			$pdf->Cell( 89, 5, $wa ? 'Point your phone camera here to chat' : 'Point your phone camera here', 0, 2, 'C' );
+			$pdf->SetFont( 'Helvetica', '', 7.6 );
+			self::rgb( $pdf, Soko_PDF::SOFT );
+			$short = $wa ? 'WhatsApp +' . soko_phone( $s['whatsapp'] ) : preg_replace( '#^https?://(www\.)?#', '', untrailingslashit( $c['url'] ) );
+			$pdf->Cell( 89, 4.2, self::t( $short ), 0, 2, 'C' );
+			// Footer band.
+			self::rgb( $pdf, self::TINT, 'fill' );
+			$pdf->Rect( 0, 134, 105, 14, 'F' );
+			$pdf->SetXY( 8, 137.5 );
+			self::rgb( $pdf, Soko_PDF::INK );
+			$pdf->SetFont( 'Helvetica', 'B', 8 );
+			$pdf->Cell( 44, 4, self::t( 'Call ' . ( function_exists( 'soko_phone_display' ) ? soko_phone_display( $s['phone'] ) : $s['phone'] ) ), 0, 0, 'L' );
+			$pdf->SetFont( 'Helvetica', '', 8 );
+			$pdf->Cell( 45, 4, self::t( $site ), 0, 0, 'R' );
+		}
+		return $pdf->Output( 'S' );
+	}
+
 	/* ------------------------------------------------------------ installation card and label */
 
 	/** A6 handover card (105 x 148 mm, for 300 gsm card): system, warranties and the QR to the installation page. */
@@ -1113,7 +1184,7 @@ final class Soko_Ops_PDF {
 		) );
 		self::h( $pdf, 'Items' );
 		$rows = array();
-		foreach ( (array) $d['lines'] as $n => $l ) {
+		foreach ( Soko_Ledger::parts_lines( $d['lines'] ) as $n => $l ) {
 			$p = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
 			if ( $p && 'product' !== $p['kind'] ) {
 				continue;

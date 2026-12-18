@@ -763,7 +763,7 @@
     }).then(function (res0) {
       var rows = res0[0], ps = res0[1], pmap = {}; ps.forEach(function (p) { pmap[p.id] = p; });
       // What the store cannot cover for each order: sourced from the supplier and delivered direct.
-      var need = {}, shortOf = function (r) { return (r.lines || []).filter(function (l) { var p = pmap[l.product_id]; return p && p.kind === 'product' && +l.qty > Math.max(0, +p.stock); }).map(function (l) { var p = pmap[l.product_id]; return { product_id: p.id, name: p.name, qty: Math.round((+l.qty - Math.max(0, +p.stock)) * 100) / 100, unit: K.unitOf ? K.unitOf(p) : '' }; }); };
+      var need = {}, shortOf = function (r) { return K.expandParts(r.lines, pmap).filter(function (l) { var p = pmap[l.product_id]; return p && p.kind === 'product' && +l.qty > Math.max(0, +p.stock); }).map(function (l) { var p = pmap[l.product_id]; return { product_id: p.id, name: p.name, qty: Math.round((+l.qty - Math.max(0, +p.stock)) * 100) / 100, unit: K.unitOf ? K.unitOf(p) : '' }; }); };
       var steps = { to_pack: 'To pack', packed: 'Packed', dispatched: 'On the way', delivered: 'Delivered' };
       var open = rows.filter(function (r) { return r.fulfil !== 'delivered'; });
       v.innerHTML = K.head('Orders to pack', 'Confirmed orders: pack them, print the delivery note, and mark them as they go out. Prices are not shown here.', '') +

@@ -168,6 +168,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '32', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_32' ), 29 );
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '37', '<' ) ) {
+				add_action( 'init', array( __CLASS__, 'upgrade_37' ), 32 );
+			}
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '35', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_35' ), 31 );
 			}
@@ -192,6 +195,19 @@ final class Soko_Install {
 	 * DB 35 (1.16.1): deposit invoices issued from a quotation whose project was already open were not linked to it,
 	 * so their project costs did not show. Link each to its quotation's project, and give the project its invoice.
 	 */
+	/** DB 37 (1.18.0): cost categories for jobs that run several days and need extra hands or kit. */
+	public static function upgrade_37() {
+		$st = get_option( 'soko_settings', array() );
+		if ( is_array( $st ) && ! empty( $st['expense_cats'] ) ) {
+			foreach ( array( 'Casual labour', 'Accommodation (night out)', 'Equipment hire' ) as $c ) {
+				if ( ! in_array( $c, (array) $st['expense_cats'], true ) ) {
+					$st['expense_cats'][] = $c;
+				}
+			}
+			update_option( 'soko_settings', $st, false );
+		}
+	}
+
 	public static function upgrade_35() {
 		global $wpdb;
 		$D = soko_t( 'docs' );
@@ -800,6 +816,8 @@ final class Soko_Install {
 			offer_qty decimal(12,2) NOT NULL DEFAULT 0,
 			offer_left decimal(12,2) NOT NULL DEFAULT 0,
 			offer_ends date NULL,
+			parts longtext NULL,
+			min_price decimal(14,2) NOT NULL DEFAULT 0,
 			featured tinyint(1) NOT NULL DEFAULT 0,
 			visible tinyint(1) NOT NULL DEFAULT 1,
 			vatable tinyint(1) NOT NULL DEFAULT 1,

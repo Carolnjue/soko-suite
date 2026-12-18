@@ -83,7 +83,7 @@
     if (!silent) toast('Added to cart: ' + byId[id].name, ['View cart', S.home + 'cart/']);
   }
   function backorder() { return false; } // stock is never shown or limited online: what is not in the store is sourced and delivered
-  function maxQty(id) { var p = byId[id]; return !p || p.kind !== 'product' ? 50 : 500; }
+  function maxQty(id) { var p = byId[id]; return !p || p.kind === 'service' ? 50 : 500; }
   function capMsg(id, cap) { return 'For more than ' + cap + ', please call us and we will confirm delivery.'; }
   function lineTotal(c) { var p = byId[c.id], o = p.offer, n = p.normal || p.price, at = o ? Math.min(c.qty, Math.floor(o.left)) : c.qty; return at * p.price + (c.qty - at) * n + (c.install ? p.install * c.qty : 0); }
   function subtotal() { return cart.reduce(function (a, c) { return a + lineTotal(c); }, 0); }
@@ -92,7 +92,7 @@
     return cart.map(function (c, i) {
       var p = byId[c.id];
       return '<div class="line">' + thumb(p) + '<div><h4>' + esc(p.name) + '</h4><small>' + money(p.price) + (c.install ? ' + installation ' + money(p.install) : '') + '</small>' + (p.offer && c.qty > Math.floor(p.offer.left) ? '<small class="bo">' + Math.floor(p.offer.left) + ' at the online offer price, ' + (c.qty - Math.floor(p.offer.left)) + ' at ' + money(p.normal || p.price) + '</small>' : '') + (edit ? '<button class="rm" data-rm="' + i + '">Remove</button>' : '') + '</div>' +
-        (edit && p.kind === 'product' ? '<span class="qty"><button data-cq="' + i + '" data-d="-1" aria-label="One less"' + (c.qty <= 1 ? ' disabled' : '') + '>−</button><b>' + c.qty + '</b><button data-cq="' + i + '" data-d="1" aria-label="One more">+</button></span>' : (c.qty > 1 ? '<b>× ' + c.qty + '</b>' : '')) + '<b class="ltot">' + money(lineTotal(c)) + '</b></div>';
+        (edit && p.kind !== 'service' ? '<span class="qty"><button data-cq="' + i + '" data-d="-1" aria-label="One less"' + (c.qty <= 1 ? ' disabled' : '') + '>−</button><b>' + c.qty + '</b><button data-cq="' + i + '" data-d="1" aria-label="One more">+</button></span>' : (c.qty > 1 ? '<b>× ' + c.qty + '</b>' : '')) + '<b class="ltot">' + money(lineTotal(c)) + '</b></div>';
     }).join('');
   }
   function sumHTML(fee) {
@@ -158,7 +158,7 @@
     openDrawer('<div class="dhead"><b>' + esc(p.cat) + '</b><button class="ico" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
       '<div class="dbody"><div class="art' + (p.img ? '' : ' ic') + '">' + (p.img ? '<img src="' + esc(p.img) + '" alt="">' : '<span class="ill">' + (S.icons[p.icon] || '').replace(/width="100" height="100"/, 'width="130" height="130"') + '</span>') + (p.tag ? '<span class="tag">' + esc(p.tag) + '</span>' : '') + '</div>' +
       '<h2>' + esc(p.name) + '</h2><div class="price"><b>' + money(p.price) + '</b>' + (p.was > p.price ? '<s>' + money(p.was) + '</s>' : '') + '</div>' +
-      (p.kind === 'product' ? '<span class="stock' + (p.offer ? ' offer' : '') + '"><i></i>' + (p.offer ? 'Online offer: ' + p.offer.left + ' of ' + p.offer.qty + ' left' : 'Available') + '</span>' : '') +
+      (p.kind !== 'service' ? '<span class="stock' + (p.offer ? ' offer' : '') + '"><i></i>' + (p.offer ? 'Online offer: ' + p.offer.left + ' of ' + p.offer.qty + ' left' : 'Available') + '</span>' : '') +
       '<div class="runsbox">' + (S.icons.bulb || '').replace(/width="100" height="100"/, 'width="30" height="30"') + '<div><b>What it powers</b><p>' + esc(p.runs) + '</p></div></div>' +
       '<table class="specs">' + Object.keys(p.specs || {}).map(function (k) { return '<tr><th>' + esc(k) + '</th><td>' + esc(p.specs[k]) + '</td></tr>'; }).join('') + (p.warranty ? '<tr><th>Warranty</th><td>' + esc(p.warranty) + '</td></tr>' : '') + '</table>' +
       (hasInst ? '<div class="opts"><label><input type="radio" name="qinst" value="0" checked><span>Supply only</span><b>No installation</b></label><label><input type="radio" name="qinst" value="1"><span>Supply and install</span><b>+ ' + money(p.install) + '</b></label></div>' : '') +
@@ -355,7 +355,7 @@
   });
 
   /* ---------------- checkout ---------------- */
-  function hasGoods() { return cart.some(function (c) { var p = byId[c.id]; return !p || p.kind === 'product'; }); }
+  function hasGoods() { return cart.some(function (c) { var p = byId[c.id]; return !p || p.kind !== 'service'; }); }
   function installing() { return cart.some(function (c) { return c.install; }); }
   function pickupChosen() { var r = document.querySelector('[name=delivery]:checked'), l = r && r.closest('label'); return !!(l && /pick|collect/i.test(l.textContent)); }
   function deliveryFee() { if (!hasGoods() || installing()) return 0; var r = $('[name=delivery]:checked'); return r ? +r.dataset.fee : 0; }
@@ -896,4 +896,33 @@ document.querySelectorAll('[data-theme-toggle]').forEach(function (b) {
     var hit = opts.filter(function (o) { return key(o.text) === want; })[0] || opts.filter(function (o) { return key(o.text).split(' ')[0] === one && one !== 'it'; })[0];
     sel.value = hit ? (hit.value || hit.text) : '';
   });
+
+  // Call buttons: offer a WhatsApp chat first, with the phone call as the second choice.
+  (function () {
+    var S = window.SOKO || {};
+    if (!S.whatsapp) return;
+    var sheet = null;
+    var close = function () { if (sheet) { sheet.remove(); sheet = null; document.removeEventListener('keydown', onKey); } };
+    var onKey = function (e) { if (e.key === 'Escape') close(); };
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[href^="tel:"]');
+      if (!a || a.hasAttribute('data-call-direct') || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      close();
+      var tel = a.getAttribute('href');
+      var page = document.title.split('|')[0].trim();
+      var msg = 'Hello Dynamic Smart Systems, I am on your website' + (page ? ' (' + page + ')' : '') + ' and would like to ask about ';
+      sheet = document.createElement('div');
+      sheet.className = 'callsheet';
+      sheet.setAttribute('role', 'dialog');
+      sheet.setAttribute('aria-label', 'Contact us');
+      sheet.innerHTML = '<div class="cs-box"><button type="button" class="cs-x" aria-label="Close">✕</button><b>How would you like to reach us?</b><p>WhatsApp is fastest: an engineer replies with prices, photos and a site-visit time.</p>' +
+        '<a class="btn cs-wa" target="_blank" rel="noopener" href="https://wa.me/' + S.whatsapp + '?text=' + encodeURIComponent(msg) + '"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/></svg>Chat on WhatsApp</a>' +
+        '<a class="btn cs-call" data-call-direct href="' + tel + '">Call ' + ((a.textContent || '').match(/\+?\d[\d\s]{8,}\d/) || [tel.replace('tel:', '')])[0].trim() + '</a></div>';
+      document.body.appendChild(sheet);
+      document.addEventListener('keydown', onKey);
+      sheet.addEventListener('click', function (ev) { if (ev.target === sheet || ev.target.closest('.cs-x') || ev.target.closest('a')) setTimeout(close, 0); });
+      var w = sheet.querySelector('.cs-wa'); if (w) w.focus();
+    });
+  })();
 })();

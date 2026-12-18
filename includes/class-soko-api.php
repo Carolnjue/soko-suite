@@ -219,6 +219,9 @@ final class Soko_API {
 		$prod_edit = function () { return self::can_edit_products() ? true : new WP_Error( 'soko_forbidden', 'Only the owner, the stores team or the website editor can change products.', array( 'status' => 403 ) ); };
 		$r( '/products', 'POST', array( __CLASS__, 'save_product' ), $prod_edit );
 		$r( '/products/(?P<id>\d+)', 'POST', array( __CLASS__, 'save_product' ), $prod_edit );
+		$r( '/products/import', 'POST', array( __CLASS__, 'import_products' ), function () { return soko_sets_price() || current_user_can( 'manage_options' ); } );
+		$r( '/showroom-cards', 'GET', array( __CLASS__, 'showroom_cards' ), $staff );
+		$r( '/catalogue-feed', 'GET', array( __CLASS__, 'catalogue_feed' ), '__return_true' );
 		$r( '/products/(?P<id>\d+)', 'DELETE', array( __CLASS__, 'delete_product' ), $prod_edit );
 		$r( '/products/(?P<id>\d+)/moves', 'GET', array( __CLASS__, 'moves' ), self::perm( 'soko_stock' ) );
 		$r( '/products/(?P<id>\d+)/adjust', 'POST', array( __CLASS__, 'adjust' ), function () { return soko_can( 'soko_stock' ) && soko_can( 'soko_purchases' ); } );
@@ -429,7 +432,7 @@ final class Soko_API {
 			if ( ! $p || ! $p['visible'] ) {
 				return new WP_Error( 'soko', sprintf( '%s is no longer available, so we have taken it out of your cart. Please check your order and try again.', $p ? $p['name'] : 'One item' ), array( 'status' => 409, 'remove' => (int) $it['id'] ) );
 			}
-			if ( 'product' === $p['kind'] ) {
+			if ( in_array( $p['kind'], array( 'product', 'package' ), true ) ) {
 				$goods = true;
 			}
 			$qty     = max( 1, min( 500, (int) $it['qty'] ) );
@@ -768,6 +771,7 @@ final class Soko_API {
 			'settings' => Soko_Settings::public_view( soko_can( 'soko_settings' ) ),
 			'cats'     => soko_categories(),
 			'version'  => SOKO_VERSION,
+			'sets_price' => soko_sets_price() || current_user_can( 'manage_options' ),
 			'site'     => home_url( '/' ),
 			'callbacks' => soko_can( 'soko_settings' ) ? array( 'stk' => Soko_Mpesa::callback_url( 'stk' ), 'confirm' => Soko_Mpesa::callback_url( 'confirm' ), 'validate' => Soko_Mpesa::callback_url( 'validate' ) ) : null,
 			'mpesa_ready' => Soko_Mpesa::ready(),
@@ -1340,6 +1344,268 @@ final class Soko_API {
 		return soko_can( 'soko_reports' ) || soko_can( 'soko_purchases' ) || soko_can( 'soko_board' );
 	}
 
+	/**
+	 * Product feed for the Meta (Facebook, Instagram and WhatsApp) catalogue: every product shown on the website.
+	 * In Commerce Manager: Catalogue > Data sources > Data feed > Scheduled feed, with this address.
+	 */
+	public static function catalogue_feed( $req ) {
+		$cur  = soko_setting( 'currency', 'KES' );
+		$cur  = preg_match( '/^[A-Z]{3}$/', (string) $cur ) ? $cur : 'KES';
+		$brand = (string) soko_setting( 'business' );
+		$cols = array( 'id', 'title', 'description', 'availability', 'condition', 'price', 'sale_price', 'link', 'image_link', 'additional_image_link', 'brand', 'product_type' );
+		$fh   = fopen( 'php://temp', 'w+' ); // phpcs:ignore
+		fputcsv( $fh, $cols );
+		Soko_Ledger::$storefront = true;
+		foreach ( Soko_Ledger::products( array( 'visible' => 1 ) ) as $p ) {
+			if ( (float) $p['price'] <= 0 || empty( $p['images'] ) ) {
+				continue; // Meta refuses items without a price or a photo
+			}
+			$desc = trim( wp_strip_all_tags( (string) $p['description'] ) );
+			if ( 'package' === $p['kind'] && $p['parts'] ) {
+				$desc = 'Includes ' . Soko_Ledger::parts_text( $p ) . '. ' . $desc;
+			}
+			$desc = $desc ? $desc : ( $p['runs'] ? $p['runs'] : $p['name'] );
+			$imgs = array_values( (array) $p['images'] );
+			fputcsv( $fh, array(
+				$p['sku'] ? $p['sku'] : 'DSS-' . $p['id'],
+				mb_substr( $p['name'], 0, 150 ),
+				mb_substr( preg_replace( '/\s+/', ' ', $desc ), 0, 5000 ),
+				'in stock', // anything not in the store is sourced and delivered, as on the website
+				'new',
+				number_format( (float) $p['price'], 2, '.', '' ) . ' ' . $cur,
+				! empty( $p['offer'] ) ? number_format( (float) $p['offer']['price'], 2, '.', '' ) . ' ' . $cur : '',
+				$p['url'],
+				$imgs[0],
+				implode( ',', array_slice( $imgs, 1, 9 ) ),
+				$p['brand'] ? $p['brand'] : $brand,
+				'package' === $p['kind'] ? 'Solar packages' : ( isset( $p['cat_name'] ) ? $p['cat_name'] : '' ),
+			) );
+		}
+		rewind( $fh );
+		$csv = stream_get_contents( $fh );
+		fclose( $fh ); // phpcs:ignore
+		header( 'Cache-Control: public, max-age=3600' );
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: inline; filename="catalogue.csv"' );
+		echo $csv; // phpcs:ignore
+		exit;
+	}
+
+	/** Printable A6 stand cards with QR codes for the showroom: packages, product ranges and a WhatsApp chat. */
+	public static function showroom_cards( $req ) {
+		$want  = array_filter( array_map( 'sanitize_key', explode( ',', (string) $req->get_param( 'cards' ) ) ) );
+		$all   = self::showroom_list();
+		$cards = array();
+		foreach ( $all as $c ) {
+			if ( ! $want || in_array( $c['key'], $want, true ) ) {
+				$cards[] = $c;
+			}
+		}
+		if ( 'list' === $req->get_param( 'as' ) ) {
+			return $all;
+		}
+		if ( ! $cards ) {
+			return new WP_Error( 'soko', 'Tick at least one card.', array( 'status' => 400 ) );
+		}
+		Soko_Ops::send_pdf( Soko_Ops_PDF::stand_cards( $cards ), 'Showroom QR cards' );
+	}
+
+	/** The cards on offer: packages, each website category with products, and the WhatsApp chat. */
+	public static function showroom_list() {
+		$out   = array();
+		$prods = Soko_Ledger::products( array( 'visible' => 1 ) );
+		$packs = array_filter( $prods, function ( $p ) { return 'package' === $p['kind']; } );
+		if ( $packs ) {
+			$out[] = array( 'key' => 'packages', 'title' => 'Solar packages', 'line' => 'Ready systems with prices, what each one powers and what is included.', 'url' => home_url( '/shop/packages/' ), 'count' => count( $packs ) );
+		}
+		foreach ( soko_categories() as $c ) {
+			$n = count( array_filter( $prods, function ( $p ) use ( $c ) { return $p['cat'] === $c['id']; } ) );
+			if ( $n ) {
+				$out[] = array( 'key' => 'cat-' . $c['id'], 'title' => $c['name'], 'line' => 'Prices, specifications and photos of every model we stock.', 'url' => home_url( '/shop/' . $c['id'] . '/' ), 'count' => $n );
+			}
+		}
+		$wa = preg_replace( '/\D/', '', (string) soko_setting( 'whatsapp' ) );
+		if ( $wa ) {
+			$out[] = array( 'key' => 'whatsapp', 'title' => 'Chat with us on WhatsApp', 'line' => 'Scan to send us a message. An engineer replies with prices and a site-visit time.', 'url' => 'https://wa.me/' . soko_phone( $wa ) . '?text=' . rawurlencode( 'Hello, I am at your showroom and would like to ask about ' ), 'count' => 0 );
+		}
+		$out[] = array( 'key' => 'shop', 'title' => 'Shop online', 'line' => 'Every product, with prices. Order and pay online, delivery countrywide.', 'url' => home_url( '/shop/' ), 'count' => count( $prods ) );
+		return $out;
+	}
+
+	/**
+	 * Price list from Excel or CSV: products are matched by code, then by name. New ones are added, prices and costs updated.
+	 * Sent once to see what will change (no "confirm"), then again with confirm=1 to apply it.
+	 */
+	public static function import_products( $req ) {
+		$f = $req->get_file_params();
+		if ( empty( $f['file']['tmp_name'] ) ) {
+			return new WP_Error( 'soko', 'Choose the price list file.', array( 'status' => 400 ) );
+		}
+		$ext = strtolower( pathinfo( (string) $f['file']['name'], PATHINFO_EXTENSION ) );
+		if ( 'xlsx' === $ext ) {
+			$rows = Soko_XLSX::read( $f['file']['tmp_name'] );
+		} elseif ( in_array( $ext, array( 'csv', 'txt' ), true ) ) {
+			$rows = array();
+			$fh   = fopen( $f['file']['tmp_name'], 'r' ); // phpcs:ignore
+			while ( $fh && false !== ( $rw = fgetcsv( $fh ) ) && count( $rows ) < 5000 ) { // phpcs:ignore
+				$rw = array_map( function ( $c ) { return trim( (string) $c, " \t\n\r\0\x0B\xEF\xBB\xBF" ); }, (array) $rw );
+				if ( array_filter( $rw, 'strlen' ) ) {
+					$rows[] = $rw;
+				}
+			}
+			$fh && fclose( $fh ); // phpcs:ignore
+		} else {
+			return new WP_Error( 'soko', 'Use an Excel (.xlsx) or CSV file. Older .xls files: open in Excel and Save As .xlsx.', array( 'status' => 400 ) );
+		}
+		if ( is_wp_error( $rows ) ) {
+			$rows->add_data( array( 'status' => 400 ) );
+			return $rows;
+		}
+		// The header row is the first one naming the item and a price.
+		$want = array(
+			'name'  => '/^(item|product|name|description|item name|product name|particulars)/i',
+			'sku'   => '/^(code|sku|item code|product code|part ?no|model)/i',
+			'price' => '/(selling|retail|^price|^rate|^unit price|^sp\b)/i',
+			'cost'  => '/(cost|buying|purchase|^bp\b|supplier price)/i',
+			'cat'   => '/^(category|cat|group|type)/i',
+			'unit'  => '/^(unit|uom)/i',
+			'brand' => '/^(brand|make)/i',
+			'min'   => '/(lowest|minimum|floor|min)/i',
+		);
+		$hi  = -1;
+		$col = array();
+		foreach ( array_slice( $rows, 0, 15 ) as $i => $rw ) {
+			$c = array();
+			foreach ( $rw as $k => $cell ) {
+				foreach ( $want as $key => $re ) {
+					if ( ! isset( $c[ $key ] ) && '' !== $cell && preg_match( $re, $cell ) && ! in_array( $k, $c, true ) ) {
+						$c[ $key ] = $k;
+						break;
+					}
+				}
+			}
+			if ( isset( $c['name'] ) && ( isset( $c['price'] ) || isset( $c['cost'] ) ) ) {
+				$hi  = $i;
+				$col = $c;
+				break;
+			}
+		}
+		if ( $hi < 0 ) {
+			return new WP_Error( 'soko', 'Could not find the columns. The first row should name them, for example: Item, Code, Selling price, Cost, Category, Unit.', array( 'status' => 400 ) );
+		}
+		$num = function ( $v ) {
+			$v = preg_replace( '/[^0-9.\-]/', '', str_replace( ',', '', (string) $v ) );
+			return '' === $v ? null : (float) $v;
+		};
+		$cats = array();
+		foreach ( soko_categories() as $ct ) {
+			$cats[ strtolower( $ct['name'] ) ] = $ct['id'];
+			$cats[ strtolower( $ct['id'] ) ]   = $ct['id'];
+		}
+		global $wpdb;
+		$P       = soko_t( 'products' );
+		$by_sku  = array();
+		$by_name = array();
+		foreach ( $wpdb->get_results( "SELECT id, sku, name, price, cost, cat FROM $P", ARRAY_A ) as $ex ) { // phpcs:ignore
+			if ( '' !== (string) $ex['sku'] ) {
+				$by_sku[ strtolower( $ex['sku'] ) ] = $ex;
+			}
+			$by_name[ strtolower( trim( $ex['name'] ) ) ] = $ex;
+		}
+		$apply  = ! empty( $req->get_param( 'confirm' ) );
+		$new    = array();
+		$upd    = array();
+		$same   = 0;
+		$skip   = array();
+		$defcat = (string) $req->get_param( 'cat' );
+		$seen   = array();
+		foreach ( array_slice( $rows, $hi + 1 ) as $n => $rw ) {
+			$g    = function ( $k ) use ( $col, $rw ) { return isset( $col[ $k ], $rw[ $col[ $k ] ] ) ? trim( (string) $rw[ $col[ $k ] ] ) : ''; };
+			$name = sanitize_text_field( $g( 'name' ) );
+			$sku  = sanitize_text_field( $g( 'sku' ) );
+			$pr   = $num( $g( 'price' ) );
+			$co   = $num( $g( 'cost' ) );
+			if ( '' === $name ) {
+				continue;
+			}
+			$key = strtolower( $sku ? 's:' . $sku : 'n:' . $name );
+			if ( isset( $seen[ $key ] ) ) {
+				$skip[] = $name . ' appears twice in the file';
+				continue;
+			}
+			$seen[ $key ] = 1;
+			$ex = $sku && isset( $by_sku[ strtolower( $sku ) ] ) ? $by_sku[ strtolower( $sku ) ] : ( isset( $by_name[ strtolower( $name ) ] ) ? $by_name[ strtolower( $name ) ] : null );
+			$d  = array();
+			if ( null !== $pr && $pr > 0 ) {
+				$d['price'] = $pr;
+			}
+			if ( null !== $co && $co >= 0 && self::sees_cost() ) {
+				$d['cost'] = $co;
+			}
+			$mn = $num( $g( 'min' ) );
+			if ( null !== $mn && $mn > 0 && ( ! isset( $d['price'] ) || $mn <= $d['price'] ) ) {
+				$d['min_price'] = $mn;
+			}
+			$cv    = strtolower( $g( 'cat' ) );
+			$nocat = '';
+			if ( $cv && isset( $cats[ $cv ] ) ) {
+				$d['cat'] = $cats[ $cv ];
+			} elseif ( $cv ) {
+				$nocat = ' (no category "' . $g( 'cat' ) . '": add it under Categories, or it goes to ' . ( ( $fc0 = soko_categories() ) ? $fc0[0]['name'] : 'the first category' ) . ')';
+			}
+			if ( $g( 'unit' ) ) {
+				$d['unit'] = sanitize_text_field( $g( 'unit' ) );
+			}
+			if ( $g( 'brand' ) ) {
+				$d['brand'] = sanitize_text_field( $g( 'brand' ) );
+			}
+			if ( $ex ) {
+				$chg = array();
+				foreach ( array( 'price', 'cost' ) as $fk ) {
+					if ( isset( $d[ $fk ] ) && abs( (float) $d[ $fk ] - (float) $ex[ $fk ] ) > 0.004 ) {
+						$chg[] = ( 'price' === $fk ? 'Price ' : 'Cost ' ) . soko_money( $ex[ $fk ] ) . ' → ' . soko_money( $d[ $fk ] );
+					}
+				}
+				foreach ( array( 'min_price', 'cat', 'unit', 'brand' ) as $fk ) {
+					if ( isset( $d[ $fk ] ) ) {
+						$chg = $chg ? $chg : array( 'Details updated' );
+					}
+				}
+				if ( ! $chg ) {
+					++$same;
+					continue;
+				}
+				$upd[] = array( 'name' => $ex['name'], 'change' => implode( ', ', $chg ) );
+				if ( $apply ) {
+					$cur = Soko_Ledger::product( (int) $ex['id'] );
+					// Changing the cost of stock on hand goes through the normal revaluation, like a change made by hand.
+					if ( isset( $d['cost'] ) && $cur && (float) $cur['stock'] > 0 && 'product' === $cur['kind'] ) {
+						unset( $d['cost'] );
+						$r2 = new WP_REST_Request( 'POST', '/soko/v1/products/' . (int) $ex['id'] );
+						$r2->set_url_params( array( 'id' => (int) $ex['id'] ) );
+						$r2->set_header( 'content-type', 'application/json' );
+						$r2->set_body( wp_json_encode( array( 'cost' => $co ) ) );
+						self::save_product( $r2 );
+					}
+					if ( $d ) {
+						Soko_Ledger::save_product( $d, (int) $ex['id'] );
+					}
+				}
+			} else {
+				if ( ! isset( $d['price'] ) ) {
+					$skip[] = $name . ' has no selling price';
+					continue;
+				}
+				$new[] = array( 'name' => $name, 'change' => 'New at ' . soko_money( $d['price'] ) . $nocat );
+				if ( $apply ) {
+					$cid = isset( $d['cat'] ) ? $d['cat'] : ( $defcat ? $defcat : ( ( $fc = soko_categories() ) ? $fc[0]['id'] : '' ) );
+					Soko_Ledger::save_product( array_merge( array( 'name' => $name, 'sku' => $sku, 'kind' => 'product', 'cat' => $cid, 'unit' => 'pc', 'visible' => 0, 'vatable' => 1 ), $d ) );
+				}
+			}
+		}
+		return array( 'applied' => $apply, 'new' => $new, 'updated' => $upd, 'unchanged' => $same, 'skipped' => $skip );
+	}
+
 	public static function save_product( $req ) {
 		global $wpdb;
 		$b = $req->get_json_params();
@@ -1361,7 +1627,7 @@ final class Soko_API {
 		if ( ! soko_sets_price() ) {
 			// Only the Owner and Manager set selling prices; others keep the price as it is.
 			if ( ! empty( $req['id'] ) ) {
-				unset( $b['price'], $b['was'], $b['install_fee'], $b['offer_price'], $b['offer_qty'], $b['offer_ends'] );
+				unset( $b['price'], $b['was'], $b['install_fee'], $b['offer_price'], $b['offer_qty'], $b['offer_ends'], $b['min_price'], $b['parts'] );
 			} elseif ( ! soko_sees_price() || ! isset( $b['price'] ) ) {
 				return new WP_Error( 'soko', 'Ask the owner or manager to set the selling price of a new product.', array( 'status' => 403 ) );
 			}
@@ -1375,6 +1641,23 @@ final class Soko_API {
 		}
 		if ( isset( $b['price'] ) && (float) $b['price'] <= 0 ) {
 			return new WP_Error( 'soko', 'Enter a selling price above zero.', array( 'status' => 400 ) );
+		}
+		if ( isset( $b['min_price'] ) && '' !== $b['min_price'] && (float) $b['min_price'] > 0 && (float) $b['min_price'] > $cur_price ) {
+			return new WP_Error( 'soko', 'The lowest price cannot be above the selling price.', array( 'status' => 400 ) );
+		}
+		$is_pack = isset( $b['kind'] ) ? 'package' === $b['kind'] : ( ! empty( $req['id'] ) && 'package' === $wpdb->get_var( $wpdb->prepare( 'SELECT kind FROM ' . soko_t( 'products' ) . ' WHERE id = %d', (int) $req['id'] ) ) ); // phpcs:ignore
+		if ( $is_pack ) {
+			// A package holds no stock of its own: its parts do. Its cost is the cost of its parts.
+			unset( $b['stock'], $b['cost'], $b['_adjust_reason'], $b['reorder'] );
+			if ( isset( $b['parts'] ) && ! array_filter( (array) $b['parts'], function ( $pt ) { return ! empty( $pt['product_id'] ) && (float) ( isset( $pt['qty'] ) ? $pt['qty'] : 0 ) > 0; } ) ) {
+				return new WP_Error( 'soko', 'Add the items that make up this package.', array( 'status' => 400 ) );
+			}
+			foreach ( (array) ( isset( $b['parts'] ) ? $b['parts'] : array() ) as $pt ) {
+				$pp = ! empty( $pt['product_id'] ) ? Soko_Ledger::product( (int) $pt['product_id'] ) : null;
+				if ( $pp && 'package' === $pp['kind'] ) {
+					return new WP_Error( 'soko', 'A package cannot hold another package. Add its items instead.', array( 'status' => 400 ) );
+				}
+			}
 		}
 		foreach ( array( 'was', 'cost', 'install_fee', 'reorder' ) as $nk ) {
 			if ( isset( $b[ $nk ] ) && '' !== $b[ $nk ] && (float) $b[ $nk ] < 0 ) {
@@ -1673,6 +1956,15 @@ final class Soko_API {
 		}
 		if ( empty( $b['lines'] ) ) {
 			return new WP_Error( 'soko', 'Add at least one item.', array( 'status' => 400 ) );
+		}
+		// Lowest price: only the Owner or a Manager can go below it.
+		if ( ! soko_sets_price() && ! current_user_can( 'manage_options' ) ) {
+			foreach ( (array) $b['lines'] as $bl ) {
+				$bp = ! empty( $bl['product_id'] ) ? Soko_Ledger::product( (int) $bl['product_id'] ) : null;
+				if ( $bp && $bp['min_price'] > 0 && isset( $bl['price'] ) && '' !== $bl['price'] && (float) $bl['price'] < $bp['min_price'] && ( empty( $b['currency'] ) || 'KES' === strtoupper( (string) $b['currency'] ) ) ) {
+					return new WP_Error( 'soko', $bp['name'] . ' cannot go below ' . soko_money( $bp['min_price'] ) . '. Ask the owner or a manager to approve a lower price.', array( 'status' => 400 ) );
+				}
+			}
 		}
 		// Project details, terms, warranty, advance and who prepared it. The rest of the record stays as it is.
 		$office = soko_can( 'soko_reports' );

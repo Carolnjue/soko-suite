@@ -60,7 +60,7 @@ final class Soko_Settings {
 				array( 'label' => 'Countrywide courier', 'note' => '2 to 4 days', 'fee' => 3500 ),
 			),
 			'install_rate'    => 8,
-			'expense_cats'    => array( 'Transport and fuel', 'Salaries and wages', 'Rent and utilities', 'Marketing', 'Tools and equipment', 'Licences and compliance', 'Subcontractors', 'Bank and M-Pesa charges', 'Office and admin', 'Other' ),
+			'expense_cats'    => array( 'Project materials and accessories', 'Transport and fuel', 'Salaries and wages', 'Rent and utilities', 'Marketing', 'Tools and equipment', 'Licences and compliance', 'Subcontractors', 'Bank and M-Pesa charges', 'Office and admin', 'Other' ),
 			'lead_stages'     => array( 'New', 'Contacted', 'Survey booked', 'Quoted', 'Won', 'Lost' ),
 			'job_stages'      => array( 'Survey', 'Scheduled', 'Installing', 'Commissioned', 'Maintenance' ),
 			'checklist'       => array( 'Site survey done', 'Materials picked from store', 'Panels mounted', 'Wiring and protection', 'Inverter and battery set up', 'System tested', 'Customer trained', 'Handover signed' ),

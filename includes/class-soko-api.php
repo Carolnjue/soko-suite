@@ -1163,8 +1163,9 @@ final class Soko_API {
 
 	/** Cost prices and margins are for owners, accounts and purchasing only. */
 	/** Cancel an invoice: only with no payments or credits, and goods already delivered go back into stock. */
-	public static function void_invoice( $d ) {
+	public static function void_invoice( $d, $reason = '' ) {
 		global $wpdb;
+		$reason = trim( sanitize_text_field( mb_substr( (string) $reason, 0, 200 ) ) );
 		if ( 'invoice' !== $d['type'] ) {
 			return new WP_Error( 'soko', 'quote' === $d['type'] ? 'Mark the quotation declined instead.' : 'Use Cancel on receipts and credit notes instead.', array( 'status' => 400 ) );
 		}
@@ -1185,7 +1186,16 @@ final class Soko_API {
 				$back += -1 * (float) $m['q'];
 			}
 		}
+		if ( '' === $reason ) {
+			return new WP_Error( 'soko', 'Say why this invoice is being cancelled, for example "Wrong customer" or "Amount typed wrong".', array( 'status' => 400 ) );
+		}
+		$meta                  = is_array( $d['meta'] ) ? $d['meta'] : array();
+		$meta['cancel_reason'] = $reason;
+		$meta['cancelled_by']  = wp_get_current_user()->display_name;
+		$meta['cancelled_on']  = soko_now();
+		$wpdb->update( soko_t( 'docs' ), array( 'meta' => wp_json_encode( $meta ) ), array( 'id' => $d['id'] ) );
 		$doc = Soko_Ledger::set_status( $d['id'], 'void' );
+		soko_log( 'Cancelled ' . $d['number'] . ': ' . $reason, 'invoice', $d['number'] );
 		Soko_Ledger::notify_customer( $doc, 'cancelled' );
 		return array( 'doc' => $doc, 'message' => $d['number'] . ' cancelled.' . ( $back ? ' ' . ( $back + 0 ) . ' item(s) put back into stock.' : '' ) );
 	}
@@ -1593,6 +1603,7 @@ final class Soko_API {
 	}
 
 	public static function save_doc( $req ) {
+		global $wpdb;
 		$b   = $req->get_json_params();
 		$id  = (int) $req['id'];
 		$cur = null;
@@ -1692,6 +1703,25 @@ final class Soko_API {
 			if ( isset( $ln['income_account'] ) && ! $office ) {
 				unset( $b['lines'][ $li ]['income_account'] ); // set by category; the office corrects it
 			}
+			// A typed line ticked "Save to products": entered once, then found by search on the next quotation or order.
+			if ( empty( $ln['product_id'] ) && ! empty( $ln['save'] ) && soko_can( 'soko_stock' ) ) {
+				$pn = trim( sanitize_text_field( isset( $ln['description'] ) ? $ln['description'] : '' ) );
+				if ( '' !== $pn ) {
+					$pid = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . soko_t( 'products' ) . ' WHERE name = %s LIMIT 1', $pn ) ); // phpcs:ignore
+					if ( ! $pid ) {
+						$svc = (bool) preg_match( '/\b(install|installation|commission|labou?r|workmanship|transport|survey|service|wiring)\b/i', $pn );
+						$np  = Soko_Ledger::save_product( array( 'name' => $pn, 'kind' => $svc ? 'service' : 'product', 'price' => (float) ( isset( $ln['price'] ) ? $ln['price'] : 0 ), 'unit' => sanitize_text_field( isset( $ln['unit'] ) ? $ln['unit'] : '' ), 'visible' => 0 ) );
+						$pid = is_wp_error( $np ) || empty( $np['id'] ) ? 0 : (int) $np['id'];
+						if ( $pid ) {
+							soko_log( 'Saved product ' . $pn . ' from a ' . ( isset( $b['type'] ) && 'quote' === $b['type'] ? 'quotation' : 'document' ), 'product', $pn );
+						}
+					}
+					if ( $pid ) {
+						$b['lines'][ $li ]['product_id'] = $pid;
+					}
+				}
+			}
+			unset( $b['lines'][ $li ]['save'] );
 		}
 		$gross = 0;
 		foreach ( (array) $b['lines'] as $ln ) {
@@ -1822,7 +1852,7 @@ final class Soko_API {
 						return new WP_Error( 'soko', 'void' !== $to ? 'Receipts and credit notes can only be cancelled.' : 'Only the owner or the accounts team can cancel receipts and credit notes.', array( 'status' => 'void' !== $to ? 400 : 403 ) );
 					}
 				} elseif ( 'invoice' === $d['type'] && 'void' === $to ) {
-					return self::void_invoice( $d );
+					return self::void_invoice( $d, isset( $b['reason'] ) ? $b['reason'] : '' );
 				} elseif ( 'invoice' === $d['type'] ) {
 					return new WP_Error( 'soko', 'Invoices change status through payments, delivery and cancelling.', array( 'status' => 400 ) );
 				} elseif ( 'quote' === $d['type'] && ! in_array( $to, array( 'draft', 'sent', 'accepted', 'declined' ), true ) ) {
@@ -2116,7 +2146,7 @@ final class Soko_API {
 				soko_log( 'Refunded ' . soko_money( $amt ) . ' on ' . $d['number'], 'invoice', $d['number'] );
 				return array( 'message' => 'Refund of ' . soko_money( $amt ) . ' recorded.' );
 			case 'void':
-				return self::void_invoice( $d );
+				return self::void_invoice( $d, isset( $b['reason'] ) ? $b['reason'] : '' );
 			case 'duplicate':
 				if ( ! in_array( $d['type'], array( 'quote', 'invoice' ), true ) ) {
 					return new WP_Error( 'soko', 'Only quotations and invoices can be copied.', array( 'status' => 400 ) );

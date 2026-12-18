@@ -155,9 +155,15 @@ final class Soko_Portal {
 			return $inv;
 		}
 		$msg = 'Deposit invoice ' . $inv['number'] . ' issued.';
+		global $wpdb;
+		if ( (int) $q['job_id'] ) {
+			// The project already exists: the deposit invoice belongs to it, so its costs and profit show on the invoice.
+			$wpdb->update( soko_t( 'docs' ), array( 'job_id' => (int) $q['job_id'] ), array( 'id' => $inv['id'] ) );
+		}
 		if ( ! empty( $q['meta']['install'] ) && ! (int) $q['job_id'] ) {
-			global $wpdb;
 			$jid = self::job_for( $q );
+			$wpdb->update( soko_t( 'docs' ), array( 'job_id' => $jid ), array( 'id' => $inv['id'] ) );
+			$wpdb->query( $wpdb->prepare( 'UPDATE ' . soko_t( 'jobs' ) . ' SET doc_id = %d WHERE id = %d AND doc_id = 0', $inv['id'], $jid ) ); // phpcs:ignore
 			if ( empty( $q['meta']['accepted'] ) ) {
 				$wpdb->update( soko_t( 'docs' ), array( 'status' => 'accepted', 'updated' => soko_now() ), array( 'id' => $q['id'] ) );
 			}
@@ -183,7 +189,7 @@ final class Soko_Portal {
 		}
 		$meta = $q['meta'];
 		$c    = isset( $q['customer'] ) ? $q['customer'] : Soko_Ledger::customer( (int) $q['customer_id'] );
-		$wpdb->insert( soko_t( 'jobs' ), array( 'title' => 'Installation for ' . ( $c ? $c['name'] : 'customer' ), 'customer_id' => (int) $q['customer_id'], 'stage' => 'Survey', 'location' => $c ? trim( $c['address'] . ' ' . $c['county'] ) : '', 'kva' => ! empty( $meta['kva'] ) ? (float) $meta['kva'] : 0, 'size' => ! empty( $meta['kva'] ) ? soko_num( $meta['kva'] ) . ' kVA' : '', 'checklist' => '[]', 'created' => soko_now(), 'updated' => soko_now() ) );
+		$wpdb->insert( soko_t( 'jobs' ), array( 'title' => 'Installation for ' . ( $c ? $c['name'] : 'customer' ), 'customer_id' => (int) $q['customer_id'], 'stage' => 'Survey', 'location' => ! empty( $meta['location'] ) ? $meta['location'] : ( $c ? trim( $c['address'] . ' ' . $c['county'] ) : '' ), 'kva' => ! empty( $meta['kva'] ) ? (float) $meta['kva'] : 0, 'size' => ! empty( $meta['kva'] ) ? soko_num( $meta['kva'] ) . ' kVA' : '', 'checklist' => '[]', 'created' => soko_now(), 'updated' => soko_now() ) );
 		$jid = (int) $wpdb->insert_id;
 		$wpdb->update( soko_t( 'docs' ), array( 'job_id' => $jid ), array( 'id' => $q['id'] ) );
 		return $jid;

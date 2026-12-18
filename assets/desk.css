@@ -178,6 +178,9 @@ tbody tr.click{cursor:pointer}tbody tr.click:hover{background:var(--sky)}
 /* editor */
 .lines td{padding:6px}
 .lines input{min-height:38px}
+.lnx{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}.lnx input[data-lu]{width:150px;min-height:34px;font-size:13px}.lnx label{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--soft);white-space:nowrap}.lnx label input{min-height:0;width:auto}
+.sitechk{display:inline-flex;gap:6px;align-items:center}.sitechk input{width:18px;height:18px;min-height:0}.sitechk small{color:var(--soft);font-size:11.5px}
+.qpick{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:-6px 0 12px}.qpick .tiny{margin-right:4px}
 .lines td.q{width:84px}.lines td.p{width:130px}.lines td.a{width:120px;text-align:right;white-space:nowrap}
 .pickrow{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .pickrow>*{flex:1}

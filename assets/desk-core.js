@@ -178,6 +178,21 @@
   });
 
   /* ---------------- forms ---------------- */
+  /** Team picker: tick several people, or type names separated by commas. Saves one comma-separated value under name. */
+  K.teamPick = function (name, val, team) {
+    var cur = String(val || '').split(/\s*,\s*/).filter(Boolean), names = (team || []).map(function (t) { return String(t.name || '').trim(); }).filter(function (n, i, a) { return n && a.indexOf(n) === i; });
+    var on = cur.filter(function (n) { return names.some(function (x) { return x.toLowerCase() === n.toLowerCase(); }); });
+    var other = cur.filter(function (n) { return on.indexOf(n) < 0; });
+    return '<div class="f teampick" data-teampick><label>Team</label><input type="hidden" name="' + esc(name) + '" value="' + esc(cur.join(', ')) + '"><div class="chips">' + names.map(function (n) { var sel = on.some(function (x) { return x.toLowerCase() === n.toLowerCase(); }); return '<button type="button" class="chip' + (sel ? ' on' : '') + '" data-tm="' + esc(n) + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' + esc(n) + '</button>'; }).join('') + '</div><input data-tmo value="' + esc(other.join(', ')) + '" placeholder="' + (names.length ? 'Anyone else: type names, separated by commas' : 'Type names, separated by commas') + '" style="margin-top:8px"><span class="hint">Tick everyone going. Each person sees the job on their schedule.</span></div>';
+  };
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-teampick] [data-tm]'); if (!b) return; b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on') ? 'true' : 'false'); K.teamSync(b.closest('[data-teampick]')); });
+  document.addEventListener('input', function (e) { if (e.target.matches && e.target.matches('[data-teampick] [data-tmo]')) K.teamSync(e.target.closest('[data-teampick]')); });
+  K.teamSync = function (w) {
+    var picked = Array.prototype.map.call(w.querySelectorAll('[data-tm].on'), function (b) { return b.dataset.tm; });
+    var typed = (w.querySelector('[data-tmo]').value || '').split(/\s*,\s*/).map(function (x) { return x.trim(); }).filter(Boolean);
+    var all = picked.concat(typed).filter(function (n, i, a) { return a.map(function (x) { return x.toLowerCase(); }).indexOf(n.toLowerCase()) === i; });
+    w.querySelector('input[type=hidden]').value = all.join(', ');
+  };
   K.field = function (label, name, val, type, opts) {
     opts = opts || {};
     var id = 'f_' + name.replace(/\W/g, '_') + '_' + Math.random().toString(36).slice(2, 6), v = val == null ? '' : val, inp;

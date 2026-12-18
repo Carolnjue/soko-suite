@@ -341,6 +341,28 @@ final class Soko_Ops_PDF {
 		$pdf->Ln( 1 );
 		self::table( $pdf, array( 'Technicians', 'Job', 'Completed on', 'Status' ), array( array( $j['techs'] ? $j['techs'] : ( $paper ? ' ' : '' ), $label, $done ? $dt( $done ) : '', $state ) ), array( 48, 66, 30, 36 ), array( 'L', 'L', 'L', 'L' ) );
 
+		// What the client was promised on the quotation (not installation or transport), ticked on site by the team.
+		$fr = new WP_REST_Request( 'GET' );
+		$fr->set_url_params( array( 'id' => (int) $j['id'] ) );
+		$fl = Soko_Ops::file( $fr );
+		$fl = is_array( $fl ) ? $fl : array();
+		$sc = isset( $sh['site_check'] ) && is_array( $sh['site_check'] ) ? $sh['site_check'] : array();
+		$it = array();
+		foreach ( isset( $fl['planned'] ) ? (array) $fl['planned'] : array() as $pl ) {
+			$it[] = array( $pl['name'] . ( ! empty( $pl['unit'] ) && 'Lot' !== $pl['unit'] ? ' (' . $pl['unit'] . ')' : '' ), soko_num( $pl['qty'] ), isset( $sc[ $pl['key'] ] ) ? 'Yes, ' . strtok( (string) $sc[ $pl['key'] ]['by'], ' ' ) : '' );
+		}
+		if ( $it ) {
+			self::h( $pdf, 'Items delivered to site' );
+			// Two items to a row, so the card stays on one page.
+			$half = (int) ceil( count( $it ) / 2 );
+			$two  = array();
+			for ( $i = 0; $i < $half; $i++ ) {
+				$r2    = isset( $it[ $i + $half ] ) ? $it[ $i + $half ] : array( '', '', '' );
+				$two[] = array( $it[ $i ][0], $it[ $i ][1], $it[ $i ][2], $r2[0], $r2[1], $r2[2] );
+			}
+			self::table( $pdf, array( 'Item (as quoted)', 'Qty', 'On site', 'Item (as quoted)', 'Qty', 'On site' ), $two, array( 58, 10, 22, 58, 10, 22 ), array( 'L', 'R', 'L', 'L', 'R', 'L' ), 8 );
+		}
+
 		$block = function ( $title, $text, $lines ) use ( $pdf, $paper ) {
 			if ( '' === trim( (string) $text ) && ! $paper ) {
 				return;
@@ -350,7 +372,7 @@ final class Soko_Ops_PDF {
 				self::para( $pdf, $text );
 			} else {
 				self::rgb( $pdf, self::LINE, 'draw' );
-				for ( $i = 0; $i < ( self::$tight ? max( 1, $lines - 1 ) : $lines ); $i++ ) {
+				for ( $i = 0; $i < ( self::$tight ? max( 1, $lines - 2 ) : $lines ); $i++ ) {
 					$pdf->Ln( 6.2 );
 					$pdf->Line( 15, $pdf->GetY(), 195, $pdf->GetY() );
 				}
@@ -359,7 +381,9 @@ final class Soko_Ops_PDF {
 		};
 		$block( 'Site description', isset( $sh['site_desc'] ) ? $sh['site_desc'] : '', 2 );
 		$block( 'Job description and remarks', isset( $sh['work'] ) ? $sh['work'] : '', 4 );
-		$block( 'Solution', isset( $sh['solution'] ) ? $sh['solution'] : '', 2 );
+		if ( ! ( $it && self::$tight && '' === trim( (string) ( isset( $sh['solution'] ) ? $sh['solution'] : '' ) ) ) ) {
+			$block( 'Solution', isset( $sh['solution'] ) ? $sh['solution'] : '', 2 ); // an installation card with its items needs no blank "Solution" lines
+		}
 
 		$ser = isset( $sh['serials'] ) ? (array) $sh['serials'] : array();
 		$rd  = isset( $sh['readings'] ) ? (array) $sh['readings'] : array();
@@ -875,6 +899,14 @@ final class Soko_Ops_PDF {
 				$rows[] = array( $d['number'], 'quote' === $d['type'] ? 'Quotation' : 'Invoice', date_i18n( 'j M Y', strtotime( $d['date'] ) ), ucfirst( $d['status'] ), ( $d['currency'] && 'KES' !== $d['currency'] ? $d['currency'] . ' ' : '' ) . $m( $d['total'] ), 'invoice' === $d['type'] ? $m( $d['paid'] ) : '' );
 			}
 			self::table( $pdf, array( 'Number', 'Type', 'Date', 'Status', 'Total', 'Paid' ), $rows, array( 34, 26, 28, 30, 32, 30 ), array( 'L', 'L', 'L', 'L', 'R', 'R' ) );
+		}
+		if ( ! empty( $cost['compare_rows'] ) ) {
+			self::h( $pdf, 'Charged against cost, item by item' );
+			$rows = array();
+			foreach ( $cost['compare_rows'] as $r ) {
+				$rows[] = array( $r['item'] . ( ! empty( $r['parts'] ) ? ' (incl. ' . implode( ', ', array_slice( $r['parts'], 0, 4 ) ) . ( count( $r['parts'] ) > 4 ? '...' : '' ) . ')' : '' ) . ( ! empty( $r['extra'] ) ? ' (not on the quotation)' : '' ), $r['charged'] ? $m( $r['charged'] ) : '-', $r['actual'] ? $m( $r['actual'] ) : 'Not bought', $r['actual'] ? $m( $r['margin'] ) : '-' );
+			}
+			self::table( $pdf, array( 'Item', 'Charged', 'Actual cost', 'Margin' ), $rows, array( 96, 28, 28, 28 ), array( 'L', 'R', 'R', 'R' ) );
 		}
 		$held = Soko_Ops::held( (int) $j['id'] );
 		if ( $held ) {

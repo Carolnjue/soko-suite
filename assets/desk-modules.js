@@ -75,11 +75,12 @@
       var host = $('[data-list]', v);
       var states = t === 'invoice' ? [['', 'All'], ['owed', 'Owed to us'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Cancelled']] : t === 'quote' ? [['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['expired', 'Expired'], ['declined', 'Declined']] : t === 'web' ? [['', 'All'], ['awaiting_payment', 'Awaiting payment'], ['to_pack', 'To pack'], ['packed', 'Packed'], ['dispatched', 'Dispatched'], ['delivered', 'Delivered']] : [];
       var stOf = function (r) { return t === 'web' ? (r.fulfil || 'awaiting_payment') : r.state; };
-      var stCount = function (k) { return rows.filter(function (r) { var st = stOf(r); return !k || st === k || (k === 'owed' && ['unpaid', 'partial', 'overdue'].indexOf(st) > -1 && K.confirmed(r)); }).length; };
+      var hideVoid = function (st) { return t === 'invoice' && st === 'void'; };
+      var stCount = function (k) { return rows.filter(function (r) { var st = stOf(r); return (!k && !hideVoid(st)) || st === k || (k === 'owed' && ['unpaid', 'partial', 'overdue'].indexOf(st) > -1 && K.confirmed(r)); }).length; };
       var draw = function () {
         var list = rows.filter(function (r) {
           var st = t === 'web' ? (r.fulfil || 'awaiting_payment') : r.state;
-          return (!salesState.state || st === salesState.state || (salesState.state === 'owed' && ['unpaid', 'partial', 'overdue'].indexOf(st) > -1 && K.confirmed(r))) && K.qmatch(salesState.q, r.number + ' ' + (r.customer_name || '') + ' ' + (r.customer_phone || ''), r.customer_phone);
+          return ((!salesState.state && (!hideVoid(st) || salesState.q)) || st === salesState.state || (salesState.state === 'owed' && ['unpaid', 'partial', 'overdue'].indexOf(st) > -1 && K.confirmed(r))) && K.qmatch(salesState.q, r.number + ' ' + (r.customer_name || '') + ' ' + (r.customer_phone || ''), r.customer_phone);
         });
         var live = list.filter(function (r) { return r.state !== 'void' && r.status !== 'void' && (t !== 'invoice' || K.confirmed(r)); }), total = live.reduce(function (a, r) { return a + r.total; }, 0), bal = live.reduce(function (a, r) { return a + (r.type === 'invoice' ? r.balance : 0); }, 0);
         var cols = [{ k: 'number', label: t === 'receipt' ? 'Receipt' : t === 'quote' ? 'Quotation' : t === 'credit' ? 'Credit note' : 'Invoice', f: function (r) { return '<b class="mono">' + esc(r.number) + '</b>'; } }, { k: 'customer_name', label: 'Customer', f: function (r) { return esc(r.customer_name || '—') + '<div class="tiny">' + esc(K.phone(r.customer_phone)) + '</div>'; } }, { k: 'date', label: 'Date', f: function (r) { return K.ds(r.date); } }];
@@ -159,9 +160,10 @@
       var pays = (d.payments || []).length ? '<div class="box"><h3>Payments</h3>' + K.table([{ k: 'received', label: 'Date', f: function (p) { return K.ds(p.received); } }, { k: 'code', label: 'Code', f: function (p) { return '<span class="mono">' + esc(p.code) + '</span>'; } }, { k: 'method', label: 'Method', f: function (p) { return esc(K.method(p.method)); } }, { k: 'receipt', label: 'Receipt', f: function (p) { return esc(p.receipt || '') + (p.status === 'void' ? ' ' + K.badge('void', 'Cancelled') : p.status === 'pending' ? ' <span class="st">Waiting for the bank</span>' : ''); } }, { k: 'amount', label: 'Amount', n: 1, f: function (p) { return p.status === 'void' ? '<s class="mut">' + money(p.amount) + '</s>' : money(p.amount); } }], d.payments, { stack: false }) + '</div>' : '';
       var links = [];
       if (d.parent) links.push('From <a href="#" data-open="' + d.parent.id + '">' + esc(d.parent.number) + '</a>');
-      (d.children || []).forEach(function (ch) { links.push((ch.type === 'receipt' ? 'Receipt ' : ch.type === 'invoice' ? 'Invoice ' : '') + '<a href="#" data-open="' + ch.id + '">' + esc(ch.number) + '</a>' + (ch.status === 'void' ? ' (cancelled)' : '')); });
+      (d.children || []).forEach(function (ch) { links.push((ch.type === 'receipt' ? 'Receipt ' : ch.type === 'invoice' ? 'Invoice ' : '') + '<a href="#" data-open="' + ch.id + '">' + esc(ch.number) + '</a>' + (ch.type === 'receipt' ? ' ' + money(ch.total) : '') + (ch.status === 'void' ? ' (cancelled)' : (ch.type === 'receipt' && (K.can('reports') || K.can('settings')) ? ' <button class="btn sm" data-fixp="' + ch.id + '" data-fixn="' + esc(ch.number) + '" data-fixa="' + (+ch.total) + '">Correct this payment</button>' : ''))); });
       var stks = (d.stk || []).length ? '<p class="tiny">Last M-Pesa prompt: ' + esc(d.stk[0].status) + ' · ' + esc(d.stk[0].message) + '</p>' : '';
-      var body = '<div class="docv"><div class="dvh"><div><b>' + esc(d.number) + '</b><div>' + K.badge(d.state) + (d.source === 'web' ? ' <span class="st">Website</span>' : '') + '</div></div><div style="text-align:right"><div class="tiny">' + (isQ ? 'Valid to ' + K.d(d.due) : isInv ? 'Due ' + K.d(d.due) : K.d(d.date)) + '</div><b>' + money(isInv && d.balance > 0 && !isVoid ? d.balance : d.total) + '</b><div class="tiny">' + (isInv ? (isVoid ? 'cancelled · nothing to pay' : d.balance <= 0 ? 'paid in full' + (+d.paid > +d.total + 0.5 ? ' · ' + money(d.paid - d.total) + ' overpaid, held as customer credit' : '') : d.balance < d.total ? 'still to pay · ' + (+d.credited > 0 ? money(d.credited) + ' credited, ' + money(Math.max(0, d.total - d.balance - d.credited)) + ' paid' : money(d.total - d.balance) + ' paid') + ' of ' + money(d.total) : 'to pay') : 'total') + '</div></div></div>' +
+      var cxl = isVoid && d.meta && d.meta.cancel_reason ? '<div class="notice"><b>Cancelled</b>' + (d.meta.cancelled_by ? ' by ' + esc(d.meta.cancelled_by) : '') + (d.meta.cancelled_on ? ' on ' + K.d(String(d.meta.cancelled_on).slice(0, 10)) : '') + '. Reason: ' + esc(d.meta.cancel_reason) + '</div>' : '';
+      var body = cxl + '<div class="docv"><div class="dvh"><div><b>' + esc(d.number) + '</b><div>' + K.badge(d.state) + (d.source === 'web' ? ' <span class="st">Website</span>' : '') + '</div></div><div style="text-align:right"><div class="tiny">' + (isQ ? 'Valid to ' + K.d(d.due) : isInv ? 'Due ' + K.d(d.due) : K.d(d.date)) + '</div><b>' + money(isInv && d.balance > 0 && !isVoid ? d.balance : d.total) + '</b><div class="tiny">' + (isInv ? (isVoid ? 'cancelled · nothing to pay' : d.balance <= 0 ? 'paid in full' + (+d.paid > +d.total + 0.5 ? ' · ' + money(d.paid - d.total) + ' overpaid, held as customer credit' : '') : d.balance < d.total ? 'still to pay · ' + (+d.credited > 0 ? money(d.credited) + ' credited, ' + money(Math.max(0, d.total - d.balance - d.credited)) + ' paid' : money(d.total - d.balance) + ' paid') + ' of ' + money(d.total) : 'to pay') : 'total') + '</div></div></div>' +
         '<div style="padding:14px 16px"><dl class="kv"><dt>Customer</dt><dd><b>' + esc(c.name || '—') + '</b></dd><dt>Phone</dt><dd>' + esc(K.phone(c.phone)) + '</dd>' + (d.meta && d.meta.location ? '<dt>Location</dt><dd>' + esc(K.uniqParts(d.meta.location)) + '</dd>' : '') + (c.email ? '<dt>Email</dt><dd>' + esc(c.email) + '</dd>' : '') + (c.kra ? '<dt>KRA PIN</dt><dd>' + esc(c.kra) + '</dd>' : '') + '<dt>Date</dt><dd>' + K.d(d.date) + '</dd>' + (links.length ? '<dt>Linked</dt><dd>' + links.join(' · ') + '</dd>' : '') + '</dl></div>' +
         (isR ? '<dl class="kv" style="padding:0 16px 14px"><dt>Amount received</dt><dd><b>' + money(d.total) + '</b></dd><dt>Paid by</dt><dd>' + esc(K.method(d.meta && d.meta.method)) + (d.meta && d.meta.code ? ' · <span class="mono">' + esc(d.meta.code) + '</span>' : '') + '</dd><dt>For invoice</dt><dd>' + esc((d.meta && d.meta.invoice) || '—') + '</dd><dt>Balance remaining</dt><dd>' + money((d.meta && d.meta.balance) || 0) + '</dd>' + (d.meta && +d.meta.credit > 0 ? '<dt>Customer credit</dt><dd class="up">' + money(d.meta.credit) + '</dd>' : '') + '</dl>' :
         '<table><thead><tr><th>Item</th><th>Unit</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>' + d.lines.map(function (l) { var ia = isInv && !isVoid && acc && K.me.income_accounts ? '<div><select class="sm" data-ia="' + l.id + '" aria-label="Income account for ' + esc(l.description) + '">' + Object.keys(K.me.income_accounts).map(function (k) { return '<option value="' + k + '"' + (String(l.income_account || '4000') === k ? ' selected' : '') + '>' + esc(k + ' ' + K.me.income_accounts[k]) + '</option>'; }).join('') + '</select></div>' : ''; return '<tr><td>' + esc(l.description) + ia + '</td><td>' + esc(l.unit || '') + '</td><td class="n">' + K.num(l.qty) + '</td><td class="n">' + K.moneyx(l.price, 1) + '</td><td class="n">' + K.moneyx(l.qty * l.price, 1) + '</td></tr>'; }).join('') + '</tbody></table>') +
@@ -175,17 +177,21 @@
             var cs = f && f.costing; if (!cs) return;
             var pr = cs.purchase_rows || [], spent = cs.actual_cost || 0;
             pc('<h3>Project costs</h3><div class="kpis"><div class="kpi"><small>Agreed price (excl. VAT)</small><b>' + money(cs.agreed) + '</b></div><div class="kpi"><small>Costs so far</small><b>' + money(spent) + '</b><span class="tiny">' + pr.length + ' supplier item' + (pr.length === 1 ? '' : 's') + '</span></div><div class="kpi"><small>Profit so far</small><b class="' + (cs.actual_profit >= 0 ? 'up' : 'down') + '">' + money(cs.actual_profit) + '</b></div><div class="kpi"><small>Margin</small><b class="' + (cs.margin_pct >= (+K.me.settings.margin_alert || 15) ? 'up' : 'down') + '">' + (Math.round(cs.margin_pct * 10) / 10) + '%</b></div></div>' +
-              '<p class="tiny">Received KES ' + K.num(d.paid || 0) + ' · balance KES ' + K.num(Math.max(0, d.balance || 0)) + '. <a href="#" data-opj>Open the project</a> for every purchase, expense and labour cost.</p>');
+              '<p class="tiny">Received KES ' + K.num(d.paid || 0) + ' · balance KES ' + K.num(Math.max(0, d.balance || 0)) + '. <a href="#" data-opj>Open the project</a> for every purchase, expense and labour cost.</p>' + (K.can('purchases') ? '<button class="btn sun sm" data-ordp>' + ic(I.plus) + 'Order materials for this project</button>' : ''));
+            var op = document.querySelector('.drawer [data-ordp]'); if (op) op.onclick = function () { K.orderForProject({ job: d.job_id, rows: cs.compare_rows || [], label: (c.name ? c.name + ' · ' : '') + d.number, done: function () { K.openDoc(d.id); } }); };
             var oj = document.querySelector('[data-opj]'); if (oj) oj.onclick = function (e) { e.preventDefault(); K.openJob = d.job_id; K.closeDrawer(); if (location.hash === '#jobs') K.route(); else location.hash = '#jobs'; };
           }).catch(function () {});
         } else {
-          pc('<h3>Project costs</h3><p class="tiny" style="margin:0">No costs recorded for this invoice yet. When ordering from a supplier, choose <b>' + esc((c.name || 'this client') + ' · ' + d.number) + '</b> under <b>For</b>, and its profit and margin appear here.</p>');
+          pc('<h3>Project costs</h3><p class="tiny" style="margin:0">No costs recorded for this invoice yet. When ordering from a supplier, choose <b>' + esc((c.name || 'this client') + ' · ' + d.number) + '</b> under <b>For</b>, and its profit and margin appear here.</p>' + (K.can('purchases') ? '<button class="btn sun sm" data-ordp>' + ic(I.plus) + 'Order materials for this project</button>' : ''));
+          var op2 = document.querySelector('.drawer [data-ordp]'); if (op2) op2.onclick = function () { K.orderForProject({ doc: d, done: function () { K.openDoc(d.id); } }); };
         }
       }
       var act = function (a, extra) {
         return K.api('docs/' + d.id + '/action', { body: Object.assign({ action: a }, extra || {}) }).then(function (r) { K.dirty = true; if (r.message) K.toast(r.message); if (r.job_id) { K.openJob = r.job_id; K.dirty = false; K.closeDrawer(); if (location.hash === '#jobs') K.route(); else location.hash = '#jobs'; } return r; });
       };
       $$('[data-open]', dr).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); K.openDoc(+a.dataset.open); }; });
+      // A payment typed wrong (amount, method or code): cancel that receipt and enter it again, without touching the invoice.
+      $$('[data-fixp]', dr).forEach(function (b) { b.onclick = function (e) { e.preventDefault(); K.confirm('Correct payment ' + esc(b.dataset.fixn) + ' of <b>' + money(+b.dataset.fixa) + '</b>? It is cancelled and kept on record, then you enter the right amount, method and code.', 'Correct it').then(function (y) { if (!y) return; K.api('docs/' + b.dataset.fixp + '/action', { body: { action: 'status', status: 'void' } }).then(function () { K.dirty = true; return K.api('docs/' + d.id); }).then(function (fresh) { K.openDoc(d.id); K.recordPayment(fresh); }).catch(K.fail); }); }; });
       $$('[data-ia]', dr).forEach(function (sel) { sel.onchange = function () { K.api('lines/' + sel.dataset.ia + '/account', { body: { account: sel.value } }).then(function (r) { K.toast(r.message); }).catch(function (e) { K.fail(e); K.openDoc(d.id); }); }; });
       $$('[data-ff]', dr).forEach(function (b) { b.onclick = function () {
         var go = function (cf) { (b.dataset.ff === 'delivered' ? act('deliver') : act('fulfil', { fulfil: b.dataset.ff, confirm: cf ? 1 : 0 })).then(function () { K.openDoc(d.id); K.refreshBadges(); }).catch(function (e) { if (e.code === 'soko_confirm') { K.confirm(esc(e.message), 'Continue').then(function (y) { if (y) go(1); }); return; } K.fail(e); }); };
@@ -202,6 +208,9 @@
           if (a === 'dup') return K.confirm('Create a new ' + (d.type === 'quote' ? 'quotation' : 'invoice') + ' dated today with the same customer and items?' + (d.type === 'invoice' ? ' It counts as a sale straight away; you can edit it before sending.' : ''), 'Create copy').then(function (y) { if (!y) return; return act('duplicate').then(function (r) { if (/^#sales\/\d+/.test(location.hash)) history.replaceState(null, '', '#sales/' + r.doc.id); K.openDoc(r.doc.id); }); }).catch(K.fail);
           if (a === 'deposit') {
             var dm = K.modal('Deposit received on ' + esc(d.number), '<p class="sub">An invoice is issued for the deposit now. The deposit is held as income received in advance until the balance invoice is issued at completion.</p><div class="grid2">' + K.field('Amount received' + (d.currency === 'USD' ? ' (USD)' : ''), 'amount', d.advance || '', 'number', { min: 0 }) + K.field('Date received', 'date', K.today(), 'date') + '</div><div class="grid2">' + K.field('Paid by', 'method', 'mpesa', 'select', { options: K.withBanks([['mpesa', 'M-Pesa'], ['bank', 'Bank transfer'], ['cash', 'Cash'], ['cheque', 'Cheque'], ['', 'Not paid yet: just issue the invoice']]) }) + K.field('Transaction code', 'code', '', 'text') + '</div>' + (d.currency === 'USD' ? K.field('Rate on the day (KES per USD)', 'rate', (K.me.settings || {}).usd_rate || d.rate, 'number', { step: '0.0001' }) : ''), '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go>Issue deposit invoice</button>');
+            var dms = $('[name=method]', dm), dmc = $('[name=code]', dm), dml = dmc && dmc.closest('.f') && $('label', dmc.closest('.f'));
+            var dmlab = function () { var v = dms.value; if (dml) dml.textContent = v === 'cash' ? 'Receipt or reference (optional)' : v === 'cheque' ? 'Cheque number' : v === '' ? 'Reference (not needed)' : v === 'bank' || /^\d{4}$/.test(v) ? 'Bank reference' : 'M-Pesa transaction code'; if (dmc) { dmc.placeholder = v === 'cash' ? 'Leave blank for cash' : v === 'mpesa' ? 'e.g. TKR4H2LQ9P' : ''; dmc.disabled = v === ''; } };
+            if (dms) { dms.addEventListener('change', dmlab); dmlab(); }
             $('[data-go]', dm).onclick = function () { K.api('docs/' + d.id + '/deposit', { body: K.read(dm) }).then(function (r) { K.closeModal(); K.toast(r.message); K.openDoc(r.doc.id); }).catch(K.fail); };
             return;
           }
@@ -227,7 +236,7 @@
             return;
           }
           if (a === 'pay') return K.recordPayment(d);
-          if (a === 'void') return K.confirm('Cancel ' + esc(d.number) + '? It stays on record as cancelled.', 'Cancel invoice', true).then(function (y) { if (y) act('void').then(function () { K.openDoc(d.id); K.route(); }).catch(K.fail); });
+          if (a === 'void') { var vm = K.modal('Cancel ' + esc(d.number), '<p class="sub">It stays on record, marked cancelled, with the reason below. Cancelled invoices are never deleted, so the numbers run without gaps for KRA and audit.</p>' + K.field('Reason for cancelling', 'reason', '', 'text', { ph: 'e.g. Wrong customer, amount typed wrong, client changed the order' }), '<button class="btn" data-mx>Keep it</button><button class="btn danger" data-go>Cancel invoice</button>'); var vr = $('[name=reason]', vm); if (vr) vr.focus(); $('[data-go]', vm).onclick = function () { var why = (vr.value || '').trim(); if (why.length < 3) { K.toast('Say why it is being cancelled.', true); vr.focus(); return; } this.disabled = true; var bt = this; act('void', { reason: why }).then(function () { K.closeModal(); K.openDoc(d.id); K.route(); }).catch(function (e) { bt.disabled = false; K.fail(e); }); }; return; }
           if (a === 'decline') return act('status', { status: 'declined' }).then(function () { K.openDoc(d.id); }).catch(K.fail);
           if (a === 'deliver') return act('deliver').then(function () { K.openDoc(d.id); }).catch(K.fail);
           if (a === 'job') return act('job').catch(K.fail);
@@ -279,13 +288,14 @@
     Promise.all([K.products(), K.api('customers'), K.docPeople ? Promise.resolve(K.docPeople) : K.api('team/doc-people').catch(function () { return []; })]).then(function (res) {
       var prods = res[0], custs = res[1]; K.docPeople = res[2];
       if (!doc && forCust) forCust = custs.filter(function (x) { return +x.id === +forCust.id; })[0] || forCust;
-      var lines = doc ? doc.lines.map(function (l) { return { product_id: l.product_id, description: l.description, qty: l.qty, price: l.price }; }) : [];
+      var lines = doc ? doc.lines.map(function (l) { return { product_id: l.product_id, description: l.description, qty: l.qty, price: l.price, unit: l.unit || '' }; }) : [];
       var cust = doc && doc.customer ? doc.customer : (forCust || null);
       var title = (isEdit ? 'Edit ' : 'New ') + (type === 'quote' ? 'quotation' : 'invoice') + (isEdit ? ' ' + esc(doc.number) : '');
       var body = '<div class="grid2"><div class="f custpick"><label>Customer</label><input placeholder="Search by name or phone, or type a new name" data-cs autocomplete="off" value="' + esc(cust ? cust.name : '') + '"><div class="dd" hidden data-cd></div></div><div class="f"><label>Phone</label><input data-cp inputmode="tel" value="' + esc(cust ? K.phone(cust.phone) : '') + '" placeholder="07XX XXX XXX"></div></div>' +
         '<div class="grid2">' + K.field('Email', 'email', cust ? cust.email : '', 'email') + K.field('KRA PIN', 'kra', cust ? cust.kra : '', 'text') + '</div>' + K.field('Location', 'location', (doc && doc.meta && doc.meta.location) || (cust ? K.place(cust) : ''), 'text', { ph: 'e.g. Kitengela, Kajiado County', hint: (type === 'quote' ? 'Site or delivery address, shown on the quotation.' : 'Site or delivery address, shown on the invoice.') }) + '<div class="grid2">' + K.field(type === 'quote' ? 'Quotation date' : 'Invoice date', 'date', doc && doc.date ? doc.date : K.today(), 'date') + K.field(type === 'quote' ? 'Valid until' : 'Due date', 'due', doc ? doc.due : K.add(K.today(), +(type === 'quote' ? K.me.settings.quote_valid : K.me.settings.invoice_due)), 'date') + '</div>' +
+        (type === 'quote' ? '<div class="qpick" data-vq><span class="tiny">Valid for</span>' + [7, 14, 30].map(function (n) { return '<button type="button" class="btn sm" data-vd="' + n + '">' + n + ' days</button>'; }).join('') + '</div>' : '') +
         '<div class="grid2">' + K.field('Currency', 'currency', doc && doc.currency ? doc.currency : 'KES', 'select', { options: [['KES', 'Kenya shillings (KES)'], ['USD', 'US dollars (USD)']], hint: 'USD documents show the I&M USD account and SWIFT code.' }) + '<div data-ratebox' + (doc && doc.currency === 'USD' ? '' : ' hidden') + '>' + K.field('Rate (KES per USD)', 'rate', doc && doc.currency === 'USD' ? doc.rate : ((K.me.settings || {}).usd_rate || ''), 'number', { step: '0.0001', min: 0, hint: 'Used for the accounts. Prices below are in USD.' }) + '</div></div>' +
-        '<div class="scroll"><table class="lines"><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th><th></th></tr></thead><tbody data-ls></tbody></table></div>' +
+        '<div class="scroll"><table class="lines"><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th><th></th></tr></thead><tbody data-ls></tbody></table></div><datalist id="doc-units">' + ['Pcs', 'Sheets', 'Metres', 'Rolls', 'Sets', 'Pairs', 'Lot', 'Days', 'Trips', 'Hours'].map(function (u) { return '<option value="' + u + '">'; }).join('') + '</datalist>' +
         '<div class="pickrow"><div class="custpick"><input placeholder="Add a product: type to search" data-ps autocomplete="off"><div class="dd" hidden data-pd></div></div><button class="btn" data-addc>' + ic(I.plus) + 'Custom line</button><button class="btn" data-addi>' + ic(I.plus) + 'Installation</button></div>' +
         (function () {
           var pm = (doc && doc.meta) || {}, st = K.me.settings || {}, off = K.can('reports'), adv = pm.advance || {};
@@ -293,7 +303,7 @@
           var people = (K.docPeople || []).map(function (p) { return [p.id, p.name]; });
           var pb = pm.prepared_by || '';
           return '<details class="projbox"' + (open ? ' open' : '') + '><summary>Project, deposit and terms</summary><div class="grid3">' +
-            K.field('Project type', 'project_type', pm.project_type || '', 'text', { ph: 'e.g. Solar backup, CCTV, Starlink' }) + K.field('Requirements', 'requirements', pm.requirements || '', 'text', { ph: 'e.g. 5 kW backup for the whole house' }) + K.field('Site condition', 'site_condition', pm.site_condition || '', 'text', { ph: 'e.g. New site, iron sheet roof' }) + '</div>' +
+            K.field('Project type', 'project_type', pm.project_type || '', 'text', { ph: 'e.g. Solar backup, CCTV, Starlink' }) + K.field('Requirements', 'requirements', pm.requirements || '', 'text', { ph: 'e.g. 5 kW backup for the whole house' }) + K.field('Site condition', 'site_condition', pm.site_condition || '', 'text', { ph: 'Pick or type', list: 'site-conds', hint: 'Pick from the list or type your own.' }) + '</div><datalist id="site-conds">' + ['New site, iron sheet roof', 'New site, tiled roof', 'New site, concrete slab roof', 'New site, ground mount', 'Existing system, upgrade', 'Existing system, repair or replacement', 'Off-grid site, no KPLC'].map(function (x) { return '<option value="' + x + '">'; }).join('') + '</datalist>' +
             '<div class="grid3">' + K.field('System size (kVA)', 'kva', pm.kva || '', 'number', { step: '0.1', min: 0, hint: 'Used to set the workmanship warranty.' }) + K.field('Needs installation', 'install', pm.install === undefined ? (pm.kva || (pm.advance && pm.advance.value) ? 1 : 0) : pm.install, 'toggle', { hint: 'When the customer accepts, a job and a deposit request are created.' }) + (function () { var tiers = (st.warranty_tiers || []).map(function (t) { return t.label; }), cur = pm.workmanship || 'auto', opts2 = [['auto', 'From the system size']].concat(['1 month', '3 months', '6 months', '1 year', '2 years', '5 years'].concat(tiers).filter(function (x, i, a) { return a.indexOf(x) === i; }).map(function (x) { return [x, x]; })).concat([['none', 'None']]); if (cur !== 'auto' && cur !== 'none' && !opts2.some(function (o) { return o[0] === cur; })) opts2.push([cur, cur]); return K.field('Workmanship warranty', 'workmanship', cur, 'select', { options: opts2, hint: 'Printed on the documents, the installation page and the warranty card.' }); })() + '</div>' +
             '<div class="grid3">' + K.field('Deposit', 'advance_type', adv.type || '', 'select', { options: [['', 'Standard deposit (' + (+st.deposit_percent || 60) + '%)'], ['percent', 'Other percentage'], ['amount', 'Fixed amount']] }) + K.field('Deposit % or amount', 'advance', adv.value || '', 'number') +
             (people.length ? K.field('Prepared by', 'prepared_by', people.some(function (p) { return +p[0] === +pb; }) ? pb : '', 'select', { options: [['', 'Company only (no name)']].concat(people) }) : '<div class="f"><label>Prepared by</label><p class="tiny">Add the names allowed on documents in Settings.</p></div>') + '</div>' +
@@ -304,12 +314,13 @@
         K.field('Notes on the ' + (type === 'quote' ? 'quotation' : 'invoice'), 'notes', doc ? doc.notes : '', 'textarea', { ph: 'Scope, delivery terms' }) +
         '<div class="totbar"><span class="tiny" data-vat></span><span>Total <b data-tot>' + money(0) + '</b></span></div>';
       var m = K.modal(title, body, '<button class="btn" data-mx>Cancel</button><button class="btn" data-save="0">' + (type === 'quote' && !isEdit ? 'Save as draft' : 'Save') + '</button><button class="btn sun" data-save="1">Save and email</button>', true);
+      var vq = $('[data-vq]', m); if (vq) vq.addEventListener('click', function (e) { var b = e.target.closest('[data-vd]'); if (!b) return; var dt = $('[name=date]', m), du = $('[name=due]', m); if (du) du.value = K.add((dt && dt.value) || K.today(), +b.dataset.vd); });
       var csel = $('[name=currency]', m), rbox = $('[data-ratebox]', m);
       if (csel && rbox) csel.addEventListener('change', function () { rbox.hidden = csel.value !== 'USD'; });
       if (type === 'invoice' && !K.can('reports')) { var ddue = $('[name=due]', m); if (ddue) { ddue.readOnly = true; ddue.title = 'The owner, manager or accountant sets due dates.'; } }
       var ls = $('[data-ls]', m);
       var draw = function () {
-        ls.innerHTML = lines.length ? lines.map(function (l, i) { return '<tr><td class="d"><input value="' + esc(l.description) + '" data-ld="' + i + '" placeholder="Item description" aria-label="Item"></td><td class="q"><input type="number" min="0" step="any" value="' + l.qty + '" data-lq="' + i + '" aria-label="Quantity" placeholder="Qty"></td><td class="p"><input type="number" min="0" step="any" value="' + l.price + '" data-lp="' + i + '" aria-label="Unit price" placeholder="Price"></td><td class="a" data-la="' + i + '">' + K.moneyx(l.qty * l.price, 1) + '</td><td><button class="btn ghost sm" data-lx="' + i + '" aria-label="Remove">' + ic(I.x) + '</button></td></tr>'; }).join('') : '<tr><td colspan="5" class="tiny" style="padding:16px">Add products below. Prices fill in from your catalogue and can be changed.</td></tr>';
+        ls.innerHTML = lines.length ? lines.map(function (l, i) { return '<tr><td class="d"><input value="' + esc(l.description) + '" data-ld="' + i + '" placeholder="Item description" aria-label="Item">' + (+l.product_id ? '' : '<div class="lnx"><input list="doc-units" value="' + esc(l.unit || '') + '" data-lu="' + i + '" placeholder="Unit (pcs, sheets, metres)" aria-label="Unit"><label><input type="checkbox" data-lsv="' + i + '"' + (l.save ? ' checked' : '') + '> Save to products for next time</label></div>') + '</td><td class="q"><input type="number" min="0" step="any" value="' + l.qty + '" data-lq="' + i + '" aria-label="Quantity" placeholder="Qty"></td><td class="p"><input type="number" min="0" step="any" value="' + l.price + '" data-lp="' + i + '" aria-label="Unit price" placeholder="Price"></td><td class="a" data-la="' + i + '">' + K.moneyx(l.qty * l.price, 1) + '</td><td><button class="btn ghost sm" data-lx="' + i + '" aria-label="Remove">' + ic(I.x) + '</button></td></tr>'; }).join('') : '<tr><td colspan="5" class="tiny" style="padding:16px">Add products below. Prices fill in from your catalogue and can be changed.</td></tr>';
         sum();
       };
       var sum = function () {
@@ -324,8 +335,11 @@
         if ((i = x.dataset.ld) != null) lines[i].description = x.value;
         if ((i = x.dataset.lq) != null) lines[i].qty = +x.value || 0;
         if ((i = x.dataset.lp) != null) lines[i].price = +x.value || 0;
+        if ((i = x.dataset.lu) != null) lines[i].unit = x.value;
+        if ((i = x.dataset.lsv) != null) lines[i].save = x.checked ? 1 : 0;
         sum();
       });
+      ls.addEventListener('change', function (e) { var i = e.target.dataset.lsv; if (i != null) lines[i].save = e.target.checked ? 1 : 0; });
       ls.addEventListener('click', function (e) { var b = e.target.closest('[data-lx]'); if (b) { lines.splice(+b.dataset.lx, 1); draw(); } });
       var ps = $('[data-ps]', m), pd = $('[data-pd]', m);
       var pdraw = function () {
@@ -378,6 +392,7 @@
           if (cust && +cust.id && (f.email !== (cust.email || '') || f.kra !== (cust.kra || ''))) K.api('customers/' + cust.id, { body: { email: f.email, kra: f.kra } });
           b.disabled = true;
           K.api(isEdit ? 'docs/' + doc.id : 'docs', { body: payload }).then(function (r) {
+            if (lns.some(function (l) { return l.save; })) K.products(true);
             K.closeModal(); if (onSaved) onSaved(r); var mt = (isEdit ? 'Saved ' : 'Created ') + r.number; if (r._mail === 'sent') K.toast(mt + ' and emailed to ' + r.customer.email + '.'); else if (r._mail === 'noemail') K.toast(mt + '. Not emailed: add the customer\'s email address, or share it by WhatsApp.', true); else if (r._mail === 'failed') K.toast(mt + '. The email could not be sent; it stays as a draft. Share it by WhatsApp instead.', true); else K.toast(mt + '.');
             salesState.tab = type; if (K.mod === 'sales') K.route(); K.openDoc(r.id);
           }).catch(function (e) { b.disabled = false; K.fail(e); });
@@ -611,7 +626,7 @@
       var m = K.modal(j.id ? esc(j.customer || j.title) : 'New installation job',
         '<div class="grid2">' + (K.can('crm') || K.can('sales') ? K.field('Customer', 'customer_id', j.customer_id || '', 'select', { options: [['', 'Choose a customer']].concat(custs.map(function (c) { return [c.id, c.name]; })) }) : '<div class="f"><span class="flabel">Customer</span><p>' + esc(j.customer || 'No customer on this job') + (j.phone ? ' · <a href="tel:+' + esc(j.phone) + '">' + esc(K.phone(j.phone)) + '</a>' : '') + '</p><input type="hidden" name="customer_id" value="' + esc(j.customer_id || '') + '"></div>') + K.field('Work', 'title', j.title, 'text', { ph: 'e.g. 5 kW hybrid install' }) + '</div>' +
         '<div class="grid3">' + K.field('Stage', 'stage', j.stage, 'select', { options: opts(stages) }) + K.field('Date', 'date', j.date || '', 'date') + K.field('System size', 'size', j.size, 'text', { ph: 'e.g. 5 kW · 10 kWh' }) + '</div>' +
-        '<div class="grid2">' + (K.can('crm') || K.can('sales') ? K.field('Team', 'techs', j.techs, 'text', { list: 'teamlist', ph: 'Who is going' }) : '<div class="f"><span class="flabel">Team</span><p>' + esc(j.techs || 'Not set yet') + '</p></div>') + K.field('Location', 'location', j.location, 'text') + '</div><datalist id="teamlist">' + team.map(function (t) { return '<option value="' + esc(t.name) + '">'; }).join('') + '</datalist>' +
+        '<div class="grid2">' + (K.can('crm') || K.can('sales') ? K.teamPick('techs', j.techs, team) : '<div class="f"><span class="flabel">Team</span><p>' + esc(j.techs || 'Not set yet') + '</p></div>') + K.field('Location', 'location', j.location, 'text') + '</div><datalist id="teamlist">' + team.map(function (t) { return '<option value="' + esc(t.name) + '">'; }).join('') + '</datalist>' +
         '<div class="flabel">Checklist</div><div data-cl>' + checklist.map(function (c) { return '<label class="tog"><span>' + esc(c) + '</span><input type="checkbox" class="sw" data-ck="' + esc(c) + '"' + (done.indexOf(c) > -1 ? ' checked' : '') + '></label>'; }).join('') + '</div>' +
         K.field('Notes', 'notes', j.notes, 'textarea') + (j.doc_number ? '<p class="tiny">Linked invoice: <a href="#" data-jdoc="' + j.doc_id + '">' + esc(j.doc_number) + '</a></p>' : '') + (j.id ? '<div data-jtr></div>' : ''),
         (j.id && (K.can('reports') || K.can('settings')) ? '<button class="btn danger" data-del>Delete</button>' : '') + (j.id && K.jobFile ? '<button class="btn" data-jf>Job file</button>' : '') + (j.phone ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(j.phone) + '">' + ic(I.wa) + 'WhatsApp customer</a>' : '') + '<button class="btn" data-mx>Cancel</button><button class="btn" data-sch>Save and add to schedule</button><button class="btn pri" data-s>Save</button>', true);
@@ -818,51 +833,76 @@
       $$('[data-row]', v).filter(function (tr) { return inBox(tr, 'Suppliers'); }).forEach(function (tr) { tr.onclick = function () { K.editSupplier(sup.filter(function (s) { return s.id == tr.dataset.row; })[0]); }; });
       $$('[data-row]', v).filter(function (tr) { return inBox(tr, 'Purchase orders'); }).forEach(function (tr) { tr.addEventListener('click', function (e) { if (e.target.closest('button')) return; var po = pos.filter(function (p) { return p.id == tr.dataset.row; })[0]; if (po) K.openPO(po); }); });
       $$('[data-rc]', v).forEach(function (b) { b.onclick = function () { var po = pos.filter(function (p) { return p.id == b.dataset.rc; })[0]; var m = K.modal('Receive ' + esc(po.number), '<p>Enter what arrived. Anything still to come moves to a new order.</p><table class="lines"><thead><tr><th>Item</th><th class="n">Ordered</th><th class="n">Arrived</th><th class="n">Of these, broken</th></tr></thead><tbody>' + (po.items || []).map(function (l, i) { return '<tr><td>' + esc(l.name) + '</td><td class="n">' + K.num(l.qty) + '</td><td class="n"><input type="number" min="0" max="' + (+l.qty) + '" step="any" value="' + (+l.qty) + '" data-rq="' + i + '" style="width:90px" aria-label="Arrived: ' + esc(l.name) + '"></td><td class="n"><input type="number" min="0" step="any" value="" placeholder="0" data-rd="' + i + '" style="width:80px" aria-label="Broken: ' + esc(l.name) + '"></td></tr>'; }).join('') + '</tbody></table><div data-dmg hidden>' + K.field('What is wrong with the broken items?', 'damage_note', '', 'text', { ph: 'e.g. 2 panels with cracked glass' }) + '<div class="f"><span class="flabel">Photo of the damage</span><button class="btn sm" type="button" data-dph>Add photo</button> <small class="tiny" data-dphl></small></div><p class="tiny">Broken items are not added to stock, stay owed by the supplier, and a debit note is prepared for them.</p></div><p class="tiny">Already paid to the supplier: <b>' + money(po.paid || 0) + '</b> of ' + money(po.total) + '. Still to pay: <b>' + money(Math.max(0, po.total - (po.paid || 0))) + '</b>.</p><div class="grid2">' + K.field('Pay the supplier now (optional)', 'pay_now', '', 'number', { hint: 'Leave blank if you will pay later.' }) + K.field('Paid from', 'method', 'bank', 'select', { options: K.withBanks([['bank', 'Bank transfer'], ['mpesa', 'M-Pesa'], ['cash', 'Cash'], ['cheque', 'Cheque']]) }) + '</div><div class="grid2">' + K.field('Date received', 'date', K.today(), 'date', { hint: 'Cost prices become the average of stock on hand and this order.' }) + K.field('Supplier invoice number', 'supplier_inv', '', 'text', { hint: 'For the VAT return' }) + '</div>', '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Receive into stock</button>'); var dmgBox = $('[data-dmg]', m), dphoto = ''; $$('[data-rd]', m).forEach(function (i) { i.oninput = function () { dmgBox.hidden = !$$('[data-rd]', m).some(function (x) { return +x.value > 0; }); }; }); $('[data-dph]', m).onclick = function () { K.pickImage().then(function (u) { if (u) { dphoto = u; $('[data-dphl]', m).textContent = 'Photo added'; } }); }; $('[data-go]', m).onclick = function () { var rb = K.read(m); rb.qty = {}; rb.damaged = {}; rb.damage_photo = dphoto; $$('[data-rq]', m).forEach(function (i) { rb.qty[i.dataset.rq] = i.value; }); $$('[data-rd]', m).forEach(function (i) { if (+i.value > 0) rb.damaged[i.dataset.rd] = +i.value; }); K.api('purchases/' + po.id + '/receive', { body: rb }).then(function (r) { K.closeModal(); K.toast(r.message); productsCache = null; K.route(); }).catch(K.fail); }; }; });
-      $('[data-np]', v).onclick = function () {
-        if (!sup.length) { K.toast('Add a supplier first.', true); return; }
-        Promise.all([K.products(), K.forTargets(), K.api('sprices').catch(function () { return []; })]).then(function (pr) {
-          var ps = pr[0], tg = pr[1] || [], sp = pr[2] || [];
-          var goods = ps.filter(function (p) { return p.kind === 'product'; });
-          var blank = function () { return { product_id: '', name: '', qty: 1, cost: '', 'for': '', typed: false }; };
-          var lines = [blank()];
-          var lastPrice = function (sid, pid, name) { var r = sp.filter(function (x) { return +x.supplier_id === +sid && (pid ? +x.product_id === +pid : String(x.item || '').toLowerCase() === String(name || '').toLowerCase()); })[0]; return r ? r.price : ''; };
-          var typedNames = sp.filter(function (x) { return !+x.product_id && x.item; }).map(function (x) { return x.item; }).filter(function (n, i, a) { return a.indexOf(n) === i; });
-          var m = K.modal('New purchase order', K.field('Supplier', 'supplier_id', sup[0].id, 'select', { options: sup.map(function (s) { return [s.id, s.name]; }) }) + '<div class="grid2">' + K.field('Order date', 'date', K.today(), 'date') + K.field('Expected', 'expected', '', 'date') + '</div>' +
-            '<div class="f"><label>For</label>' + K.forSelect('for', '', tg, 'Stock (not for a project)') + '<span class="hint">Choose the client\'s invoice or project these items are for; their cost counts against its profit. You can change it for each item below.</span></div>' +
-            '<datalist id="po-typed">' + typedNames.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
-            '<div data-pl></div><button class="btn sm" data-al>' + ic(I.plus) + 'Add line</button>' + K.field('Prices include VAT', 'vat_included', 1, 'toggle') + K.field('Notes', 'notes', '', 'textarea') + '<div class="totbar"><span></span><span>Total <b data-pt>' + money(0) + '</b></span></div>', '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-s>Create order</button>', true);
-          var sid = function () { return ($('[name=supplier_id]', m) || {}).value; };
-          var total = function () { return lines.reduce(function (a, l) { return a + (+l.qty || 0) * (+l.cost || 0); }, 0); };
-          var draw = function () {
-            $('[data-pl]', m).innerHTML = lines.map(function (l, i) {
-              var item = l.typed
-                ? '<div class="f"><label>Item</label><input data-ln="' + i + '" list="po-typed" value="' + esc(l.name) + '" placeholder="e.g. Block board 3/4"><label class="tiny" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-lsave="' + i + '"' + (l.save ? ' checked' : '') + '> Save to products for next time</label></div>'
-                : '<div class="f"><label>Item</label><select data-lp="' + i + '"><option value="">Choose</option><option value="__typed">+ Type an item not in the list</option>' + goods.map(function (p) { return '<option value="' + p.id + '"' + (+l.product_id === +p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></div>';
-              return '<div class="poline" style="border:1px solid var(--line,#e3e7ef);border-radius:10px;padding:10px;margin-bottom:8px"><div class="grid3" style="grid-template-columns:minmax(0,2fr) 80px 120px 36px;align-items:end">' + item +
-                '<div class="f"><label>Qty</label><input type="number" min="0" step="any" value="' + l.qty + '" data-lq="' + i + '"></div><div class="f"><label>Unit cost</label><input type="number" min="0" step="any" value="' + l.cost + '" data-lc="' + i + '"></div><button class="btn ghost sm" data-lx="' + i + '" aria-label="Remove line">' + ic(I.x) + '</button></div>' +
-                '<div class="f" style="margin:6px 0 0"><label class="tiny">This item is for</label>' + K.forSelect('', l['for'], tg, 'Same as the order', 'data-lf="' + i + '"') + '</div></div>';
-            }).join('');
-            $('[data-pt]', m).textContent = money(total());
-          };
-          draw();
-          m.addEventListener('change', function (e) {
-            var t = e.target;
-            if (t.dataset.lp != null) { var k = +t.dataset.lp; if (t.value === '__typed') { lines[k].typed = true; lines[k].product_id = ''; draw(); var inp = $('[data-ln="' + k + '"]', m); if (inp) inp.focus(); return; } lines[k].product_id = t.value; var p = goods.filter(function (x) { return +x.id === +t.value; })[0]; if (p && !lines[k].cost) lines[k].cost = lastPrice(sid(), p.id) || p.cost || ''; draw(); }
-            if (t.dataset.lf != null) lines[+t.dataset.lf]['for'] = t.value;
-            if (t.dataset.lsave != null) lines[+t.dataset.lsave].save = t.checked;
-            if (t.dataset.ln != null) { var k2 = +t.dataset.ln; lines[k2].name = t.value; if (!lines[k2].cost) { var lp = lastPrice(sid(), 0, t.value); if (lp) { lines[k2].cost = lp; var ci = $('[data-lc="' + k2 + '"]', m); if (ci) ci.value = lp; $('[data-pt]', m).textContent = money(total()); } } }
-          });
-          m.addEventListener('input', function (e) { var t = e.target; if (t.dataset.lq != null) lines[t.dataset.lq].qty = t.value; if (t.dataset.lc != null) lines[t.dataset.lc].cost = t.value; if (t.dataset.ln != null) lines[t.dataset.ln].name = t.value; $('[data-pt]', m).textContent = money(total()); });
-          m.addEventListener('click', function (e) { if (e.target.closest('[data-al]')) { lines.push(blank()); draw(); } var x = e.target.closest('[data-lx]'); if (x) { lines.splice(+x.dataset.lx, 1); if (!lines.length) lines.push(blank()); draw(); } });
-          $('[data-s]', m).onclick = function () {
-            var f = K.read(m), ord = f['for'] || '';
-            f.lines = lines.filter(function (l) { return l.product_id || String(l.name || '').trim(); }).map(function (l) { return { product_id: l.product_id || 0, name: l.name || '', qty: l.qty, cost: l.cost, save: l.save ? 1 : 0, 'for': l['for'] || ord }; });
-            if (!f.lines.length) { K.toast('Add at least one item.', true); return; }
-            K.api('purchases', { body: f }).then(function (r) { K.closeModal(); K.toast(r.number + ' created'); K.route(); }).catch(K.fail);
-          };
-        });
-      };
+      $('[data-np]', v).onclick = function () { K.newPO({ sup: sup }); };
     }).catch(K.fail);
+  };
+  /** New purchase order. o.for preselects the project; o.lines prefills items (product_id or name, qty, cost, quoted). */
+  K.newPO = function (o) {
+    o = o || {};
+        Promise.all([K.products(), K.forTargets(), K.api('sprices').catch(function () { return []; }), o.sup ? Promise.resolve(o.sup) : K.api('suppliers')]).then(function (pr) {
+      var ps = pr[0], tg = pr[1] || [], sp = pr[2] || [], sup = pr[3] || [];
+      if (!sup.length) { K.toast('Add a supplier first, under Purchases.', true); return; }
+      var goods = ps.filter(function (p) { return p.kind === 'product'; });
+      var blank = function () { return { product_id: '', name: '', qty: 1, cost: '', 'for': '', typed: false }; };
+      var lines = o.lines && o.lines.length ? o.lines.map(function (l) { return { product_id: l.product_id || '', name: l.name || '', qty: l.qty || 1, cost: l.cost || '', 'for': '', typed: !l.product_id, quoted: l.quoted || 0 }; }) : [blank()];
+      var lastPrice = function (sid, pid, name) { var r = sp.filter(function (x) { return +x.supplier_id === +sid && (pid ? +x.product_id === +pid : String(x.item || '').toLowerCase() === String(name || '').toLowerCase()); })[0]; return r ? r.price : ''; };
+      var typedNames = sp.filter(function (x) { return !+x.product_id && x.item; }).map(function (x) { return x.item; }).filter(function (n, i, a) { return a.indexOf(n) === i; });
+      var m = K.modal(o.title || 'New purchase order', (o.note ? '<div class="notice info">' + o.note + '</div>' : '') + K.field('Supplier', 'supplier_id', sup[0].id, 'select', { options: sup.map(function (s) { return [s.id, s.name]; }) }) + '<div class="grid2">' + K.field('Order date', 'date', K.today(), 'date') + K.field('Expected', 'expected', '', 'date') + '</div>' +
+    '<div class="f"><label>For</label>' + K.forSelect('for', o['for'] || '', tg, 'Stock (not for a project)') + '<span class="hint">Choose the client\'s invoice or project these items are for; their cost counts against its profit. You can change it for each item below.</span></div>' +
+    '<datalist id="po-typed">' + typedNames.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+    '<div data-pl></div><button class="btn sm" data-al>' + ic(I.plus) + 'Add line</button>' + K.field('Prices include VAT', 'vat_included', 1, 'toggle') + K.field('Notes', 'notes', '', 'textarea') + '<div class="totbar"><span></span><span>Total <b data-pt>' + money(0) + '</b></span></div>', '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-s>Create order</button>', true);
+      var sid = function () { return ($('[name=supplier_id]', m) || {}).value; };
+      var total = function () { return lines.reduce(function (a, l) { return a + (+l.qty || 0) * (+l.cost || 0); }, 0); };
+      var draw = function () {
+    $('[data-pl]', m).innerHTML = lines.map(function (l, i) {
+      var item = l.typed
+        ? '<div class="f"><label>Item</label><input data-ln="' + i + '" list="po-typed" value="' + esc(l.name) + '" placeholder="e.g. Block board 3/4"><label class="tiny" style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-lsave="' + i + '"' + (l.save ? ' checked' : '') + '> Save to products for next time</label></div>'
+        : '<div class="f"><label>Item</label><select data-lp="' + i + '"><option value="">Choose</option><option value="__typed">+ Type an item not in the list</option>' + goods.map(function (p) { return '<option value="' + p.id + '"' + (+l.product_id === +p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></div>';
+      return '<div class="poline" style="border:1px solid var(--line,#e3e7ef);border-radius:10px;padding:10px;margin-bottom:8px"><div class="grid3" style="grid-template-columns:minmax(0,2fr) 80px 120px 36px;align-items:end">' + item +
+        '<div class="f"><label>Qty</label><input type="number" min="0" step="any" value="' + l.qty + '" data-lq="' + i + '"></div><div class="f"><label>Unit cost</label><input type="number" min="0" step="any" value="' + l.cost + '" data-lc="' + i + '"></div><button class="btn ghost sm" data-lx="' + i + '" aria-label="Remove line">' + ic(I.x) + '</button></div>' +
+        '<div class="f" style="margin:6px 0 0"><label class="tiny">This item is for</label>' + K.forSelect('', l['for'], tg, 'Same as the order', 'data-lf="' + i + '"') + '</div></div>';
+    }).join('');
+    $('[data-pt]', m).textContent = money(total());
+      };
+      lines.forEach(function (l) { if (!l.cost) l.cost = lastPrice(sid(), l.product_id, l.name) || ((goods.filter(function (x) { return +x.id === +l.product_id; })[0] || {}).cost) || ''; });
+      draw();
+      m.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.dataset.lp != null) { var k = +t.dataset.lp; if (t.value === '__typed') { lines[k].typed = true; lines[k].product_id = ''; draw(); var inp = $('[data-ln="' + k + '"]', m); if (inp) inp.focus(); return; } lines[k].product_id = t.value; var p = goods.filter(function (x) { return +x.id === +t.value; })[0]; if (p && !lines[k].cost) lines[k].cost = lastPrice(sid(), p.id) || p.cost || ''; draw(); }
+    if (t.dataset.lf != null) lines[+t.dataset.lf]['for'] = t.value;
+    if (t.dataset.lsave != null) lines[+t.dataset.lsave].save = t.checked;
+    if (t.dataset.ln != null) { var k2 = +t.dataset.ln; lines[k2].name = t.value; if (!lines[k2].cost) { var lp = lastPrice(sid(), 0, t.value); if (lp) { lines[k2].cost = lp; var ci = $('[data-lc="' + k2 + '"]', m); if (ci) ci.value = lp; $('[data-pt]', m).textContent = money(total()); } } }
+      });
+      m.addEventListener('input', function (e) { var t = e.target; if (t.dataset.lq != null) lines[t.dataset.lq].qty = t.value; if (t.dataset.lc != null) lines[t.dataset.lc].cost = t.value; if (t.dataset.ln != null) lines[t.dataset.ln].name = t.value; $('[data-pt]', m).textContent = money(total()); });
+      m.addEventListener('click', function (e) { if (e.target.closest('[data-al]')) { lines.push(blank()); draw(); } var x = e.target.closest('[data-lx]'); if (x) { lines.splice(+x.dataset.lx, 1); if (!lines.length) lines.push(blank()); draw(); } });
+      $('[data-s]', m).onclick = function () {
+    var f = K.read(m), ord = f['for'] || '';
+    f.lines = lines.filter(function (l) { return l.product_id || String(l.name || '').trim(); }).map(function (l) { return { product_id: l.product_id || 0, name: l.name || '', qty: l.qty, cost: l.cost, save: l.save ? 1 : 0, 'for': l['for'] || ord }; });
+    if (!f.lines.length) { K.toast('Add at least one item.', true); return; }
+    K.api('purchases', { body: f }).then(function (r) { K.closeModal(); K.toast(r.number + ' created'); if (o.done) o.done(r); else K.route(); }).catch(K.fail);
+      };
+    });
+  };
+  /** Order materials for a project: a purchase order already filled with what the quotation planned and is still to get. */
+  K.orderForProject = function (o) {
+    var skip = /\b(deposit|install|installation|commission|commissioning|labou?r|workmanship|transport|survey|service|wiring|delivery)\b/i;
+    var open = function (lines, target, label) {
+      if (!lines.length) K.toast('Everything quoted is already in. Add items by hand.', false);
+      K.newPO({ 'for': target, lines: lines, title: 'Order materials' + (label ? ': ' + esc(label) : ''), note: 'Filled from the quotation with what is still to get. Set each unit cost to today\'s supplier price, remove anything already in stock, then create the order. Its cost counts against this project when it arrives.', done: o.done });
+    };
+    if (o.job) {
+      var lines = (o.rows || []).filter(function (r) { return r.quoted_qty > 0 && !r.accessories && r.quoted_qty - (r.actual_qty || 0) > 0.0001; }).map(function (r) { return { product_id: +r.product_id || '', name: r.item, qty: Math.round((r.quoted_qty - (r.actual_qty || 0)) * 100) / 100, quoted: r.quoted_qty ? Math.round(r.quoted / r.quoted_qty) : 0 }; });
+      return open(lines, 'job:' + o.job, o.label);
+    }
+    var d = o.doc, from = function (doc) {
+      return K.products().then(function (ps) {
+        return (doc.lines || []).filter(function (l) { var p = +l.product_id ? ps.filter(function (x) { return +x.id === +l.product_id; })[0] : null; return p ? p.kind === 'product' : !skip.test(l.description || ''); }).map(function (l) { var p = +l.product_id ? ps.filter(function (x) { return +x.id === +l.product_id; })[0] : null; return { product_id: p ? p.id : '', name: p ? p.name : l.description, qty: +l.qty || 1, quoted: p && +p.cost ? +p.cost : 0 }; });
+      });
+    };
+    from(d).then(function (lines) {
+      if (lines.length || !(d.parent && d.parent.id)) return lines;
+      return K.api('docs/' + d.parent.id).then(from); // a deposit invoice carries one line: use its quotation's items
+    }).then(function (lines) { open(lines, 'inv:' + d.id, (d.customer && d.customer.name ? d.customer.name + ' · ' : '') + d.number); }).catch(K.fail);
   };
   K.editSupplier = function (s) {
     s = s || {};

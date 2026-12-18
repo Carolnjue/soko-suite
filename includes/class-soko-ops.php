@@ -519,9 +519,17 @@ final class Soko_Ops {
 		$agreed     = 0;
 		if ( $invs ) {
 			foreach ( $invs as $d ) {
-				$agreed += $net_of( $d );
+				if ( 'void' !== $d['status'] ) {
+					$agreed += $net_of( $d );
+				}
 			}
-		} elseif ( $quote ) {
+		}
+		// A deposit invoice carries only the deposit until the balance is invoiced: the agreed price is the quotation's.
+		$from_quote = false;
+		if ( $quote && 'accepted' === $quote['status'] && $net_of( $quote ) > $agreed + 0.5 ) {
+			$agreed     = $net_of( $quote );
+			$from_quote = true;
+		} elseif ( ! $invs && $quote ) {
 			$agreed = $net_of( $quote );
 		}
 		$basis     = $quote ? $quote : ( $invs ? reset( $invs ) : null );
@@ -550,7 +558,7 @@ final class Soko_Ops {
 		$act_prof  = round( $agreed - $actual, 2 );
 		return array(
 			'agreed'          => round( $agreed, 2 ),
-			'agreed_from'     => $invs ? 'invoice' : ( $quote ? 'quotation' : '' ),
+			'agreed_from'     => $invs && ! $from_quote ? 'invoice' : ( $quote ? 'quotation' : '' ),
 			'expected_cost'   => $expected,
 			'expected'        => array( 'materials' => round( $exp_mat, 2 ), 'labour' => $exp_lab ),
 			'actual_cost'     => $actual,
@@ -562,7 +570,123 @@ final class Soko_Ops {
 			'day_rate'        => $day_rate,
 			'expense_rows'    => $exp_rows,
 			'purchase_rows'   => self::purchase_rows( (int) $j['id'] ),
+			'compare_rows'    => self::compare_rows( (int) $j['id'], $basis ),
 		);
+	}
+
+	/**
+	 * Each item the client was charged for, beside what it really cost: what was issued from the store
+	 * or bought for the project. Items bought that are not on the quotation (block board, wall plugs, conduit)
+	 * count against the quotation's accessories line when it has one, so an accessories budget that ran over shows.
+	 */
+	public static function compare_rows( $job_id, $basis ) {
+		global $wpdb;
+		$rate = soko_setting( 'vat_registered' ) ? (float) soko_setting( 'vat_rate', 16 ) : 0;
+		$incl = (int) soko_setting( 'prices_incl_vat', 1 );
+		$fx   = $basis ? Soko_Accounts::rate_of( $basis ) : 1;
+		$nov  = $basis && ! empty( $basis['meta']['no_vat'] );
+		$skip = '/\b(deposit|install|installation|commission|commissioning|labou?r|workmanship|transport|survey|service|delivery)\b/i';
+		$norm = function ( $n ) { return trim( preg_replace( '/\s+/', ' ', strtolower( (string) $n ) ) ); };
+		$rows = array();
+		$acc  = null;
+		foreach ( $basis ? (array) $basis['lines'] : array() as $l ) {
+			$pid = (int) $l['product_id'];
+			$p   = $pid ? Soko_Ledger::product( $pid ) : null;
+			if ( ( $p && 'service' === $p['kind'] && ! preg_match( '/accessor/i', (string) $l['description'] ) ) || preg_match( $skip, (string) $l['description'] ) ) {
+				continue;
+			}
+			$a   = (float) $l['qty'] * (float) $l['price'];
+			$v   = ! $nov && ! empty( $l['vatable'] ) ? ( $incl ? $a * $rate / ( 100 + $rate ) : $a * $rate / 100 ) : 0;
+			$net = ( $incl ? $a - $v : $a ) * $fx;
+			$k   = $pid ? 'p' . $pid : 'n' . $norm( $l['description'] );
+			if ( ! isset( $rows[ $k ] ) ) {
+				$rows[ $k ] = array( 'product_id' => $pid, 'item' => (string) $l['description'], 'quoted_qty' => 0, 'charged' => 0, 'quoted' => 0, 'actual_qty' => 0, 'actual' => 0, 'parts' => array() );
+			}
+			$rows[ $k ]['quoted_qty'] += (float) $l['qty'];
+			$rows[ $k ]['charged']    += $net;
+			$rows[ $k ]['quoted']     += (float) $l['qty'] * (float) $l['cost'];
+			if ( null === $acc && preg_match( '/accessor|sundr|consumable/i', (string) $l['description'] ) ) {
+				$acc = $k;
+			}
+		}
+		// Find the quotation item a cost belongs to: same product, same name, or one name inside the other.
+		$match = function ( $pid, $name ) use ( &$rows, $norm ) {
+			if ( $pid && isset( $rows[ 'p' . $pid ] ) ) {
+				return 'p' . $pid;
+			}
+			$n = $norm( $name );
+			if ( '' === $n ) {
+				return null;
+			}
+			if ( isset( $rows[ 'n' . $n ] ) ) {
+				return 'n' . $n;
+			}
+			foreach ( $rows as $k => $r ) {
+				$rn = $norm( $r['item'] );
+				if ( strlen( $n ) >= 6 && strlen( $rn ) >= 6 && ( false !== strpos( $rn, $n ) || false !== strpos( $n, $rn ) ) ) {
+					return $k;
+				}
+			}
+			return null;
+		};
+		$extra = array();
+		$add   = function ( $pid, $name, $qty, $cost ) use ( &$rows, &$extra, $match ) {
+			$k = $match( $pid, $name );
+			if ( $k ) {
+				$rows[ $k ]['actual_qty'] += $qty;
+				$rows[ $k ]['actual']     += $cost;
+				return;
+			}
+			$x = strtolower( trim( (string) $name ) );
+			if ( ! isset( $extra[ $x ] ) ) {
+				$extra[ $x ] = array( 'name' => (string) $name, 'qty' => 0, 'cost' => 0 );
+			}
+			$extra[ $x ]['qty']  += $qty;
+			$extra[ $x ]['cost'] += $cost;
+		};
+		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT m.product_id, m.qty, m.cost AS mcost, p.cost, p.name FROM ' . soko_t( 'moves' ) . ' m JOIN ' . soko_t( 'products' ) . " p ON p.id = m.product_id WHERE m.job_id = %d AND m.reason IN ('Issued to job','Returned from job')", $job_id ), ARRAY_A ) as $m ) { // phpcs:ignore
+			$unit = (float) $m['mcost'] > 0 ? (float) $m['mcost'] : (float) $m['cost'];
+			$add( (int) $m['product_id'], $m['name'], -1 * (float) $m['qty'], -1 * (float) $m['qty'] * $unit );
+		}
+		foreach ( $wpdb->get_results( "SELECT job_id, items, total, vat FROM " . soko_t( 'purchases' ) . " WHERE status = 'received'", ARRAY_A ) as $po ) { // phpcs:ignore
+			$items = (array) json_decode( (string) $po['items'], true );
+			$gross = 0;
+			foreach ( $items as $it ) {
+				$gross += (float) ( isset( $it['qty'] ) ? $it['qty'] : 0 ) * (float) ( isset( $it['cost'] ) ? $it['cost'] : 0 );
+			}
+			$ratio = $gross > 0 ? ( (float) $po['total'] - (float) $po['vat'] ) / $gross : 1;
+			foreach ( $items as $it ) {
+				$ij = isset( $it['job_id'] ) ? (int) $it['job_id'] : (int) $po['job_id'];
+				if ( $ij !== (int) $job_id || ! empty( $it['product_id'] ) ) {
+					continue; // stocked items are counted from their issue to the job above
+				}
+				$add( 0, $it['name'], (float) $it['qty'], (float) $it['qty'] * (float) $it['cost'] * $ratio );
+			}
+		}
+		// Small items paid in cash or M-Pesa (expenses and petty cash charged to the project) are accessories too.
+		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT description, category, amount, vat, currency, rate FROM ' . soko_t( 'expenses' ) . " WHERE job_id = %d AND status NOT IN ('Draft','Submitted','Rejected')", $job_id ), ARRAY_A ) as $e ) { // phpcs:ignore
+			if ( preg_match( '/\b(fuel|fare|transport|meal|food|lunch|accommodation|airtime|parking|travel)\b/i', $e['category'] . ' ' . $e['description'] ) ) {
+				continue; // running costs of the job, shown under job expenses
+			}
+			$add( 0, '' !== trim( (string) $e['description'] ) ? $e['description'] : $e['category'], 1, ( (float) $e['amount'] - (float) $e['vat'] ) * Soko_Accounts::rate_of( $e ) );
+		}
+		foreach ( $extra as $x ) {
+			if ( null !== $acc ) {
+				$rows[ $acc ]['actual'] += $x['cost'];
+				$rows[ $acc ]['parts'][] = $x['name'];
+			} else {
+				$rows[ 'x' . strtolower( $x['name'] ) ] = array( 'product_id' => 0, 'item' => $x['name'], 'quoted_qty' => 0, 'charged' => 0, 'quoted' => 0, 'actual_qty' => $x['qty'], 'actual' => $x['cost'], 'parts' => array(), 'extra' => 1 );
+			}
+		}
+		foreach ( $rows as $k => $r ) {
+			$rows[ $k ]['charged']    = round( $r['charged'], 2 );
+			$rows[ $k ]['quoted']     = round( $r['quoted'], 2 );
+			$rows[ $k ]['actual']     = round( $r['actual'], 2 );
+			$rows[ $k ]['margin']     = round( $r['charged'] - $r['actual'], 2 );
+			$rows[ $k ]['difference'] = round( $r['actual'] - $r['quoted'], 2 );
+			$rows[ $k ]['accessories'] = $k === $acc ? 1 : 0;
+		}
+		return array_values( $rows );
 	}
 
 	/** Average day rate of the technicians on the job (Team: day rate), for labour cost. */
@@ -609,7 +733,7 @@ final class Soko_Ops {
 		foreach ( $wpdb->get_results( 'SELECT * FROM ' . soko_t( 'jobs' ) . ' ORDER BY id DESC LIMIT 300', ARRAY_A ) as $j ) { // phpcs:ignore
 			$j['sheet'] = soko_json( $j['sheet'] );
 			$c          = self::costing( $j );
-			unset( $c['expense_rows'], $c['purchase_rows'] );
+			unset( $c['expense_rows'], $c['purchase_rows'], $c['compare_rows'] );
 			$cu         = $j['customer_id'] ? Soko_Ledger::customer( (int) $j['customer_id'] ) : null;
 			$out[]      = array_merge( array( 'id' => (int) $j['id'], 'title' => $j['title'], 'customer' => $cu ? $cu['name'] : '', 'stage' => $j['stage'], 'completed' => $j['completed'], 'date' => $j['date'] ), $c );
 		}
@@ -669,11 +793,30 @@ final class Soko_Ops {
 				$p = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
 				if ( $p && 'product' === $p['kind'] ) {
 					$k = (int) $p['id'];
-					$out['planned'][ $k ] = array( 'product_id' => $k, 'name' => $p['name'], 'qty' => ( isset( $out['planned'][ $k ] ) ? $out['planned'][ $k ]['qty'] : 0 ) + (float) $l['qty'], 'stock' => (float) $p['stock'] );
+					$out['planned'][ $k ] = array( 'key' => 'p' . $k, 'product_id' => $k, 'name' => $p['name'], 'qty' => ( isset( $out['planned'][ $k ] ) ? $out['planned'][ $k ]['qty'] : 0 ) + (float) $l['qty'], 'stock' => (float) $p['stock'] );
+				} elseif ( ! $p && '' !== trim( (string) $l['description'] ) && ! preg_match( '/\b(deposit|install|installation|commission|commissioning|labou?r|workmanship|transport|survey|service|delivery)\b/i', (string) $l['description'] ) ) {
+					// Typed on the quotation (cable, mounting structure, accessories): not in the store, but the client expects it on site.
+					$k = 'n' . strtolower( trim( (string) $l['description'] ) );
+					$out['planned'][ $k ] = array( 'key' => substr( preg_replace( '/[^a-z0-9:_\- ]/', '', $k ), 0, 120 ), 'product_id' => 0, 'typed' => 1, 'name' => (string) $l['description'], 'unit' => isset( $l['unit'] ) ? (string) $l['unit'] : '', 'qty' => ( isset( $out['planned'][ $k ] ) ? $out['planned'][ $k ]['qty'] : 0 ) + (float) $l['qty'], 'stock' => '' );
 				}
 			}
 			$out['planned'] = array_values( $out['planned'] );
 		}
+		// Items bought for the job that are typed (not stocked): shown with the materials so the team can tick them on site.
+		$out['bought'] = array();
+		foreach ( $wpdb->get_results( "SELECT number, job_id, items, status FROM " . soko_t( 'purchases' ) . " WHERE status = 'received' AND ( items LIKE '%job_id%' OR job_id > 0 )", ARRAY_A ) as $po ) { // phpcs:ignore
+			foreach ( (array) json_decode( (string) $po['items'], true ) as $it ) {
+				$ij = isset( $it['job_id'] ) ? (int) $it['job_id'] : (int) $po['job_id'];
+				if ( $ij === (int) $id && empty( $it['product_id'] ) ) {
+					$k = 'b' . strtolower( trim( (string) $it['name'] ) );
+					if ( ! isset( $out['bought'][ $k ] ) ) {
+						$out['bought'][ $k ] = array( 'key' => substr( preg_replace( '/[^a-z0-9:_\- ]/', '', $k ), 0, 120 ), 'name' => (string) $it['name'], 'qty' => 0 );
+					}
+					$out['bought'][ $k ]['qty'] += (float) $it['qty'];
+				}
+			}
+		}
+		$out['bought'] = array_values( $out['bought'] );
 		if ( soko_sees_profit() ) {
 			$out['costing'] = self::costing( $j );
 		}
@@ -799,6 +942,22 @@ final class Soko_Ops {
 			if ( isset( $b[ $k ] ) ) {
 				$sh[ $k ] = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $b[ $k ] ) ? (string) $b[ $k ] : '';
 			}
+		}
+		// Items ticked on site against the quotation: who checked each one, and when.
+		if ( isset( $b['site_check'] ) && is_array( $b['site_check'] ) ) {
+			$sc = isset( $sh['site_check'] ) && is_array( $sh['site_check'] ) ? $sh['site_check'] : array();
+			foreach ( $b['site_check'] as $k => $on ) {
+				$k = substr( preg_replace( '/[^a-z0-9:_\- ]/', '', strtolower( (string) $k ) ), 0, 120 );
+				if ( '' === $k ) {
+					continue;
+				}
+				if ( $on ) {
+					$sc[ $k ] = array( 'by' => wp_get_current_user()->display_name, 'at' => soko_now() );
+				} else {
+					unset( $sc[ $k ] );
+				}
+			}
+			$sh['site_check'] = $sc;
 		}
 		if ( empty( $sh['vcode'] ) ) {
 			$sh['vcode'] = self::new_vcode();

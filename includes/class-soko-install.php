@@ -168,6 +168,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '32', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_32' ), 29 );
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '35', '<' ) ) {
+				add_action( 'init', array( __CLASS__, 'upgrade_35' ), 31 );
+			}
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '26', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_26' ), 26 );
 			}
@@ -182,6 +185,26 @@ final class Soko_Install {
 		if ( get_option( 'soko_flush' ) ) {
 			delete_option( 'soko_flush' );
 			add_action( 'init', 'flush_rewrite_rules', 99 );
+		}
+	}
+
+	/**
+	 * DB 35 (1.16.1): deposit invoices issued from a quotation whose project was already open were not linked to it,
+	 * so their project costs did not show. Link each to its quotation's project, and give the project its invoice.
+	 */
+	public static function upgrade_35() {
+		global $wpdb;
+		$D = soko_t( 'docs' );
+		$wpdb->query( "UPDATE $D i JOIN $D q ON q.id = i.parent_id SET i.job_id = q.job_id WHERE i.type = 'invoice' AND q.type = 'quote' AND q.job_id > 0 AND i.job_id = 0" ); // phpcs:ignore
+		$wpdb->query( 'UPDATE ' . soko_t( 'jobs' ) . " j JOIN $D i ON i.job_id = j.id AND i.type = 'invoice' AND i.status <> 'void' SET j.doc_id = i.id WHERE j.doc_id = 0" ); // phpcs:ignore
+		// Small items bought in cash or M-Pesa for a project (nails, screws, wall plugs) need their own expense category.
+		$st = get_option( 'soko_settings', array() );
+		if ( is_array( $st ) && ! empty( $st['expense_cats'] ) && ! in_array( 'Project materials and accessories', (array) $st['expense_cats'], true ) ) {
+			array_unshift( $st['expense_cats'], 'Project materials and accessories' );
+			update_option( 'soko_settings', $st, false );
+		}
+		if ( class_exists( 'Soko_Accounts' ) ) {
+			Soko_Accounts::flush();
 		}
 	}
 

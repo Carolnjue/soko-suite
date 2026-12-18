@@ -384,16 +384,17 @@ class Soko_Accounts {
 				// Lines bought straight for a job (no stocked product) are work in progress on that job, not stock.
 				$net    = (float) $po['total'] - (float) $po['vat'];
 				$direct = 0;
-				if ( (int) $po['job_id'] > 0 ) {
-					$gross = 0;
-					$dir   = 0;
-					foreach ( (array) json_decode( (string) $po['items'], true ) as $it ) {
-						$v      = (float) ( isset( $it['qty'] ) ? $it['qty'] : 0 ) * (float) ( isset( $it['cost'] ) ? $it['cost'] : ( isset( $it['price'] ) ? $it['price'] : 0 ) );
-						$gross += $v;
-						if ( empty( $it['product_id'] ) ) {
-							$dir += $v;
-						}
+				$gross  = 0;
+				$dir    = 0;
+				foreach ( (array) json_decode( (string) $po['items'], true ) as $it ) {
+					$v      = (float) ( isset( $it['qty'] ) ? $it['qty'] : 0 ) * (float) ( isset( $it['cost'] ) ? $it['cost'] : ( isset( $it['price'] ) ? $it['price'] : 0 ) );
+					$gross += $v;
+					$ij     = isset( $it['job_id'] ) ? (int) $it['job_id'] : (int) $po['job_id'];
+					if ( empty( $it['product_id'] ) && $ij > 0 ) {
+						$dir += $v;
 					}
+				}
+				if ( $dir > 0 ) {
 					$direct = $gross > 0 ? round( $net * $dir / $gross, 2 ) : 0;
 				}
 				self::add( $out, $when, 'Bill ' . $po['number'] . ( $po['supplier'] ? ', ' . $po['supplier'] : '' ), $po['number'], 'bill', $po['id'], array( array( '1200', $net - $direct ), array( $wip, $direct ), array( '1300', $po['vat'] ), array( '2000', -$po['total'] ) ) );
@@ -457,7 +458,22 @@ class Soko_Accounts {
 		// 6b. Completed jobs: everything held in work in progress for the job becomes cost of goods sold on the completion date.
 		foreach ( self::job_wip() as $jid => $w ) {
 			if ( ! empty( $w['completed'] ) && abs( $w['value'] ) >= 0.005 ) {
-				self::add( $out, $w['completed'], 'Job completed, materials and direct costs (' . $w['title'] . ')', 'JOB-' . $jid, 'job_cogs', $jid, array( array( '5000', $w['value'] ), array( $wip, -$w['value'] ) ) );
+				// Costs that arrive after completion (a late supplier bill) are cost of sales on their own date, so a closed month is never changed.
+				$late = array();
+				foreach ( $w['dated'] as $dv ) {
+					if ( $dv[0] > $w['completed'] ) {
+						$late[ $dv[0] ] = ( isset( $late[ $dv[0] ] ) ? $late[ $dv[0] ] : 0 ) + $dv[1];
+					}
+				}
+				$atc = round( $w['value'] - array_sum( $late ), 2 );
+				if ( abs( $atc ) >= 0.005 ) {
+					self::add( $out, $w['completed'], 'Job completed, materials and direct costs (' . $w['title'] . ')', 'JOB-' . $jid, 'job_cogs', $jid, array( array( '5000', $atc ), array( $wip, -$atc ) ) );
+				}
+				foreach ( $late as $ld => $lv ) {
+					if ( abs( $lv ) >= 0.005 ) {
+						self::add( $out, $ld, 'Late cost on completed job (' . $w['title'] . ')', 'JOB-' . $jid, 'job_cogs', $jid, array( array( '5000', round( $lv, 2 ) ), array( $wip, -round( $lv, 2 ) ) ) );
+					}
+				}
 			}
 		}
 
@@ -479,9 +495,9 @@ class Soko_Accounts {
 		global $wpdb;
 		$out = array();
 		foreach ( $wpdb->get_results( 'SELECT id, title, completed FROM ' . soko_t( 'jobs' ), ARRAY_A ) as $j ) { // phpcs:ignore
-			$out[ (int) $j['id'] ] = array( 'title' => $j['title'], 'completed' => $j['completed'] ? substr( $j['completed'], 0, 10 ) : '', 'value' => 0, 'materials' => 0, 'direct' => 0 );
+			$out[ (int) $j['id'] ] = array( 'title' => $j['title'], 'completed' => $j['completed'] ? substr( $j['completed'], 0, 10 ) : '', 'value' => 0, 'materials' => 0, 'direct' => 0, 'dated' => array() );
 		}
-		foreach ( $wpdb->get_results( 'SELECT m.job_id, m.qty, m.cost AS mcost, p.cost FROM ' . soko_t( 'moves' ) . ' m JOIN ' . soko_t( 'products' ) . " p ON p.id = m.product_id WHERE m.job_id > 0 AND m.reason IN ('Issued to job','Returned from job')", ARRAY_A ) as $m ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( 'SELECT m.job_id, m.qty, m.cost AS mcost, m.created, p.cost FROM ' . soko_t( 'moves' ) . ' m JOIN ' . soko_t( 'products' ) . " p ON p.id = m.product_id WHERE m.job_id > 0 AND m.reason IN ('Issued to job','Returned from job')", ARRAY_A ) as $m ) { // phpcs:ignore
 			if ( ! isset( $out[ (int) $m['job_id'] ] ) ) {
 				continue;
 			}
@@ -489,24 +505,32 @@ class Soko_Accounts {
 			$v    = round( -1 * (float) $m['qty'] * $unit, 2 ); // issues are negative stock movements
 			$out[ (int) $m['job_id'] ]['materials'] += $v;
 			$out[ (int) $m['job_id'] ]['value']     += $v;
+			$out[ (int) $m['job_id'] ]['dated'][]    = array( substr( (string) $m['created'], 0, 10 ), $v );
 		}
-		foreach ( $wpdb->get_results( 'SELECT job_id, items, total, vat FROM ' . soko_t( 'purchases' ) . " WHERE job_id > 0 AND status = 'received'", ARRAY_A ) as $po ) { // phpcs:ignore
-			if ( ! isset( $out[ (int) $po['job_id'] ] ) ) {
-				continue;
-			}
+		// Typed items bought for a project (no stocked product) are its direct costs, per line, net of reclaimable VAT.
+		foreach ( $wpdb->get_results( 'SELECT job_id, items, total, vat, received, date FROM ' . soko_t( 'purchases' ) . " WHERE status = 'received'", ARRAY_A ) as $po ) { // phpcs:ignore
+			$items = (array) json_decode( (string) $po['items'], true );
 			$net   = (float) $po['total'] - (float) $po['vat'];
 			$gross = 0;
-			$dir   = 0;
-			foreach ( (array) json_decode( (string) $po['items'], true ) as $it ) {
+			$dir   = array();
+			foreach ( $items as $it ) {
 				$v      = (float) ( isset( $it['qty'] ) ? $it['qty'] : 0 ) * (float) ( isset( $it['cost'] ) ? $it['cost'] : ( isset( $it['price'] ) ? $it['price'] : 0 ) );
 				$gross += $v;
-				if ( empty( $it['product_id'] ) ) {
-					$dir += $v;
+				$ij     = isset( $it['job_id'] ) ? (int) $it['job_id'] : (int) $po['job_id'];
+				if ( empty( $it['product_id'] ) && $ij > 0 ) {
+					$dir[ $ij ] = ( isset( $dir[ $ij ] ) ? $dir[ $ij ] : 0 ) + $v;
 				}
 			}
-			$d = $gross > 0 ? round( $net * $dir / $gross, 2 ) : 0;
-			$out[ (int) $po['job_id'] ]['direct'] += $d;
-			$out[ (int) $po['job_id'] ]['value']  += $d;
+			$when = substr( (string) ( $po['received'] ? $po['received'] : $po['date'] ), 0, 10 );
+			foreach ( $dir as $ij => $v ) {
+				if ( ! isset( $out[ $ij ] ) ) {
+					continue;
+				}
+				$d = $gross > 0 ? round( $net * $v / $gross, 2 ) : 0;
+				$out[ $ij ]['direct'] += $d;
+				$out[ $ij ]['value']  += $d;
+				$out[ $ij ]['dated'][] = array( $when, $d );
+			}
 		}
 		return $out;
 	}

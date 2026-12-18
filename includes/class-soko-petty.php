@@ -224,7 +224,7 @@ class Soko_Petty {
 				'amount'      => $amt,
 				'method'      => 'Petty cash',
 				'reference'   => mb_substr( $ref, 0, 60 ),
-				'job_id'      => (int) ( isset( $b['job_id'] ) ? $b['job_id'] : 0 ),
+				'job_id'      => class_exists( 'Soko_Ops' ) ? Soko_Ops::resolve_target( isset( $b['job_id'] ) ? $b['job_id'] : '' ) : 0,
 				'receipt'     => ! empty( $b['receipt'] ) ? Soko_API::private_receipt( esc_url_raw( $b['receipt'] ) ) : '',
 				'status'      => 'Draft',
 				'holder'      => $hold,

@@ -147,12 +147,13 @@
       if (jfState.tab === 'costs') {
         var a = cs ? cs.actual : null;
         body.innerHTML = (cs ? costCard(cs) + '<div class="box"><h3>Where the cost comes from</h3>' + K.table([{ k: 'k', label: '' }, { k: 'e', label: 'Expected', n: 1 }, { k: 'a', label: 'Actual', n: 1 }], [
-          { k: 'Materials from the store', e: money(cs.expected.materials), a: money(a.materials) },
-          { k: 'Bought straight for the job', e: '', a: money(a.direct) },
+          { k: 'Materials (from the store and bought for the project)', e: money(cs.expected.materials), a: money(a.materials) },
+          { k: 'Other items bought for the project', e: '', a: money(a.direct) },
           { k: 'Labour' + (cs.day_rate ? ' (' + money(cs.day_rate) + ' a day for the crew)' : ''), e: money(cs.expected.labour), a: money(a.labour) },
           { k: 'Transport and other job expenses', e: '', a: money(a.expenses) },
           { k: 'Damage and losses', e: '', a: money(a.losses) }
         ], { stack: false }) + ((K.can('reports') || K.can('crm') || K.can('settings')) ? '<div class="grid3" data-lab>' + K.field('Planned days on site', 'plan_days', (j.sheet && j.sheet.plan_days) || '', 'number', { step: '0.5', min: 0 }) + K.field('Actual days on site', 'days', +j.labour_days || '', 'number', { step: '0.5', min: 0 }) + '<div class="f"><label>&nbsp;</label><button class="btn" data-slab>Save days</button></div></div><p class="tiny">Labour uses each technician\'s day rate from Team. Leave blank if you do not track labour per job.</p>' : '') + '</div>' : '') +
+          ((cs && cs.purchase_rows && cs.purchase_rows.length) ? '<div class="box"><h3>Bought from suppliers for this project</h3>' + K.table([{ k: 'date', label: 'Date', f: function (r) { return ds(r.date); } }, { k: 'number', label: 'Order', f: function (r) { return '<span class="mono">' + esc(r.number) + '</span>'; } }, { k: 'supplier', label: 'Supplier' }, { k: 'item', label: 'Item' }, { k: 'qty', label: 'Qty', n: 1, f: function (r) { return K.num(r.qty); } }, { k: 'status', label: 'Status', f: function (r) { return K.badge(r.status); } }, { k: 'cost', label: 'Cost', n: 1, f: function (r) { return money(r.cost); } }], cs.purchase_rows, { stack: false }) + '</div>' : '') +
           '<div class="box"><h3>Job expenses and claims</h3><p class="sub">Fuel, fares, meals or small items paid on the job. Staff who paid from their own pocket send a claim; the accountant approves it and pays it back.</p>' +
           ((cs && cs.expense_rows.length) ? K.table([{ k: 'date', label: 'Date', f: function (e) { return ds(e.date); } }, { k: 'category', label: 'Category' }, { k: 'description', label: 'Details' }, { k: 'reference', label: 'Code' }, { k: 'status', label: 'Status', f: function (e) { return e.status ? K.badge(e.status) : ''; } }, { k: 'amount', label: 'Amount', n: 1, f: function (e) { return money(e.amount); } }], cs.expense_rows, { stack: false }) : '') +
           (f.can_work ? '<button class="btn sun" data-claim>' + ic(I.plus) + 'Claim a job expense</button>' : '') + '</div>' +
@@ -588,7 +589,7 @@
       }
       host.innerHTML = html + '</div>';
       var again = function () { K.pettyBox(host, opts); K.refreshBadges && K.refreshBadges(); };
-      var jobsOpt = function (sel) { K.api('jobs').then(function (jobs) { if (!sel) return; sel.innerHTML += jobs.filter(function (j) { return !j.completed; }).map(function (j) { return '<option value="' + j.id + '">' + esc(j.title) + '</option>'; }).join(''); }).catch(function () {}); };
+      var jobsOpt = function (sel) { if (!sel) return; K.forTargets().then(function (tg) { var w = document.createElement('div'); w.innerHTML = K.forSelect('job_id', '', tg, 'Not for a project'); var lab = sel.closest('.f') && sel.closest('.f').querySelector('label'); if (lab) lab.textContent = 'For (project or invoice, optional)'; while (w.firstChild) sel.parentNode.insertBefore(w.firstChild, sel); sel.remove(); }); };
       var sp = $('[data-pspend]', host); if (sp) sp.onclick = function () {
         var now = new Date(), receipt = '';
         var m = K.modal('Record a petty cash payment', '<div class="grid2">' + K.field('Date', 'date', K.iso(now), 'date') + K.field('Time', 'time', now.toTimeString().slice(0, 5), 'time') + '</div>' +
@@ -657,7 +658,7 @@
     var host = document.createElement('div'); host.className = 'grid2';
     var db = $('.db', m); db.appendChild(host);
     host.innerHTML = '<div class="f"><label>For a job (optional)</label><select name="job_id"><option value="0">Not for a job</option></select></div>' + K.field('Cost centre (optional)', 'cost_centre', x.cost_centre || '', 'text', { list: 'ccl', hint: 'e.g. Truck: fuel, service, driver, insurance' }) + '<datalist id="ccl"><option value="Truck"><option value="Office"><option value="Training"></datalist>';
-    K.api('jobs').then(function (jobs) { var s2 = $('[name=job_id]', host); if (!s2) return; s2.innerHTML += sel(jobs.filter(function (j) { return !j.completed || +j.id === +x.job_id; }).map(function (j) { return [j.id, j.title]; }), x.job_id); }).catch(function () {});
+    K.forTargets().then(function (tg) { var s2 = $('[name=job_id]', host); if (!s2) return; var w = document.createElement('div'); w.innerHTML = K.forSelect('job_id', x.job_id || '', tg, 'Not for a project'); var lab = s2.closest('.f') && s2.closest('.f').querySelector('label'); if (lab) lab.textContent = 'For (project or invoice, optional)'; while (w.firstChild) s2.parentNode.insertBefore(w.firstChild, s2); s2.remove(); }).catch(function () {});
   };
 
   /* ============================================================ DASHBOARD: tools overdue, open support */
@@ -717,7 +718,7 @@
       rows = rows.filter(function (r) { return r.agreed > 0 || r.actual_cost > 0; });
       var done = rows.filter(function (r) { return r.completed; }), sum = function (list, k) { return list.reduce(function (a, r) { return a + (+r[k] || 0); }, 0); };
       var ag = sum(done, 'agreed'), pr = sum(done, 'actual_profit'), alert = +K.me.settings.margin_alert || 15;
-      host.innerHTML = '<div class="box"><h3>Job profitability</h3><p class="sub">Each job\'s agreed price against what it actually cost (materials, things bought for it, job expenses, labour where tracked, and damage). Amounts exclude VAT.</p>' +
+      host.innerHTML = '<div class="box"><h3>Profit per project</h3><p class="sub">Each job\'s agreed price against what it actually cost (materials, things bought for it, job expenses, labour where tracked, and damage). Amounts exclude VAT.</p>' +
         '<div class="kpis"><div class="kpi"><small>Completed jobs</small><b>' + done.length + '</b></div><div class="kpi"><small>Their agreed value</small><b>' + money(ag) + '</b></div><div class="kpi"><small>Their profit</small><b class="' + (pr >= 0 ? 'up' : 'down') + '">' + money(pr) + '</b></div><div class="kpi"><small>Average margin</small><b>' + (ag ? pct(pr / ag * 100) : '-') + '</b></div><div class="kpi"><small>Below ' + alert + '% margin</small><b class="down">' + rows.filter(function (r) { return r.agreed > 0 && r.margin_pct < alert; }).length + '</b></div></div>' +
         K.table([{ k: 'title', label: 'Job', f: function (r) { return '<b>' + esc(r.title) + '</b><br><small>' + esc(r.customer || '') + '</small>'; } }, { k: 'completed', label: 'Completed', f: function (r) { return r.completed ? ds(r.completed) : '<span class="tiny">' + esc(r.stage) + '</span>'; } }, { k: 'agreed', label: 'Agreed', n: 1, f: function (r) { return money(r.agreed); } }, { k: 'expected_profit', label: 'Expected profit', n: 1, f: function (r) { return money(r.expected_profit); } }, { k: 'actual_cost', label: 'Cost so far', n: 1, f: function (r) { return money(r.actual_cost); } }, { k: 'actual_profit', label: 'Profit', n: 1, f: function (r) { return r.completed ? '<b class="' + (r.actual_profit >= r.expected_profit - 0.5 ? 'up' : 'down') + '">' + money(r.actual_profit) + '</b>' : '<span class="tiny">' + money(r.actual_profit) + ' so far</span>'; } }, { k: 'margin_pct', label: 'Margin', n: 1, f: function (r) { return '<span class="' + (r.margin_pct < alert ? 'down' : '') + '">' + pct(r.margin_pct) + '</span>'; } }], rows, { click: 1, empty: 'No jobs with prices yet', stack: false }) + '</div>';
       if (K.can('reports') || K.can('jobs')) $$('[data-row]', host).forEach(function (tr) { tr.onclick = function () { K.jobFile(+tr.dataset.row, 'costs'); }; });

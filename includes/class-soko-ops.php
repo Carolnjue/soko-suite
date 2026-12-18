@@ -89,6 +89,9 @@ final class Soko_Ops {
 		$r( '/jobs/(?P<id>\d+)/(?P<what>card|sticker)\.pdf', 'GET', array( __CLASS__, 'pdf' ), self::perm( array( 'soko_jobs', 'soko_crm', 'soko_settings', 'soko_purchases' ) ) );
 		$r( '/costing', 'GET', array( __CLASS__, 'costing_list' ), function () { return soko_sees_profit() ? true : new WP_Error( 'soko_forbidden', 'Job profit is for the owner, manager, accountant and board.', array( 'status' => 403 ) ); } );
 
+		$r( '/cost-targets', 'GET', array( __CLASS__, 'targets' ), self::perm( array( 'soko_purchases', 'soko_expenses', 'soko_jobs', 'soko_stock' ) ) );
+		$r( '/purchases/(?P<id>\d+)/assign', 'POST', array( __CLASS__, 'assign_purchase' ), self::perm( array( 'soko_purchases' ) ) );
+
 		$r( '/claims', 'GET', array( __CLASS__, 'claims' ), self::perm( array( 'soko_jobs', 'soko_expenses' ) ) );
 		$r( '/claims/(?P<id>\d+)/(?P<what>approve|reject|reimburse)', 'POST', array( __CLASS__, 'claim_action' ), self::perm( array( 'soko_expenses' ) ) );
 
@@ -159,6 +162,172 @@ final class Soko_Ops {
 			$wpdb->update( $D, array( 'job_costed' => 1 ), array( 'id' => (int) $d['id'] ) );
 			Soko_Accounts::flush();
 		}
+	}
+
+
+	/* ================================================================ projects for costs */
+
+	/**
+	 * What a cost can be charged to: a job, or an invoice. Values are "job:ID" or "inv:ID";
+	 * a plain number is a job ID (older screens). Returns the job ID, creating the job for an
+	 * invoice that has none, so every cost bought for a client's invoice lands on one project.
+	 */
+	public static function resolve_target( $v ) {
+		global $wpdb;
+		$v = trim( (string) $v );
+		if ( '' === $v || '0' === $v || 'stock' === $v ) {
+			return 0;
+		}
+		if ( ctype_digit( $v ) ) {
+			return self::job( (int) $v ) ? (int) $v : 0;
+		}
+		if ( preg_match( '/^job:(\d+)$/', $v, $m ) ) {
+			return self::job( (int) $m[1] ) ? (int) $m[1] : 0;
+		}
+		if ( ! preg_match( '/^inv:(\d+)$/', $v, $m ) ) {
+			return 0;
+		}
+		$d = Soko_Ledger::doc( (int) $m[1] );
+		if ( ! $d || ! in_array( $d['type'], array( 'invoice', 'quote' ), true ) || 'void' === $d['status'] ) {
+			return 0;
+		}
+		if ( (int) $d['job_id'] > 0 && self::job( (int) $d['job_id'] ) ) {
+			return (int) $d['job_id'];
+		}
+		// A deposit or balance invoice shares its project with the quotation it came from.
+		if ( (int) $d['parent_id'] > 0 ) {
+			$jp = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT job_id FROM ' . soko_t( 'docs' ) . ' WHERE id = %d', (int) $d['parent_id'] ) ); // phpcs:ignore
+			if ( $jp > 0 && self::job( $jp ) ) {
+				self::link_invoice( $d, $jp );
+				return $jp;
+			}
+		}
+		$c     = $d['customer_id'] ? Soko_Ledger::customer( (int) $d['customer_id'] ) : null;
+		$loc   = ! empty( $d['meta']['location'] ) ? $d['meta']['location'] : ( $c ? trim( $c['address'] . ' ' . $c['county'] ) : '' );
+		$wpdb->insert(
+			soko_t( 'jobs' ),
+			array(
+				'title'       => ( $c ? $c['name'] : 'Client' ) . ' · ' . $d['number'],
+				'customer_id' => (int) $d['customer_id'],
+				'doc_id'      => (int) $d['id'],
+				'stage'       => 'Installing',
+				'date'        => soko_today(),
+				'location'    => sanitize_text_field( $loc ),
+				'checklist'   => '[]',
+				'created'     => soko_now(),
+				'updated'     => soko_now(),
+			)
+		);
+		$jid = (int) $wpdb->insert_id;
+		if ( ! $jid ) {
+			return 0;
+		}
+		self::link_invoice( $d, $jid );
+		self::log( $jid, 'created', 'Project opened for ' . $d['number'] . ' to record its costs' );
+		return $jid;
+	}
+
+
+	/** Supplier order lines charged to a project: ordered and received. */
+	public static function purchase_rows( $job_id ) {
+		global $wpdb;
+		$rows = array();
+		foreach ( $wpdb->get_results( 'SELECT p.number, p.date, p.status, p.received, p.job_id, p.items, s.name AS supplier FROM ' . soko_t( 'purchases' ) . ' p LEFT JOIN ' . soko_t( 'suppliers' ) . " s ON s.id = p.supplier_id WHERE p.items LIKE '%job_id%' OR p.job_id > 0 ORDER BY p.id", ARRAY_A ) as $po ) { // phpcs:ignore
+			foreach ( (array) json_decode( (string) $po['items'], true ) as $it ) {
+				$ij = isset( $it['job_id'] ) ? (int) $it['job_id'] : (int) $po['job_id'];
+				if ( $ij !== (int) $job_id ) {
+					continue;
+				}
+				$rows[] = array( 'number' => $po['number'], 'date' => substr( (string) ( $po['received'] ? $po['received'] : $po['date'] ), 0, 10 ), 'supplier' => (string) $po['supplier'], 'item' => $it['name'], 'qty' => (float) $it['qty'], 'cost' => round( (float) $it['qty'] * (float) $it['cost'], 2 ), 'status' => 'received' === $po['status'] ? 'Received' : 'Ordered' );
+			}
+		}
+		return $rows;
+	}
+
+	/** Invoices and jobs to choose from when recording a purchase or an expense. */
+	public static function targets( $req ) {
+		global $wpdb;
+		$D    = soko_t( 'docs' );
+		$C    = soko_t( 'customers' );
+		$jobs = $wpdb->get_results( 'SELECT j.id, j.title, j.completed, j.location, c.name AS customer FROM ' . soko_t( 'jobs' ) . " j LEFT JOIN $C c ON c.id = j.customer_id ORDER BY j.id DESC LIMIT 400", ARRAY_A ); // phpcs:ignore
+		$nums = array();
+		foreach ( $wpdb->get_results( "SELECT job_id, number FROM $D WHERE job_id > 0 AND type = 'invoice' AND status <> 'void' ORDER BY id", ARRAY_A ) as $r ) { // phpcs:ignore
+			$nums[ (int) $r['job_id'] ][] = $r['number'];
+		}
+		$out = array();
+		foreach ( $jobs as $j ) {
+			$n     = isset( $nums[ (int) $j['id'] ] ) ? $nums[ (int) $j['id'] ] : array();
+			$label = $j['title'];
+			if ( $j['customer'] && false === stripos( $label, $j['customer'] ) ) {
+				$label = $j['customer'] . ' · ' . $label;
+			}
+			foreach ( $n as $num ) {
+				if ( false === strpos( $label, $num ) ) {
+					$label .= ' · ' . $num;
+				}
+			}
+			$out[] = array( 'value' => 'job:' . $j['id'], 'label' => $label . ( $j['location'] ? ' (' . $j['location'] . ')' : '' ), 'done' => $j['completed'] ? 1 : 0, 'search' => strtolower( $label . ' ' . $j['location'] ) );
+		}
+		$since = gmdate( 'Y-m-d', strtotime( soko_today() . ' -18 months' ) );
+		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT d.id, d.number, d.meta, d.total, d.paid, c.name FROM $D d LEFT JOIN $C c ON c.id = d.customer_id WHERE d.type = 'invoice' AND d.status <> 'void' AND d.job_id = 0 AND d.source <> 'web' AND d.date >= %s ORDER BY d.id DESC LIMIT 400", $since ), ARRAY_A ) as $d ) { // phpcs:ignore
+			$m     = json_decode( (string) $d['meta'], true );
+			$loc   = is_array( $m ) && ! empty( $m['location'] ) ? $m['location'] : '';
+			$label = ( $d['name'] ? $d['name'] : 'Client' ) . ' · ' . $d['number'];
+			$out[] = array( 'value' => 'inv:' . $d['id'], 'label' => $label . ( $loc ? ' (' . $loc . ')' : '' ), 'done' => (float) $d['paid'] >= (float) $d['total'] - 0.5 ? 1 : 0, 'search' => strtolower( $label . ' ' . $loc ) );
+		}
+		return $out;
+	}
+
+	/** Charge items already received on an order to a project: stocked items leave stock for the project. */
+	public static function assign_purchase( $req ) {
+		global $wpdb;
+		$b  = (array) $req->get_json_params();
+		$po = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . soko_t( 'purchases' ) . ' WHERE id = %d', (int) $req['id'] ), ARRAY_A ); // phpcs:ignore
+		if ( ! $po ) {
+			return self::err( 'Order not found.', 404 );
+		}
+		if ( 'received' !== $po['status'] ) {
+			return self::err( 'Choose the project on the order itself; this order has not been received yet.' );
+		}
+		$items = soko_json( $po['items'] );
+		$share = (float) $po['vat'] > 0 && (float) $po['total'] > 0 ? ( (float) $po['total'] - (float) $po['vat'] ) / (float) $po['total'] : 1;
+		$today = soko_today();
+		if ( $lk = Soko_Accounts::locked( $today ) ) { // phpcs:ignore
+			return $lk;
+		}
+		$done = array();
+		foreach ( (array) ( isset( $b['lines'] ) ? $b['lines'] : array() ) as $k => $ref ) {
+			if ( ! isset( $items[ $k ] ) ) {
+				continue;
+			}
+			$l   = $items[ $k ];
+			$old = isset( $l['job_id'] ) ? (int) $l['job_id'] : (int) $po['job_id'];
+			$jid = self::resolve_target( $ref );
+			if ( $jid === $old || $jid <= 0 ) {
+				continue;
+			}
+			if ( $old > 0 ) {
+				return self::err( $l['name'] . ' is already charged to a project. Return it from that project first.' );
+			}
+			if ( ! empty( $l['product_id'] ) ) {
+				$p = Soko_Ledger::product( (int) $l['product_id'] );
+				if ( ! $p || (float) $p['stock'] < (float) $l['qty'] - 0.0001 ) {
+					return self::err( sprintf( 'Only %s of %s are still in stock, so they cannot all be charged to the project. Issue what is left from the project page.', soko_num( $p ? $p['stock'] : 0 ), $l['name'] ) );
+				}
+				Soko_Ledger::move( (int) $l['product_id'], -1 * (float) $l['qty'], 'Issued to job', $po['number'], true, round( (float) $l['cost'] * $share, 2 ), $today, $jid );
+			} elseif ( $lk = Soko_Accounts::locked( substr( (string) $po['received'], 0, 10 ) ) ) { // phpcs:ignore
+				return $lk;
+			}
+			$items[ $k ]['job_id'] = $jid;
+			$done[]                = $l['name'];
+			self::log( $jid, 'purchase', 'Charged to this project from ' . $po['number'] . ': ' . soko_num( $l['qty'] ) . ' × ' . $l['name'] );
+		}
+		if ( ! $done ) {
+			return self::err( 'Choose a project for at least one item.' );
+		}
+		$wpdb->update( soko_t( 'purchases' ), array( 'items' => wp_json_encode( $items ) ), array( 'id' => (int) $po['id'] ) );
+		Soko_Accounts::flush();
+		return array( 'message' => 'Charged to the project: ' . implode( ', ', $done ) . '.' );
 	}
 
 	/** Products on this job's invoices that already left stock when invoiced (older invoices): issuing them again would double the cost. */
@@ -392,6 +561,7 @@ final class Soko_Ops {
 			'variance'        => round( $act_prof - $exp_prof, 2 ),
 			'day_rate'        => $day_rate,
 			'expense_rows'    => $exp_rows,
+			'purchase_rows'   => self::purchase_rows( (int) $j['id'] ),
 		);
 	}
 
@@ -439,7 +609,7 @@ final class Soko_Ops {
 		foreach ( $wpdb->get_results( 'SELECT * FROM ' . soko_t( 'jobs' ) . ' ORDER BY id DESC LIMIT 300', ARRAY_A ) as $j ) { // phpcs:ignore
 			$j['sheet'] = soko_json( $j['sheet'] );
 			$c          = self::costing( $j );
-			unset( $c['expense_rows'] );
+			unset( $c['expense_rows'], $c['purchase_rows'] );
 			$cu         = $j['customer_id'] ? Soko_Ledger::customer( (int) $j['customer_id'] ) : null;
 			$out[]      = array_merge( array( 'id' => (int) $j['id'], 'title' => $j['title'], 'customer' => $cu ? $cu['name'] : '', 'stage' => $j['stage'], 'completed' => $j['completed'], 'date' => $j['date'] ), $c );
 		}

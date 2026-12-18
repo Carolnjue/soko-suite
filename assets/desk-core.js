@@ -198,6 +198,25 @@
       K.api('me/password', { body: { current: f.current, password: f.password } }).then(function (r) { if (r.nonce) D.nonce = r.nonce; K.closeModal(); K.toast(r.message); }).catch(K.fail);
     };
   };
+  /* Projects and invoices a cost can be charged to: "job:ID" or "inv:ID". */
+  K.forTargets = function () { return K.api('cost-targets').catch(function () { return []; }); };
+  K.forSelect = function (name, val, tg, first, attr) {
+    val = val == null ? '' : String(val);
+    if (/^\d+$/.test(val) && +val > 0) val = 'job:' + val;
+    var opt = function (t) { return '<option value="' + esc(t.value) + '" data-fq="' + esc(t.search || '') + '"' + (t.value === val ? ' selected' : '') + '>' + esc(t.label) + '</option>'; };
+    var open = (tg || []).filter(function (t) { return !t.done; }), done = (tg || []).filter(function (t) { return t.done; });
+    var sel = '<select' + (name ? ' name="' + name + '"' : '') + (attr ? ' ' + attr : '') + '><option value="">' + esc(first) + '</option>' +
+      (open.length ? '<optgroup label="Open projects and invoices">' + open.map(opt).join('') + '</optgroup>' : '') +
+      (done.length ? '<optgroup label="Completed or paid">' + done.map(opt).join('') + '</optgroup>' : '') + '</select>';
+    return attr ? sel : '<input type="search" data-forq placeholder="Find by client, invoice number or place" style="margin-bottom:6px">' + sel;
+  };
+  document.addEventListener('input', function (e) {
+    var q = e.target.closest && e.target.closest('[data-forq]'); if (!q) return;
+    var s = q.nextElementSibling; if (!s || s.tagName !== 'SELECT') return;
+    var w = q.value.trim().toLowerCase(), first = null;
+    [].forEach.call(s.querySelectorAll('option'), function (o) { if (!o.value) return; var hit = !w || (o.dataset.fq || o.textContent.toLowerCase()).indexOf(w) >= 0; o.hidden = !hit; if (hit && !first) first = o; });
+    if (w && first) s.value = first.value;
+  });
   K.read = function (root) {
     var o = {};
     $$('input[name],select[name],textarea[name]', root).forEach(function (i) {

@@ -192,6 +192,8 @@ final class Soko_API {
 
 		/* ---- M-Pesa callbacks (token in the path) ---- */
 		$r( '/mpesa/(?P<token>[A-Za-z0-9]+)/(?P<what>stk|confirm|validate)', 'POST', array( __CLASS__, 'mpesa_callback' ), $open );
+		// Safaricom refuses callback addresses containing "mpesa" or "safaricom", so Daraja is given /pay/.
+		$r( '/pay/(?P<token>[A-Za-z0-9]+)/(?P<what>stk|confirm|validate)', 'POST', array( __CLASS__, 'mpesa_callback' ), $open );
 		$r( '/sms/(?P<token>[A-Za-z0-9]+)', 'POST,GET', array( 'Soko_Mpesa_Free', 'on_sms' ), $open );
 		$r( '/payments/sms-info', 'GET', function () { return array( 'url' => Soko_Mpesa_Free::sms_url(), 'last' => get_option( 'soko_sms_last', '' ) ); }, self::perm( 'soko_settings' ) );
 		$r( '/payments/statement', 'POST', function ( $req ) { $f = $req->get_file_params(); if ( empty( $f['file']['tmp_name'] ) ) { return array( 'ok' => false, 'message' => 'Choose the statement file.' ); } return Soko_Mpesa_Free::import_csv( $f['file']['tmp_name'] ); }, self::perm( 'soko_reports' ) );
@@ -895,6 +897,8 @@ final class Soko_API {
 					$v = sanitize_email( $v );
 				} elseif ( 'phone' === $f ) {
 					$v = soko_phone( $v );
+				} elseif ( 'job_id' === $f && class_exists( 'Soko_Ops' ) ) {
+					$v = Soko_Ops::resolve_target( $v );
 				} elseif ( in_array( $f, array( 'date', 'expires', 'next_action' ), true ) ) {
 					$v = $v ? sanitize_text_field( $v ) : null;
 				} else {
@@ -2442,10 +2446,23 @@ final class Soko_API {
 			if ( $c < 0 ) {
 				return new WP_Error( 'soko', 'A cost cannot be below zero.', array( 'status' => 400 ) );
 			}
-			$p       = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
-			$lines[] = array( 'product_id' => $p ? $p['id'] : 0, 'name' => $p ? $p['name'] : sanitize_text_field( $l['name'] ), 'qty' => $q, 'cost' => $c );
+			$p    = ! empty( $l['product_id'] ) ? Soko_Ledger::product( (int) $l['product_id'] ) : null;
+			$name = $p ? $p['name'] : trim( sanitize_text_field( isset( $l['name'] ) ? $l['name'] : '' ) );
+			if ( ! $p && '' === $name ) {
+				return new WP_Error( 'soko', 'Choose a product or type the item name on every line.', array( 'status' => 400 ) );
+			}
+			// A typed item can be saved to the products list so it is stocked and priced next time; it stays off the website shop.
+			if ( ! $p && ! empty( $l['save'] ) && soko_can( 'soko_stock' ) ) {
+				$p = Soko_Ledger::save_product( array( 'name' => $name, 'kind' => 'product', 'cost' => $c, 'price' => 0, 'unit' => sanitize_text_field( isset( $l['unit'] ) ? $l['unit'] : '' ), 'visible' => 0 ) );
+				$p = is_wp_error( $p ) ? null : $p;
+			}
+			// Each line can be for stock or for a project: a job, or a client's invoice (its project is opened if it has none).
+			$ref = isset( $l['for'] ) ? $l['for'] : ( isset( $b['for'] ) ? $b['for'] : ( isset( $b['job_id'] ) ? $b['job_id'] : '' ) );
+			$jid = class_exists( 'Soko_Ops' ) ? Soko_Ops::resolve_target( $ref ) : 0;
+			$lines[] = array( 'product_id' => $p ? (int) $p['id'] : 0, 'name' => $name, 'qty' => $q, 'cost' => $c, 'job_id' => $jid );
 			$total  += $q * $c;
 		}
+		$jobs_on = array_unique( array_map( function ( $x ) { return (int) $x['job_id']; }, $lines ) );
 		if ( empty( $b['supplier_id'] ) || ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . soko_t( 'suppliers' ) . ' WHERE id = %d', (int) $b['supplier_id'] ) ) ) { // phpcs:ignore
 			return new WP_Error( 'soko', 'Choose the supplier.', array( 'status' => 400 ) );
 		}
@@ -2466,7 +2483,7 @@ final class Soko_API {
 			'total'       => $total,
 			'vat'         => ! empty( $b['vat_included'] ) ? round( $total * soko_setting( 'vat_rate' ) / ( 100 + soko_setting( 'vat_rate' ) ), 2 ) : 0,
 			'notes'       => sanitize_textarea_field( isset( $b['notes'] ) ? $b['notes'] : '' ),
-			'job_id'      => isset( $b['job_id'] ) ? max( 0, (int) $b['job_id'] ) : 0,
+			'job_id'      => 1 === count( $jobs_on ) ? (int) reset( $jobs_on ) : 0,
 		);
 		$id = (int) $req['id'];
 		if ( $id ) {
@@ -2737,6 +2754,15 @@ final class Soko_API {
 			if ( $q > $left + 0.0001 ) {
 				return new WP_Error( 'soko', sprintf( 'Only %s × %s from %s can still be sent back.', $left + 0, $l['name'], $po['number'] ), array( 'status' => 400 ) );
 			}
+			$ljob = isset( $l['job_id'] ) ? (int) $l['job_id'] : (int) $po['job_id'];
+			if ( $ljob > 0 ) {
+				// It was charged to a project on arrival: take it off the project first, at the cost it went out at.
+				$issued = (float) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(-SUM(qty),0) FROM ' . soko_t( 'moves' ) . " WHERE ref = %s AND product_id = %d AND job_id = %d AND reason IN ('Issued to job','Returned from job')", $po['number'], $l['product_id'], $ljob ) ); // phpcs:ignore
+				$from_job = min( $q, max( 0, $issued ) );
+				if ( $from_job > 0 ) {
+					Soko_Ledger::move( (int) $l['product_id'], $from_job, 'Returned from job', $po['number'], true, round( (float) $l['cost'] * $share, 2 ), $date, $ljob );
+				}
+			}
 			$prod = Soko_Ledger::product( (int) $l['product_id'] );
 			if ( $q <= 0 || ! $prod || (float) $prod['stock'] < $q ) {
 				return new WP_Error( 'soko', 'Not enough ' . $l['name'] . ' in stock to send back.', array( 'status' => 400 ) );
@@ -2902,6 +2928,14 @@ final class Soko_API {
 				}
 			}
 			Soko_Ledger::move( $l['product_id'], $l['qty'], 'Received', $po['number'], true, $net_cost > 0 ? $net_cost : null, $when );
+			// Bought for a project: it passes through stock and goes straight to the project, at what it cost.
+			$ljob = isset( $l['job_id'] ) ? (int) $l['job_id'] : (int) $po['job_id'];
+			if ( $ljob > 0 ) {
+				Soko_Ledger::move( $l['product_id'], -1 * (float) $l['qty'], 'Issued to job', $po['number'], true, $net_cost > 0 ? $net_cost : null, $when, $ljob );
+				if ( class_exists( 'Soko_Ops' ) ) {
+					Soko_Ops::log( $ljob, 'purchase', 'Received for this project on ' . $po['number'] . ': ' . soko_num( $l['qty'] ) . ' × ' . $l['name'] );
+				}
+			}
 		}
 		$wpdb->update(
 			soko_t( 'purchases' ),
@@ -2924,7 +2958,7 @@ final class Soko_API {
 		}
 		$hurt = class_exists( 'Soko_Ops' ) ? Soko_Ops::after_receive( $po, $items, $bad, isset( $b['damage_note'] ) ? $b['damage_note'] : '', isset( $b['damage_photo'] ) ? $b['damage_photo'] : '', $when, isset( $rest_no ) ? $rest_no : '' ) : '';
 		soko_log( 'Received ' . $po['number'] . ' into stock', 'purchase', $po['number'] );
-		return array( 'message' => $po['number'] . ' received. Stock updated.' . ( ! empty( $rest_no ) ? ' The rest is now on ' . $rest_no . '.' : '' ) . $hurt );
+		return array( 'message' => $po['number'] . ' received. Stock and project costs updated.' . ( ! empty( $rest_no ) ? ' The rest is now on ' . $rest_no . '.' : '' ) . $hurt );
 	}
 
 	/* ---- reports ---- */

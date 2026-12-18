@@ -33,7 +33,7 @@ final class Soko_Mpesa {
 	}
 
 	public static function callback_url( $what ) {
-		return rest_url( 'soko/v1/mpesa/' . self::cfg()['token'] . '/' . $what );
+		return rest_url( 'soko/v1/pay/' . self::cfg()['token'] . '/' . $what );
 	}
 
 	/** Check the keys with Safaricom without charging anyone. */

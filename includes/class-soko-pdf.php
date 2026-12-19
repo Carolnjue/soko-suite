@@ -175,7 +175,8 @@ final class Soko_PDF {
 		$pdf->SetFont( 'Helvetica', '', 9.5 );
 		self::color( $pdf, self::INK );
 		foreach ( $right as $line ) {
-			$pdf->Cell( 85, 5, self::t( $line ), 0, 2, 'R' );
+			$pdf->SetX( 110 );
+			$pdf->MultiCell( 85, 5, self::t( $line ), 0, 'R' );
 		}
 		$pdf->SetXY( 15, 32 );
 		$pdf->SetFont( 'Helvetica', '', 8.5 );
@@ -232,8 +233,8 @@ final class Soko_PDF {
 			if ( self::$pages < 2 || strlen( $try ) ) {
 				$out = $try;
 			}
-			// Still two pages: closer item rows. The payment details never shrink or move.
-			foreach ( array( 1 ) as $lvl ) {
+			// Still two pages: closer item and total rows, same type sizes. The payment details keep their place and size.
+			foreach ( array( 1, 2 ) as $lvl ) {
 				if ( self::$pages < 2 ) {
 					break;
 				}
@@ -297,6 +298,9 @@ final class Soko_PDF {
 			$right[] = 'For invoice: ' . $d['meta']['invoice'];
 		}
 		$terms = $sale && isset( $pr['terms'] ) ? trim( (string) $pr['terms'] ) : '';
+		if ( preg_match( '/cheque/i', $terms ) ) {
+			$terms = 'COD'; // a "cheques payable to" note is not a payment term: it is shown with the payment details
+		}
 		if ( $terms && empty( $pending ) ) {
 			$am = isset( $d['meta']['advance'] ) && is_array( $d['meta']['advance'] ) ? $d['meta']['advance'] : array();
 			if ( $sale && Soko_Ledger::is_cod( $terms ) && ! empty( $am['value'] ) ) {
@@ -428,7 +432,7 @@ final class Soko_PDF {
 				$txt = self::t( $l['description'] );
 				$nl  = self::nb_lines( $pdf, 80, $txt );
 				$lh  = self::$paymini ? 4.0 : ( self::$tight ? 4.2 : 4.8 );
-				$h   = max( self::$paymini ? 6 : ( self::$tight ? 7 : 8 ), $nl * $lh + ( self::$paymini ? 2 : ( self::$tight ? 2.4 : 3.4 ) ) );
+				$h   = max( 2 === self::$paymini ? 5.4 : ( self::$paymini ? 6 : ( self::$tight ? 7 : 8 ) ), $nl * $lh + ( self::$paymini ? 1.6 : ( self::$tight ? 2.4 : 3.4 ) ) );
 				if ( $y0 + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
 					$pdf->AddPage();
 					$y0 = $pdf->GetY();
@@ -519,9 +523,10 @@ final class Soko_PDF {
 					$lw = min( 90, (int) ceil( $pdf->GetStringWidth( self::t( $t[0] ) ) ) + 3 ); // a long label gets room to the left
 				}
 				$pdf->SetX( 160 - $lw );
-				$pdf->Cell( $lw, $last ? 9 : 6, self::t( $t[0] ), $last ? 'T' : 0, 0, 'L' );
+				$th = 2 === self::$paymini ? 5.2 : 6;
+				$pdf->Cell( $lw, $last ? 9 : $th, self::t( $t[0] ), $last ? 'T' : 0, 0, 'L' );
 				$pdf->SetFont( 'Helvetica', $last ? 'B' : '', $last ? 12 : 9.5 );
-				$pdf->Cell( 35, $last ? 9 : 6, self::t( $t[1] ), $last ? 'T' : 0, 1, 'R' );
+				$pdf->Cell( 35, $last ? 9 : $th, self::t( $t[1] ), $last ? 'T' : 0, 1, 'R' );
 			}
 		}
 
@@ -573,7 +578,7 @@ final class Soko_PDF {
 			$pdf->SetY( $y + $h + 2 );
 		}
 		if ( 'quote' === $d['type'] && 'void' !== $d['status'] && ( ! isset( $d['currency'] ) || 'USD' !== $d['currency'] ) ) {
-			// Payment details: one compact block, always in the same place under the totals, body-size type with bold values.
+			// Payment details: directly under the totals, full width, the same on every quotation; body-size type with bold values.
 			$bk   = array_filter( (array) ( isset( $s['bank'] ) ? $s['bank'] : array() ) );
 			$ins  = Soko_Mpesa::instructions( $d['number'] );
 			$mp   = Soko_Mpesa::ready() && $ins['number'] ? array( $ins['kind'], $ins['number'], $ins['account'] ) : ( ! empty( $bk['paybill'] ) ? array( 'Paybill', $bk['paybill'], isset( $bk['paybill_account'] ) ? $bk['paybill_account'] : '' ) : null );
@@ -672,7 +677,7 @@ final class Soko_PDF {
 				$pdf->SetFont( 'Helvetica', '', 9 );
 				self::color( $pdf, self::INK );
 				if ( $war ) {
-					$pdf->MultiCell( 0, 4.6, self::t( $war ) );
+					$pdf->MultiCell( 0, 4.6, self::t( ( preg_match( '/^warrant/i', $war ) ? '' : 'Warranty: ' ) . $war ) );
 				}
 				if ( $chq ) {
 					$pdf->SetFont( 'Helvetica', 'B', 9 );

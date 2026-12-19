@@ -64,6 +64,10 @@ final class Soko_Ops {
 
 	public static function log( $job_id, $kind, $text, $ref = '' ) {
 		global $wpdb;
+		$w = soko_worker();
+		if ( $w ) {
+			$text = $text . ' (' . $w . ')'; // on the shared technician login, who did it
+		}
 		$wpdb->insert( soko_t( 'job_log' ), array( 'job_id' => (int) $job_id, 'kind' => substr( $kind, 0, 30 ), 'text' => mb_substr( (string) $text, 0, 250 ), 'ref' => substr( (string) $ref, 0, 60 ), 'user_id' => get_current_user_id(), 'created' => soko_now() ) );
 	}
 
@@ -770,6 +774,7 @@ final class Soko_Ops {
 			'reviews'   => $wpdb->get_results( $wpdb->prepare( 'SELECT r.*, s.name AS supplier FROM ' . soko_t( 'reviews' ) . ' r LEFT JOIN ' . soko_t( 'suppliers' ) . ' s ON s.id = r.supplier_id WHERE r.job_id = %d ORDER BY r.id', $id ), ARRAY_A ), // phpcs:ignore
 			'install'   => $wpdb->get_row( $wpdb->prepare( 'SELECT id, code, optin, next_service FROM ' . soko_t( 'installs' ) . ' WHERE job_id = %d', $id ), ARRAY_A ), // phpcs:ignore
 			'timeline'  => self::timeline( $j, $docs ),
+			'surveyed'  => (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . soko_t( 'surveys' ) . ' WHERE job_id = %d', $id ) ), // phpcs:ignore
 			'can_work'  => self::can_sheet( $id ) ? 1 : 0,
 			'can_dss'   => ( soko_can( 'soko_settings' ) || soko_can( 'soko_crm' ) ) ? 1 : 0,
 			'warranty_default' => self::warranty_text( $j ),
@@ -1445,7 +1450,7 @@ final class Soko_Ops {
 			array(
 				'date'        => $date,
 				'category'    => $cat,
-				'description' => sanitize_text_field( isset( $b['description'] ) ? $b['description'] : '' ),
+				'description' => trim( ( soko_worker() ? soko_worker() . ': ' : '' ) . sanitize_text_field( isset( $b['description'] ) ? $b['description'] : '' ), ': ' ),
 				'amount'      => $amt,
 				'vat'         => 0,
 				'method'      => 'Staff claim',
@@ -2247,7 +2252,7 @@ final class Soko_Ops {
 		$b  = (array) $req->get_json_params();
 		$id = isset( $req['id'] ) ? (int) $req['id'] : 0;
 		$d  = array();
-		foreach ( array( 'roof', 'orientation', 'shading', 'supply', 'outages', 'loads', 'bill', 'distance', 'earthing', 'access', 'notes' ) as $k ) {
+		foreach ( array( 'roof', 'orientation', 'shading', 'supply', 'outages', 'loads', 'bill', 'distance', 'earthing', 'access', 'notes', 'goal', 'roof_space', 'floors', 'db_distance', 'inverter_spot', 'db', 'ladder', 'battery_kwh', 'panels' ) as $k ) {
 			if ( isset( $b[ $k ] ) ) {
 				$d[ $k ] = sanitize_textarea_field( mb_substr( (string) $b[ $k ], 0, 1000 ) );
 			}
@@ -2267,6 +2272,14 @@ final class Soko_Ops {
 			$d['peak_w']  = round( $w );
 			$d['daily_wh'] = round( $e );
 			$d['suggest_kva'] = $w > 0 ? max( 1, ceil( $w * 1.25 / 800 ) ) : 0; // 25% headroom at 0.8 power factor, rounded up
+		}
+		if ( isset( $b['shots'] ) && is_array( $b['shots'] ) ) {
+			$d['shots'] = array();
+			foreach ( array( 'roof', 'db', 'meter', 'spot', 'route' ) as $k ) {
+				if ( ! empty( $b['shots'][ $k ] ) ) {
+					$d['shots'][ $k ] = soko_rel( esc_url_raw( (string) $b['shots'][ $k ] ) );
+				}
+			}
 		}
 		if ( isset( $b['photos'] ) && is_array( $b['photos'] ) ) {
 			$d['photos'] = array_slice( array_values( array_filter( array_map( function ( $u ) { return soko_rel( esc_url_raw( (string) $u ) ); }, $b['photos'] ) ) ), 0, 30 );

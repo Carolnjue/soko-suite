@@ -312,7 +312,7 @@
 
         '<div class="grid2">' + K.field('Currency', 'currency', doc && doc.currency ? doc.currency : 'KES', 'select', { options: [['KES', 'Kenya shillings (KES)'], ['USD', 'US dollars (USD)']], hint: 'USD documents show the I&M USD account and SWIFT code.' }) + '<div data-ratebox' + (doc && doc.currency === 'USD' ? '' : ' hidden') + '>' + K.field('Rate (KES per USD)', 'rate', doc && doc.currency === 'USD' ? doc.rate : ((K.me.settings || {}).usd_rate || ''), 'number', { step: '0.0001', min: 0, hint: 'Used for the accounts. Prices below are in USD.' }) + '</div></div>' +
         '<div class="scroll"><table class="lines"><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th><th></th></tr></thead><tbody data-ls></tbody></table></div><datalist id="doc-units">' + ['Pcs', 'Sheets', 'Metres', 'Rolls', 'Sets', 'Pairs', 'Lot', 'Days', 'Trips', 'Hours'].map(function (u) { return '<option value="' + u + '">'; }).join('') + '</datalist>' +
-        '<div class="pickrow"><div class="custpick"><input placeholder="Add a product: type to search" data-ps autocomplete="off"><div class="dd" hidden data-pd></div></div><button class="btn" data-addc>' + ic(I.plus) + 'Custom line</button><button class="btn" data-addi>' + ic(I.plus) + 'Installation</button></div>' +
+        '<div class="pickrow"><div class="custpick"><input placeholder="Add a product: type to search" data-ps autocomplete="off"><div class="dd" hidden data-pd></div></div><button class="btn" data-addpk>' + ic(I.plus) + 'Package</button><button class="btn" data-addc>' + ic(I.plus) + 'Custom line</button><button class="btn" data-addi>' + ic(I.plus) + 'Installation</button><button class="btn" data-addt>' + ic(I.plus) + 'Transport</button>' + (K.canProducts() ? '<button class="btn ghost" data-savepk title="Save the products on this quotation as a package you can quote again">Save items as a package</button>' : '') + '</div>' +
         (function () {
           var pm = (doc && doc.meta) || {}, st = K.me.settings || {}, off = K.can('reports'), adv = pm.advance || {};
           var open = pm.project_type || pm.requirements || pm.site_condition || adv.value || pm.terms || pm.warranty || pm.kva;
@@ -374,6 +374,28 @@
         if (ex) ex.qty++; else lines.push({ product_id: p.id, description: p.name, qty: 1, price: p.price });
         ps.value = ''; pd.hidden = true; draw();
       });
+      // Packages: pick a ready system; transport is a separate line, free within the delivery area.
+      $('[data-addpk]', m).onclick = function () {
+        var packs = prods.filter(function (p) { return p.kind === 'package'; });
+        if (!packs.length) { K.toast('No packages yet. Create them under Packages.', true); return; }
+        var pm = K.modal('Add a package', '<div class="pkpick">' + packs.map(function (p) { return '<button type="button" class="pkrow" data-pkp="' + p.id + '"><span><b>' + esc(p.name) + '</b><small>' + esc((p.parts || []).map(function (x) { return K.num(x.qty) + ' × ' + x.name; }).join(', ')) + '</small></span><b>' + money(p.offer ? p.offer.price : p.price) + '</b></button>'; }).join('') + '</div>', '<button class="btn" data-mx>Close</button>');
+        $$('[data-pkp]', pm).forEach(function (b) { b.onclick = function () {
+          var p = packs.filter(function (x) { return +x.id === +b.dataset.pkp; })[0];
+          lines.push({ product_id: p.id, description: p.name, qty: 1, price: p.offer ? p.offer.price : p.price });
+          K.closeModal(); draw();
+        }; });
+      };
+      $('[data-addt]', m).onclick = function () { lines.push({ product_id: 0, description: 'Transport to site' + ($('[name=location]', m).value ? ' (' + $('[name=location]', m).value + ')' : ''), qty: 1, price: 0, unit: 'Trips' }); draw(); var pr = $$('[data-lp]', m).pop(); if (pr) { pr.focus(); pr.select(); } };
+      var spk = $('[data-savepk]', m); if (spk) spk.onclick = function () {
+        var parts = [], seen = {};
+        lines.forEach(function (l) { var p = prods.filter(function (x) { return +x.id === +l.product_id; })[0]; if (!p || p.kind === 'service') return;
+          if (p.kind === 'package') (p.parts || []).forEach(function (pt) { seen[pt.product_id] = (seen[pt.product_id] || 0) + pt.qty * l.qty; });
+          else seen[p.id] = (seen[p.id] || 0) + +l.qty; });
+        Object.keys(seen).forEach(function (k) { parts.push({ product_id: +k, qty: seen[k] }); });
+        if (!parts.length) { K.toast('Add products from the list first. Typed lines and services are not saved into a package.', true); return; }
+        var tot = lines.reduce(function (a, l) { var p = prods.filter(function (x) { return +x.id === +l.product_id; })[0]; return a + (p && p.kind !== 'service' ? l.qty * l.price : 0); }, 0);
+        K.editProduct(0, 'package', { name: ($('[name=requirements]', m) && $('[name=requirements]', m).value) || '', price: Math.round(tot), parts: parts, visible: 0, cat: (K.cats.filter(function (c) { return /kit|package/i.test(c.name + c.id); })[0] || K.cats[0] || {}).id }, function () { K.products(true).then(function (ps) { prods = ps; K.toast('Package saved. It is under Packages, ready to quote.'); }); });
+      };
       $('[data-addc]', m).onclick = function () { lines.push({ product_id: 0, description: '', qty: 1, price: 0 }); draw(); var l = $$('[data-ld]', m).pop(); if (l) l.focus(); };
       $('[data-addi]', m).onclick = function () {
         var fee = lines.reduce(function (a, l) { var p = prods.filter(function (x) { return +x.id === +l.product_id; })[0]; return a + (p ? (p.install_fee || 0) * l.qty : 0); }, 0);
@@ -762,10 +784,10 @@
       draw();
     }).catch(K.fail);
   };
-  K.editProduct = function (id, kind) {
+  K.editProduct = function (id, kind, preset, onSaved) {
     var load = id ? K.products().then(function (ps) { return ps.filter(function (p) { return +p.id === +id; })[0]; }) : Promise.resolve(null);
     Promise.all([load, id ? K.api('products/' + id + '/moves') : Promise.resolve([])]).then(function (res) {
-      var p = res[0] || { kind: kind || 'product', visible: 1, vatable: 1, specs: {}, images: [], cat: (K.cats[0] || {}).id, unit: 'pc', warranty: '1 year' }, moves = res[1];
+      var p = res[0] || Object.assign({ kind: kind || 'product', visible: 1, vatable: 1, specs: {}, images: [], cat: (K.cats[0] || {}).id, unit: 'pc', warranty: '1 year' }, preset || {}), moves = res[1];
       var specs = Object.keys(p.specs || {}).map(function (k) { return [k, p.specs[k]]; });
       var images = (p.images || []).slice();
       var body = '<div class="grid2">' + K.field('Name', 'name', p.name, 'text') + K.field('Product code', 'sku', p.sku, 'text') + '</div>' +
@@ -826,6 +848,9 @@
         $('[data-packbox]', m).style.display = pk ? '' : 'none';
         var sr = $('[data-stockrow]', m); if (sr) sr.style.display = pk ? 'none' : '';
         var cf = $('[name=cost]', m); if (cf) { cf.disabled = pk; }
+        var lw = $('[name=watts]', m), lk = $('[name=kwh]', m);
+        if (lw && lw.closest('.f')) $('label', lw.closest('.f')).textContent = pk ? 'Inverter size (W), used to match site surveys' : 'Power (W) for the solar calculator';
+        if (lk && lk.closest('.f')) $('label', lk.closest('.f')).textContent = pk ? 'Battery (kWh), used to match site surveys' : 'Storage (kWh) for the solar calculator';
       };
       $('[name=kind]', m).addEventListener('change', kindSync); kindSync();
       m.getParts = function () { return parts.filter(function (r) { return r.product_id && r.qty > 0; }); };
@@ -848,13 +873,56 @@
         if (f.kind === 'package') { f.parts = m.getParts(); delete f.cost; delete f.stock; delete f.reorder; if (!f.parts.length) { K.toast('Add the items that make up this package.', true); return; } }
         if (f.min_price !== undefined && +f.min_price > 0 && +f.price > 0 && +f.min_price > +f.price) { K.toast('The lowest price cannot be above the selling price.', true); return; }
         if (f.min_price === '') f.min_price = 0;
-        var go = function () { K.api('products' + (id ? '/' + id : ''), { body: f }).then(function () { K.closeModal(); K.toast('Saved. The website shop is updated.'); productsCache = null; if (K.mod === 'stock') K.route(); }).catch(K.fail); };
+        var go = function () { K.api('products' + (id ? '/' + id : ''), { body: f }).then(function () { K.closeModal(); K.toast('Saved. The website shop is updated.'); productsCache = null; if (onSaved) onSaved(); else if (K.mod === 'stock' || K.mod === 'packages') K.route(); }).catch(K.fail); };
         if (f.cost !== undefined && +f.cost > 0 && +f.price > 0 && +f.cost > +f.price) return K.confirm('The cost price (' + money(f.cost) + ') is higher than the selling price (' + money(f.price) + '), so each sale makes a loss. Save anyway?', 'Save anyway').then(function (y) { if (y) go(); });
         go();
       };
       var del = $('[data-del]', m);
       if (del) del.onclick = function () { K.confirm('Delete ' + esc(p.name) + '? If it is on past invoices it will be hidden instead.', 'Delete', true).then(function (y) { if (y) K.api('products/' + id, { method: 'DELETE' }).then(function (r) { K.closeModal(); K.toast(r.message || 'Deleted'); productsCache = null; K.route(); }).catch(K.fail); }); };
     }).catch(K.fail);
+  };
+
+  /* ------------------------------------------------------------ Packages: ready systems to quote in one click */
+  // A package is one line on a quotation (its items listed under it), one price, and its own margin.
+  // Sales quote it as it is; transport is added only outside the free delivery area.
+  K.quotePackage = function (pk, extra, cust) {
+    var lines = [{ product_id: pk.id, description: pk.name, qty: 1, price: pk.offer ? pk.offer.price : pk.price }].concat(extra || []);
+    var d = { lines: lines, date: K.today(), due: K.add(K.today(), +K.me.settings.quote_valid || 7), meta: { project_type: 'Solar PV system', requirements: pk.name, kva: +pk.watts > 0 ? Math.round(pk.watts / 100) / 10 : '', install: 1 } };
+    if (cust && cust.id) d.customer = cust;
+    K.editDoc('quote', d);
+  };
+  K.V.packages = function (v) {
+    var st = { q: '' };
+    var draw = function () {
+      K.products(true).then(function (ps) {
+        var packs = ps.filter(function (p) { return p.kind === 'package'; }), prof = K.can('reports') || K.can('purchases'), edit = K.canProducts();
+        var q = st.q.toLowerCase(), list = packs.filter(function (p) { return !q || (p.name + ' ' + (p.runs || '') + ' ' + (p.parts || []).map(function (x) { return x.name; }).join(' ')).toLowerCase().indexOf(q) > -1; });
+        list.sort(function (a, b) { return (+a.watts || 0) - (+b.watts || 0) || a.price - b.price; });
+        v.innerHTML = K.head('Packages', 'Ready systems at one price. Quote one in a click: the items are listed under it on the quotation and come out of stock when it is sold.',
+          (edit ? '<button class="btn sun" data-np>' + ic(I.plus) + 'New package</button>' : '')) +
+          '<div class="toolbar"><input type="search" placeholder="Search packages, items or what they power" data-q value="' + esc(st.q) + '" style="max-width:360px"></div>' +
+          (list.length ? '<div class="pkgrid">' + list.map(function (p) {
+            var price = p.offer ? p.offer.price : p.price, margin = price - (+p.cost || 0);
+            return '<article class="pkcard">' +
+              '<header><div><h3>' + esc(p.name) + '</h3>' + (p.runs ? '<p class="tiny">' + esc(p.runs) + '</p>' : '') + '</div>' + (p.visible ? '' : '<span class="pill">Not on website</span>') + '</header>' +
+              '<div class="pkprice">' + (p.offer ? '<s>' + money(p.price) + '</s> ' : '') + '<b>' + money(price) + '</b>' + (p.offer ? ' <span class="pill sun">Offer: ' + K.num(p.offer.left) + ' left</span>' : '') + '</div>' +
+              '<ul class="pkparts">' + (p.parts || []).map(function (x) { return '<li><span>' + K.num(x.qty) + ' ×</span> ' + esc(x.name) + '</li>'; }).join('') + '</ul>' +
+              '<div class="pkfoot"><span class="tiny">' + (K.num(p.stock) > 0 ? K.num(p.stock) + ' can be supplied from stock' : 'Items to order from suppliers') + (+p.min_price > 0 ? ' · lowest ' + money(p.min_price) : '') + '</span>' + (prof && +p.cost > 0 ? '<span class="tiny">Margin <b>' + money(margin) + '</b> (' + (price > 0 ? Math.round(margin / price * 100) : 0) + '%)</span>' : '') + '</div>' +
+              '<div class="acts"><button class="btn sun sm" data-qp="' + p.id + '">' + ic(I.plus) + 'Quote this</button>' + (edit ? '<button class="btn sm" data-ep="' + p.id + '">Edit</button><button class="btn sm" data-dp="' + p.id + '">Copy as a new package</button>' : '') + '<a class="btn sm ghost" target="_blank" rel="noopener" href="' + esc(p.url || '#') + '">On website</a></div>' +
+              '</article>';
+          }).join('') + '</div>' : '<div class="box empty"><p>' + (packs.length ? 'No package matches.' : 'No packages yet.') + '</p>' + (edit && !packs.length ? '<p class="tiny">Click <b>New package</b>, give it a name such as "DynaSmart 5 kVA", then add the panels, inverter, battery and accessories that go into it. You can also save any quotation\'s items as a package from the quotation itself.</p>' : '') + '</div>');
+        var byId = {}; packs.forEach(function (p) { byId[p.id] = p; });
+        var np = $('[data-np]', v); if (np) np.onclick = function () { K.editProduct(0, 'package', { cat: (K.cats.filter(function (c) { return /kit|package/i.test(c.name + c.id); })[0] || K.cats[0] || {}).id }, draw); };
+        var qi = $('[data-q]', v); qi.oninput = function () { st.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(function () { draw(); setTimeout(function () { var x = $('[data-q]', v); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 0); }, 250); };
+        $$('[data-qp]', v).forEach(function (b) { b.onclick = function () { K.quotePackage(byId[b.dataset.qp]); }; });
+        $$('[data-ep]', v).forEach(function (b) { b.onclick = function () { K.editProduct(+b.dataset.ep, 'package', null, draw); }; });
+        $$('[data-dp]', v).forEach(function (b) { b.onclick = function () {
+          var o = byId[b.dataset.dp];
+          K.editProduct(0, 'package', { name: o.name + ' (custom)', cat: o.cat, price: o.price, min_price: o.min_price, runs: o.runs, description: o.description, warranty: o.warranty, watts: o.watts, kwh: o.kwh, install_fee: o.install_fee, visible: 0, parts: (o.parts || []).map(function (x) { return { product_id: x.product_id, qty: x.qty }; }) }, draw);
+        }; });
+      }).catch(K.fail);
+    };
+    draw();
   };
   /* Price list import: read the file, show what will change, then apply. */
   K.importPrices = function () {
@@ -1241,11 +1309,16 @@
       v.innerHTML = K.head('Team and access', 'Give each person their own sign-in. They see only the parts of the Desk their role allows.', '<button class="btn sun" data-nu>' + ic(I.plus) + 'Add team member</button>') + K.tabs('team', [['people', 'People'], ['log', 'Sign-in log']], 'people') +
         '<div class="box">' + K.table([{ k: 'name', label: 'Name', f: function (u) { return '<b>' + esc(u.name) + '</b>' + (u.disabled ? ' ' + K.badge('void', 'Switched off') : ''); } }, { k: 'label', label: 'Role' }, { k: 'email', label: 'Email' }, { k: 'phone', label: 'Phone' }, { k: 'last', label: 'Last seen' }], r.users, { click: 1 }) + '</div>' +
         '<div class="box"><h3>What each role can open</h3><div class="scroll"><table class="matrix"><thead><tr><th>Area</th>' + r.roles.map(function (x) { return '<th>' + esc(x.label) + '</th>'; }).join('') + '</tr></thead><tbody>' + r.modules.map(function (m) { return '<tr><td>' + esc(m.label) + '</td>' + r.roles.map(function (x) { return '<td>' + (x.caps.indexOf(m.cap) > -1 ? '<span class="yes">✓</span>' : '<span class="no">—</span>') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div></div>';
+      if (K.can('settings')) {
+        var tb = $('.box', v);
+        if (tb) tb.insertAdjacentHTML('afterend', '<div class="box"><h3>Technicians on the shared login</h3><p class="sub">Names offered when someone signs in with the shared technician account, and in each job\'s Team. One name per line.</p><textarea data-crew rows="4" style="width:100%" placeholder="e.g.&#10;Kevin Otieno&#10;Dennis Mwangi">' + esc((K.me.settings.crew || '')) + '</textarea><div class="acts" style="margin-top:8px"><button class="btn pri" data-crews>Save names</button></div></div>');
+        var cb = $('[data-crews]', v); if (cb) cb.onclick = function () { K.api('settings', { body: { crew: $('[data-crew]', v).value } }).then(function (n) { K.me.settings = n; K.me.crew = String(n.crew || '').split(/[\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean); K.toast('Names saved'); }).catch(K.fail); };
+      }
       $$('[data-tabs="team"] button', v).forEach(function (b) { b.onclick = function () { location.hash = b.dataset.t === 'log' ? '#users/log' : '#users'; }; });
       var edit = function (u) {
         u = u || { role: 'soko_sales' };
         if (u.role === 'administrator') { K.toast('This is the web team support account and cannot be changed here.', true); return; }
-        var m = K.modal(u.id ? esc(u.name) : 'Add team member', '<div class="grid2">' + K.field('Full name', 'name', u.name, 'text') + K.field('Email' + (u.id ? '' : ' (optional)'), 'email', u.email, 'email') + '</div>' + (u.id ? K.field('Username', 'username', u.login || '', 'text', { hint: 'What they type to sign in.' }) : K.field('Username (when there is no email yet)', 'username', '', 'text')) + '<div class="grid2">' + K.field('Role', 'role', u.role, 'select', { options: r.roles.map(function (x) { return [x.id, x.label]; }) }) + K.field('Phone', 'phone', u.phone, 'tel') + '</div>' + '<div class="grid2">' + (u.day_rate !== undefined && u.day_rate !== null || !u.id ? K.field('Day rate (for job costing)', 'day_rate', u.day_rate || '', 'number', { min: 0, hint: 'What a day of this person costs the business. Used only to work out labour cost on jobs; leave blank if not needed.' }) : '') + K.field('Name on documents', 'doc_name', u.doc_name || '', 'text', { ph: 'e.g. Jane W., Sales', hint: 'Printed as "Prepared by" on quotations and invoices. Leave blank to print company details only.' }) + K.field('Mobile on documents (optional)', 'doc_mobile', u.doc_mobile || '', 'tel', { hint: 'Only if they want customers to call them directly.' }) + '</div>' + (u.id ? K.field('Switch off this account', 'disabled', u.disabled ? 1 : 0, 'toggle', { hint: 'They can no longer sign in. Their records stay.' }) + K.field('New password', 'password', '', 'text', { hint: 'Type a password for them (at least 8 characters), save, then share it with them. Leave blank to keep their current one.' }) + K.field('Email them a password reset link', 'reset', 0, 'toggle') : K.field('Password (optional)', 'password', '', 'text', { hint: 'Leave blank to create one. It is emailed to them and shown once here.' })), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-s>' + (u.id ? 'Save' : 'Create account') + '</button>');
+        var m = K.modal(u.id ? esc(u.name) : 'Add team member', '<div class="grid2">' + K.field('Full name', 'name', u.name, 'text') + K.field('Email' + (u.id ? '' : ' (optional)'), 'email', u.email, 'email') + '</div>' + (u.id ? K.field('Username', 'username', u.login || '', 'text', { hint: 'What they type to sign in.' }) : K.field('Username (when there is no email yet)', 'username', '', 'text')) + '<div class="grid2">' + K.field('Role', 'role', u.role, 'select', { options: r.roles.map(function (x) { return [x.id, x.label]; }) }) + K.field('Phone', 'phone', u.phone, 'tel') + '</div>' + '<div class="grid2">' + (u.day_rate !== undefined && u.day_rate !== null || !u.id ? K.field('Day rate (for job costing)', 'day_rate', u.day_rate || '', 'number', { min: 0, hint: 'What a day of this person costs the business. Used only to work out labour cost on jobs; leave blank if not needed.' }) : '') + K.field('Name on documents', 'doc_name', u.doc_name || '', 'text', { ph: 'e.g. Jane W., Sales', hint: 'Printed as "Prepared by" on quotations and invoices. Leave blank to print company details only.' }) + K.field('Mobile on documents (optional)', 'doc_mobile', u.doc_mobile || '', 'tel', { hint: 'Only if they want customers to call them directly.' }) + '</div>' + K.field('One login shared by all technicians', 'shared', +u.shared ? 1 : 0, 'toggle', { hint: 'For the Technician role. Every technician signs in with this one account, picks their name, and sees all open jobs. Add their names under Team and access.' }) + (u.id ? K.field('Switch off this account', 'disabled', u.disabled ? 1 : 0, 'toggle', { hint: 'They can no longer sign in. Their records stay.' }) + K.field('New password', 'password', '', 'text', { hint: 'Type a password for them (at least 8 characters), save, then share it with them. Leave blank to keep their current one.' }) + K.field('Email them a password reset link', 'reset', 0, 'toggle') : K.field('Password (optional)', 'password', '', 'text', { hint: 'Leave blank to create one. It is emailed to them and shown once here.' })), '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-s>' + (u.id ? 'Save' : 'Create account') + '</button>');
         $('[data-s]', m).onclick = function () { var fm = K.read(m); K.api('users' + (u.id ? '/' + u.id : ''), { body: fm }).then(function (res) { K.closeModal(); if (res.password) K.modal('Account created', '<p>Share these details with ' + esc(K.read(m).name || 'them') + ' if the email does not arrive.</p><div class="codebox">Sign in: ' + esc(D.site) + 'desk/<br>Username: ' + esc(res.login) + '<br>Password: ' + esc(res.password) + '</div>', '<button class="btn pri" data-mx>Done</button>'); else K.toast(res.message); K.route(); }).catch(K.fail); };
       };
       $('[data-nu]', v).onclick = function () { edit(null); };
@@ -1348,7 +1421,8 @@
         '<div class="acts"><button class="btn pri" data-sm>Save</button><button class="btn" data-te>Send a test email</button></div>' +
         '<h3 style="margin-top:22px">Sample data</h3><p class="sub">Load sample customers, invoices, payments, jobs and expenses to explore the Desk. Remove them, together with any test orders, in one click before going live. Your products and website are not touched.</p><div class="acts"><button class="btn" data-dl>Load sample data</button><button class="btn danger" data-dr>Remove sample data</button></div>' +
         '<h3 style="margin-top:22px">Use the Desk as an app</h3><p class="sub">Install it once and open it like any other app, with its own icon. It always loads the latest version, so updates arrive by themselves.</p><ul class="appways"><li><b>Computer (Chrome or Edge)</b><span>Click <b>Install app</b> at the top of the Desk, or the install icon at the right of the address bar.</span></li><li><b>Android phone</b><span>Open the Desk in Chrome, tap the menu (⋮) and choose <b>Install app</b>.</span></li><li><b>iPhone</b><span>Open the Desk in Safari, tap Share and choose <b>Add to Home Screen</b>.</span></li></ul>' +
-        (K.me.admin ? '<h3 style="margin-top:22px">Software</h3><p class="sub">Version ' + esc(K.me.version) + '. Updates are applied automatically.</p><div class="acts"><button class="btn" data-up>Check for updates</button></div>' : '');
+        (K.me.admin ? '<h3 style="margin-top:22px">Software</h3><p class="sub">Version ' + esc(K.me.version) + '. Updates are applied automatically.</p><div class="acts"><button class="btn" data-up>Check for updates</button></div><details class="tech"><summary>Private updates key (for your web team)</summary><p class="tiny">A read-only access key lets updates arrive when the software repositories are private. Paste it once; it is never shown again.</p><div class="grid2">' + K.field('Access key', 'ghkey', '', 'password', { ph: 'github_pat_…' }) + '<div class="f"><label>&nbsp;</label><button class="btn" data-ghk>Save key</button></div></div></details>' : '');
+      if ($('[data-ghk]', b)) $('[data-ghk]', b).onclick = function () { var i = $('[name=ghkey]', b); K.api('system/key', { body: { key: i.value } }).then(function (r) { i.value = ''; K.toast(r.message); }).catch(K.fail); };
       if ($('[data-up]', b)) $('[data-up]', b).onclick = function (e) { e.target.disabled = true; e.target.textContent = 'Updating…'; K.api('system/update', { body: {} }).then(function (r) { K.toast(r.ok ? 'Updated to version ' + r.now + '. Reloading…' : 'You already have the latest version, or the update could not finish. Please try again later.', !r.ok); if (r.ok) setTimeout(function () { location.reload(); }, 1200); else e.target.disabled = false; }).catch(function (er) { e.target.disabled = false; K.fail(er); }); };
       $('[data-lks]', b).onclick = function () { var f = K.read(b), on = +f.lock_on ? 1 : 0, lm = Math.max(1, Math.min(240, +f.lock_minutes || 10)); save({ lock_on: on, lock_minutes: lm }).then(function () { window.DESK.lock_min = on ? lm : 0; }); };
       $('[data-sm]', b).onclick = function () { var f = K.read(b); save({ smtp: { host: f.host, port: +f.port, user: f.user, pass: f.pass, secure: f.secure } }); };

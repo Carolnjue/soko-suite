@@ -321,6 +321,21 @@ final class Soko_API {
 
 		$r( '/settings', 'GET', function () { return Soko_Settings::public_view( soko_can( 'soko_settings' ) ); }, $staff );
 		$r( '/settings', 'POST', array( __CLASS__, 'save_settings' ), self::perm( 'soko_settings' ) );
+		$r( '/system/key', 'POST', function ( $req ) {
+			$k = trim( sanitize_text_field( (string) $req->get_param( 'key' ) ) );
+			if ( '' !== $k && ! preg_match( '/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/', $k ) ) {
+				return new WP_Error( 'soko', 'That does not look like a GitHub access key. It starts with github_pat_.', array( 'status' => 400 ) );
+			}
+			if ( '' !== $k ) {
+				$r = wp_remote_get( 'https://api.github.com/repos/' . Soko_Updater::REPO, array( 'timeout' => 12, 'headers' => array( 'Authorization' => 'Bearer ' . $k, 'User-Agent' => 'Soko-Suite' ) ) );
+				if ( is_wp_error( $r ) || 200 !== wp_remote_retrieve_response_code( $r ) ) {
+					return new WP_Error( 'soko', 'GitHub did not accept that key for the Desk repository. Check it has read access to it.', array( 'status' => 400 ) );
+				}
+			}
+			update_option( 'soko_gh_token', $k, false );
+			delete_site_transient( Soko_Updater::KEY );
+			return array( 'message' => $k ? 'Key saved. Updates now work with private repositories.' : 'Key removed.', 'set' => $k ? 1 : 0 );
+		}, function () { return current_user_can( 'update_plugins' ) || soko_can( 'soko_settings' ); } );
 		$r( '/system/update', 'POST', function () { return Soko_Updater::update_now(); }, function () { return current_user_can( 'update_plugins' ) || soko_can( 'soko_settings' ); } );
 		$r( '/system/demo', 'POST', array( __CLASS__, 'demo' ), self::perm( 'soko_settings' ) );
 		$r( '/system/test-email', 'POST', array( __CLASS__, 'test_email' ), self::perm( 'soko_settings' ) );
@@ -771,6 +786,8 @@ final class Soko_API {
 			'settings' => Soko_Settings::public_view( soko_can( 'soko_settings' ) ),
 			'cats'     => soko_categories(),
 			'version'  => SOKO_VERSION,
+			'shared'   => soko_shared_login() ? 1 : 0,
+			'crew'     => soko_crew(),
 			'sets_price' => soko_sets_price() || current_user_can( 'manage_options' ),
 			'site'     => home_url( '/' ),
 			'callbacks' => soko_can( 'soko_settings' ) ? array( 'stk' => Soko_Mpesa::callback_url( 'stk' ), 'confirm' => Soko_Mpesa::callback_url( 'confirm' ), 'validate' => Soko_Mpesa::callback_url( 'validate' ) ) : null,
@@ -1282,6 +1299,15 @@ final class Soko_API {
 		}
 		$names = array_filter( array_unique( array( strtolower( trim( $u->display_name ) ), $first, strtolower( $u->user_login ) ) ) );
 		$out   = array();
+		if ( soko_shared_login() ) {
+			// One login for the whole crew: every job that is not finished or cancelled.
+			foreach ( $wpdb->get_results( 'SELECT id, doc_id, customer_id, techs, stage FROM ' . soko_t( 'jobs' ), ARRAY_A ) as $j ) { // phpcs:ignore
+				if ( ! preg_match( '/^(cancel|closed)/i', (string) $j['stage'] ) ) {
+					$out[ (int) $j['id'] ] = $j;
+				}
+			}
+			return $out;
+		}
 		foreach ( $wpdb->get_results( 'SELECT id, doc_id, customer_id, techs FROM ' . soko_t( 'jobs' ), ARRAY_A ) as $j ) { // phpcs:ignore
 			$t = array_filter( array_map( 'trim', preg_split( '/\s*(?:,|&|\band\b|\+\s*\d*)\s*/', strtolower( (string) $j['techs'] ) ) ) ); // "Kevin O. + 2", "Kevin & Dennis"
 			$t = array_merge( $t, array_map( function ( $x ) { return strtok( $x, ' ' ); }, $t ) );
@@ -3792,6 +3818,7 @@ final class Soko_API {
 				'doc_name' => get_user_meta( $u->ID, 'soko_doc_name', true ),
 				'day_rate' => self::sees_cost() ? (float) get_user_meta( $u->ID, 'soko_day_rate', true ) : null,
 				'doc_mobile' => get_user_meta( $u->ID, 'soko_doc_mobile', true ),
+				'shared'   => (int) get_user_meta( $u->ID, 'soko_shared', true ),
 				'disabled' => (bool) get_user_meta( $u->ID, 'soko_disabled', true ),
 			);
 		}
@@ -3805,16 +3832,25 @@ final class Soko_API {
 	public static function team() {
 		$out = array();
 		foreach ( get_users( array( 'role__in' => array_keys( soko_roles() ) ) ) as $u ) {
-			if ( get_user_meta( $u->ID, 'soko_disabled', true ) ) {
-				continue; // switched-off accounts are not offered for new jobs
+			if ( get_user_meta( $u->ID, 'soko_disabled', true ) || get_user_meta( $u->ID, 'soko_shared', true ) ) {
+				continue; // switched-off accounts are not offered for new jobs; the shared login is not a person
 			}
 			$out[] = array( 'id' => $u->ID, 'name' => $u->display_name );
+		}
+		foreach ( soko_crew() as $i => $c ) {
+			if ( ! in_array( strtolower( $c ), array_map( 'strtolower', wp_list_pluck( $out, 'name' ) ), true ) ) {
+				$out[] = array( 'id' => -1 - $i, 'name' => $c );
+			}
 		}
 		return $out;
 	}
 
 	/** How a team member appears on quotations and invoices. */
 	private static function save_doc_names( $id, $b ) {
+		if ( isset( $b['shared'] ) ) {
+			$tech = in_array( 'soko_technician', (array) get_userdata( $id )->roles, true );
+			update_user_meta( $id, 'soko_shared', $tech && ! empty( $b['shared'] ) ? 1 : 0 );
+		}
 		if ( isset( $b['day_rate'] ) && ( soko_can( 'soko_settings' ) || soko_can( 'soko_reports' ) ) ) {
 			update_user_meta( $id, 'soko_day_rate', max( 0, round( (float) $b['day_rate'], 2 ) ) );
 		}

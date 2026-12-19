@@ -100,6 +100,7 @@ function soko_modules() {
 	return array(
 		'home'       => array( 'Dashboard', 'soko_dashboard', 'Overview' ),
 		'sales'      => array( 'Sales and invoices', 'soko_sales', 'Sell' ),
+		'packages'   => array( 'Packages', 'soko_crm', 'Sell' ),
 		'payments'   => array( 'Payments', 'soko_payments', 'Sell' ),
 		'crm'        => array( 'Customers and leads', 'soko_crm', 'Sell' ),
 		'radar'      => array( 'Opportunity Radar', 'soko_radar', 'Sell' ),
@@ -347,3 +348,28 @@ add_action(
 		}
 	}
 );
+
+/** Technician names for the shared technician login (Team and access), one per line or comma. */
+function soko_crew() {
+	$raw = (string) soko_setting( 'crew', '' );
+	return array_values( array_unique( array_filter( array_map( 'trim', preg_split( '/[\n,]+/', $raw ) ) ) ) );
+}
+
+/** Is the current user the shared technician login used by the whole crew? */
+function soko_shared_login() {
+	return is_user_logged_in() && (int) get_user_meta( get_current_user_id(), 'soko_shared', true ) === 1;
+}
+
+/** On the shared login: the crew member working now, sent by the Desk with each request. */
+function soko_worker() {
+	if ( ! soko_shared_login() || empty( $_SERVER['HTTP_X_SOKO_WORKER'] ) ) {
+		return '';
+	}
+	$w = trim( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SOKO_WORKER'] ) ) );
+	foreach ( soko_crew() as $c ) {
+		if ( 0 === strcasecmp( $c, $w ) ) {
+			return $c;
+		}
+	}
+	return '';
+}

@@ -89,12 +89,12 @@ final class Soko_Companions {
 		foreach ( $todo as $slug ) {
 			$file = self::file( $slug );
 			if ( ! file_exists( WP_PLUGIN_DIR . '/' . $file ) ) {
-				$head = wp_remote_get( 'https://raw.githubusercontent.com/' . self::OWNER . '/' . $slug . '/main/' . $slug . '.php', array( 'timeout' => 12 ) );
+				$head = Soko_Updater::token() ? wp_remote_get( 'https://api.github.com/repos/' . self::OWNER . '/' . $slug, array( 'timeout' => 12 ) ) : wp_remote_get( 'https://raw.githubusercontent.com/' . self::OWNER . '/' . $slug . '/main/' . $slug . '.php', array( 'timeout' => 12 ) );
 				if ( is_wp_error( $head ) || 200 !== wp_remote_retrieve_response_code( $head ) ) {
 					continue; // repository not published yet; try again later
 				}
 				$upgrader = new Plugin_Upgrader( new Automatic_Upgrader_Skin() );
-				$upgrader->install( 'https://codeload.github.com/' . self::OWNER . '/' . $slug . '/zip/refs/heads/main', array( 'overwrite_package' => true ) );
+				$upgrader->install( Soko_Updater::zip( self::OWNER . '/' . $slug ), array( 'overwrite_package' => true ) );
 			}
 			if ( file_exists( WP_PLUGIN_DIR . '/' . $file ) && ! is_plugin_active( $file ) ) {
 				activate_plugin( $file );
@@ -116,7 +116,7 @@ final class Soko_Companions {
 			}
 			$active   = is_plugin_active( $file );
 			$upgrader = new Plugin_Upgrader( new Automatic_Upgrader_Skin() );
-			$upgrader->install( 'https://codeload.github.com/' . self::OWNER . '/' . $slug . '/zip/refs/heads/main', array( 'overwrite_package' => true ) );
+			$upgrader->install( Soko_Updater::zip( self::OWNER . '/' . $slug ), array( 'overwrite_package' => true ) );
 			if ( $active && ! is_plugin_active( $file ) ) {
 				activate_plugin( $file );
 			}
@@ -131,7 +131,7 @@ final class Soko_Companions {
 		global $wp_filesystem;
 		$base = basename( untrailingslashit( $source ) );
 		foreach ( self::APPS as $slug ) {
-			if ( $slug . '-main' === $base && $wp_filesystem ) {
+			if ( $wp_filesystem && preg_match( '/^(' . preg_quote( self::OWNER, '/' ) . '-)?' . preg_quote( $slug, '/' ) . '-(main|[0-9a-f]{7,40})$/i', $base ) ) { // public zip, or API zipball when the repository is private
 				$target = trailingslashit( $remote_source ) . $slug . '/';
 				if ( $wp_filesystem->move( $source, $target, true ) ) {
 					return $target;

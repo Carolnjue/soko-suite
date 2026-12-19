@@ -27,6 +27,26 @@ final class Soko_Updater {
 		add_filter( 'upgrader_pre_install', array( __CLASS__, 'remember_active' ), 5, 2 );
 		add_filter( 'upgrader_post_install', array( __CLASS__, 'keep_active' ), 20, 3 );
 		add_action( 'upgrader_process_complete', array( __CLASS__, 'done' ), 10, 2 );
+		add_filter( 'http_request_args', array( __CLASS__, 'auth' ), 10, 2 );
+	}
+
+	/** Read-only GitHub access key, so updates still arrive when the repositories are private. */
+	public static function token() {
+		return trim( (string) get_option( 'soko_gh_token', '' ) );
+	}
+
+	/** Download address of a repository's latest code: through the API with the key, or the public zip without one. */
+	public static function zip( $repo ) {
+		return self::token() ? 'https://api.github.com/repos/' . $repo . '/zipball/' . self::BRANCH : 'https://codeload.github.com/' . $repo . '/zip/refs/heads/' . self::BRANCH;
+	}
+
+	/** Send the key only to GitHub's API for this account's repositories. */
+	public static function auth( $args, $url ) {
+		$t = self::token();
+		if ( $t && 0 === strpos( $url, 'https://api.github.com/repos/' . strtok( self::REPO, '/' ) . '/' ) ) {
+			$args['headers'] = array_merge( (array) ( isset( $args['headers'] ) ? $args['headers'] : array() ), array( 'Authorization' => 'Bearer ' . $t, 'User-Agent' => 'Soko-Suite' ) );
+		}
+		return $args;
 	}
 
 	public static function current() {
@@ -34,7 +54,7 @@ final class Soko_Updater {
 	}
 
 	public static function package() {
-		return 'https://codeload.github.com/' . self::REPO . '/zip/refs/heads/' . self::BRANCH;
+		return self::zip( self::REPO );
 	}
 
 	public static function remote( $force = false ) {
@@ -44,7 +64,7 @@ final class Soko_Updater {
 		}
 		$v    = '';
 		$urls = array(
-			array( 'https://api.github.com/repos/' . self::REPO . '/contents/soko-suite.php?ref=' . self::BRANCH, array( 'Accept' => 'application/vnd.github.raw', 'User-Agent' => 'Soko-Suite' ) ),
+			array( 'https://api.github.com/repos/' . self::REPO . '/contents/soko-suite.php?ref=' . self::BRANCH, array( 'Accept' => 'application/vnd.github.raw', 'User-Agent' => 'Soko-Suite' ) ), // the key is added by auth()
 			array( 'https://raw.githubusercontent.com/' . self::REPO . '/' . self::BRANCH . '/soko-suite.php', array() ),
 		);
 		foreach ( $urls as $u ) {

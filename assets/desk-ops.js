@@ -112,12 +112,13 @@
       /* ---- overview ---- */
       if (jfState.tab === 'overview') {
         var tl = f.timeline.slice().reverse();
-        body.innerHTML = (cs ? costCard(cs) : '') +
+        body.innerHTML = K.jobSteps(f) + (cs ? costCard(cs) : '') +
           (f.docs.length ? '<div class="box"><h3>Quotations and invoices</h3>' + K.table([{ k: 'number', label: 'Number', f: function (x) { return '<a href="#" data-jdoc="' + x.id + '"><b class="mono">' + esc(x.number) + '</b></a>'; } }, { k: 'type', label: 'Type', f: function (x) { return x.type === 'quote' ? 'Quotation' : 'Invoice'; } }, { k: 'date', label: 'Date', f: function (x) { return ds(x.date); } }, { k: 'state', label: 'Status', f: function (x) { return K.badge(x.state || x.status); } }, x0(f.docs[0], 'total') ? { k: 'total', label: 'Total', n: 1, f: function (x) { return (x.currency === 'USD' ? 'USD ' + (+x.total).toFixed(2) : money(x.total)); } } : null], f.docs, { stack: false }) + '</div>' : '') +
           (f.install ? '<div class="box"><h3>Installation page</h3><p class="sub">The QR label and warranty card open this page. It shows the system, warranties and service history; no phone number, address or photos.</p><div class="acts"><a class="btn" target="_blank" rel="noopener" href="' + esc(K.me.site || (window.DESK && DESK.site) || '/') + 'installation/?c=' + esc(f.install.code) + '">' + ic(I.ext) + 'Open the page</a>' + (c.phone ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(c.phone) + '?text=' + encodeURIComponent('Hello ' + String(c.name || '').split(' ')[0] + ', your installation page with warranties and support: ' + (window.DESK ? DESK.site : '/') + 'installation/?c=' + f.install.code) + '">' + ic(I.wa) + 'Send on WhatsApp</a>' : '') + '</div>' + (f.install.next_service ? '<p class="tiny">Next service due ' + d(f.install.next_service) + '.</p>' : '') + '</div>' : '') +
           '<div class="box"><h3>Timeline</h3>' + (f.can_work ? '<div class="jfnote"><input data-note placeholder="Add a note to the job file" style="flex:1"><button class="btn" data-addnote>Add note</button></div>' : '') +
           '<ol class="tline">' + tl.map(function (t) { return '<li class="k-' + esc(t.kind) + '"><time>' + (t.at ? ds(t.at) + ' ' + K.t(t.at) : '') + '</time><span>' + esc(t.text) + (t.who ? ' <small>' + esc(t.who) + '</small>' : '') + '</span></li>'; }).join('') + '</ol></div>' +
           (f.reviews.length ? '<div class="box"><h3>Reviews</h3>' + f.reviews.map(function (r) { return '<p>' + (r.kind === 'supplier' ? '<b>' + esc(r.supplier) + '</b>: quality ' + r.quality + ', delivery ' + r.delivery + ', price ' + r.price : '<b>Client</b>: ' + '★★★★★'.slice(0, +r.rating) + '☆☆☆☆☆'.slice(0, 5 - r.rating)) + (r.comment ? '<br><small>' + esc(r.comment) + '</small>' : '') + '</p>'; }).join('') + '</div>' : '');
+        $$('[data-stepgo]', body).forEach(function (b) { b.onclick = function () { var g = b.dataset.stepgo; if (/^doc:/.test(g)) { K.closeDrawer && K.closeDrawer(); K.openDoc(+g.slice(4)); } else if (g === 'book') { var bkb = $('[data-book]', dr); if (bkb) bkb.click(); } else if (g === 'done') { var dn = $('[data-done]', dr); if (dn) dn.click(); } else { jfState.tab = g; K.jobFile(id); } }; });
         var an = $('[data-addnote]', body);
         if (an) an.onclick = function () { var t = $('[data-note]', body).value.trim(); if (!t) return; K.api('jobs/' + id + '/note', { body: { text: t } }).then(function () { reload(); }).catch(K.fail); };
       }
@@ -342,33 +343,83 @@
     var pp = $('[data-ppic]', body); if (pp) pp.onclick = function () { K.pickImage().then(function (u) { if (u) K.api('jobs/' + id + '/sheet', { body: { paper: u } }).then(function () { K.toast('Signed paper job card added.'); reload('sheet'); }).catch(K.fail); }); };
   };
 
+
+  /* The job from start to finish, with where it is now and the one thing to do next. */
+  K.jobSteps = function (f) {
+    var j = f.job, docs = f.docs || [], q = docs.filter(function (d) { return d.type === 'quote'; }), inv = docs.filter(function (d) { return d.type === 'invoice' && d.state !== 'void'; });
+    var paid = inv.reduce(function (a, d) { return a + (+d.paid || 0); }, 0), total = inv.reduce(function (a, d) { return a + (+d.total || 0); }, 0);
+    var pos = f.purchases || [], openPo = pos.filter(function (p) { return /order|partial|draft|sent/i.test(p.status || ''); });
+    var steps = [
+      { t: 'Quotation accepted', ok: q.some(function (d) { return d.status === 'accepted'; }) || inv.length > 0, go: q[0] ? 'doc:' + q[0].id : '', btn: 'Open the quotation' },
+      { t: 'Deposit received', ok: paid > 0, go: inv[0] ? 'doc:' + inv[0].id : '', btn: 'Record the deposit' },
+      { t: 'Site survey', ok: +f.surveyed > 0, go: 'survey', btn: 'Do the survey' },
+      { t: 'Materials ready', ok: (pos.length > 0 && !openPo.length) || (f.held || []).length > 0, go: 'materials', btn: openPo.length ? 'Receive the order' : 'Order or set aside materials' },
+      { t: 'Installation booked', ok: !!j.date || !!j.completed, go: 'book', btn: 'Book the installation' },
+      { t: 'Installed and signed off', ok: !!j.completed, go: j.sheet && j.sheet.signed_at ? 'done' : 'sheet', btn: j.sheet && j.sheet.signed_at ? 'Complete the job' : 'Fill in the job card' },
+      { t: 'Paid in full', ok: total > 0 && paid >= total - 1, go: inv[0] ? 'doc:' + inv[0].id : '', btn: 'Record the balance' }
+    ];
+    var next = steps.filter(function (x) { return !x.ok; })[0];
+    return '<div class="box jsteps"><h3>Where this job is</h3><ol>' + steps.map(function (x, i) { return '<li class="' + (x.ok ? 'ok' : x === next ? 'now' : '') + '"><span>' + (x.ok ? '✓' : i + 1) + '</span>' + esc(x.t) + '</li>'; }).join('') + '</ol>' +
+      (next ? '<div class="jnext"><span>Next: <b>' + esc(next.t) + '</b></span>' + (next.go ? '<button class="btn sun sm" data-stepgo="' + esc(next.go) + '">' + esc(next.btn) + '</button>' : '') + '</div>' : '<div class="jnext"><span><b>Done.</b> Everything on this job is complete and paid.</span></div>') + '</div>';
+  };
   /* ------------------------------------------------------------ site survey: what the technician finds before the quotation */
+  // Built so a new technician can do it alone: seven short steps, tap answers instead of typing,
+  // common appliances in one tap with typical watts, and the system size and matching package worked out at the end.
+  var APPLIANCES = [['LED bulb', 10, 6, 6], ['TV (32-43")', 80, 1, 6], ['TV (50"+)', 150, 1, 6], ['Wi-Fi router', 15, 1, 24], ['Decoder', 20, 1, 6], ['Phone charging', 10, 4, 3], ['Laptop', 65, 1, 6], ['Desktop computer', 200, 1, 8], ['Fridge', 150, 1, 10], ['Deep freezer', 200, 1, 12], ['Water dispenser', 500, 1, 4], ['Stand fan', 60, 2, 6], ['Microwave', 1200, 1, 0.3], ['Blender', 400, 1, 0.2], ['Toaster', 900, 1, 0.2], ['Washing machine', 500, 1, 1], ['Water pump (0.5 HP)', 400, 1, 2], ['Water pump (1 HP)', 750, 1, 2], ['CCTV (4 cameras + DVR)', 60, 1, 24], ['Air conditioner 1 ton', 1200, 1, 6], ['Iron box', 1000, 1, 0.5], ['Electric kettle', 2000, 1, 0.3], ['Instant shower', 3000, 1, 0.5], ['Electric cooker', 2000, 1, 1]];
+  var HEAVY = /kettle|instant shower|cooker|iron/i; // advise against running these on the inverter
   var surveyTab = function (body, f, reload) {
     var j = f.job;
-    K.api('surveys?job_id=' + j.id).then(function (list) {
-      var sv = list[0] || { data: {} }, x = sv.data || {}, photos = (x.photos || []).slice();
-      var apps = (x.appliances && x.appliances.length ? x.appliances : [{ name: 'Lights', watts: 10, qty: 6, hours: 6 }, { name: 'Fridge', watts: 150, qty: 1, hours: 10 }, { name: 'TV', watts: 100, qty: 1, hours: 5 }]);
-      var row = function (a) { return '<div class="grid4 rrow" data-app><input data-an placeholder="Appliance" value="' + esc(a.name) + '"><input type="number" min="0" data-aw placeholder="Watts" value="' + esc(a.watts) + '"><input type="number" min="1" data-aq placeholder="How many" value="' + esc(a.qty) + '"><input type="number" min="0" max="24" step="0.5" data-ah placeholder="Hours a day" value="' + esc(a.hours) + '"></div>'; };
+    Promise.all([K.api('surveys?job_id=' + j.id), K.products ? K.products().catch(function () { return []; }) : Promise.resolve([])]).then(function (res) {
+      var list = res[0], prods = res[1] || [];
+      var sv = list[0] || { data: {} }, x = sv.data || {}, photos = (x.photos || []).slice(), shots = Object.assign({}, x.shots || {});
+      var apps = (x.appliances && x.appliances.length ? x.appliances : []);
       var ro = !f.can_work;
-      body.innerHTML = '<p class="sub">Fill this in on site before the quotation. The loads give the size of system to quote; it is kept on the job.</p>' +
-        '<div class="box"><h3>Site</h3><div class="grid2">' + K.field('Roof', 'roof', x.roof || '', 'select', { options: [['', 'Choose'], ['Iron sheets', 'Iron sheets'], ['Tiles', 'Tiles'], ['Concrete slab', 'Concrete slab'], ['Ground mount', 'Ground mount'], ['Other', 'Other']] }) + K.field('Facing and tilt', 'orientation', x.orientation || '', 'text', { ph: 'e.g. North, about 15°' }) + '</div><div class="grid2">' + K.field('Shade', 'shading', x.shading || '', 'text', { ph: 'Trees, buildings, time of day' }) + K.field('Distance panels to board (m)', 'distance', x.distance || '', 'text') + '</div><div class="grid2">' + K.field('Power now', 'supply', x.supply || '', 'select', { options: [['', 'Choose'], ['KPLC, reliable', 'KPLC, reliable'], ['KPLC, frequent outages', 'KPLC, frequent outages'], ['Generator', 'Generator'], ['No power', 'No power']] }) + K.field('Monthly power bill (KES)', 'bill', x.bill || '', 'text') + '</div><div class="grid2">' + K.field('Earthing', 'earthing', x.earthing || '', 'text', { ph: 'Existing earth? Condition' }) + K.field('Access', 'access', x.access || '', 'text', { ph: 'Ladder, scaffold, gate times' }) + '</div></div>' +
-        '<div class="box"><h3>Loads</h3><div class="grid4 tiny" style="font-weight:600"><span>Appliance</span><span>Watts</span><span>How many</span><span>Hours a day</span></div><div data-apps>' + apps.map(row).join('') + '</div>' + (ro ? '' : '<button class="btn sm" type="button" data-aa>' + ic(I.plus) + 'Add appliance</button>') + '<div class="kpis" style="margin-top:12px" data-load></div></div>' +
-        '<div class="box"><h3>Photos and notes</h3><div class="phgrid" data-sp>' + photos.map(function (u) { return '<figure><img src="' + esc(u) + '" alt=""></figure>'; }).join('') + '</div>' + (ro ? '' : '<button class="btn sm" type="button" data-spa>' + ic(I.plus) + 'Add photos</button>') + K.field('Notes', 'notes', x.notes || '', 'textarea') + '</div>' +
-        (ro ? '' : '<div class="acts"><button class="btn pri" data-ss>Save survey</button><button class="btn sun" data-sk>Save and set the system size on the job</button></div>');
+      var chips = function (name, val, opts) { return '<div class="chips svch" data-ch="' + name + '">' + opts.map(function (o) { return '<button type="button" class="chip' + (String(val || '') === o ? ' on' : '') + '" data-cv="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div><input type="hidden" name="' + name + '" value="' + esc(val || '') + '">'; };
+      var q = function (label, hint, inner) { return '<div class="svq"><label>' + label + '</label>' + (hint ? '<p class="tiny">' + hint + '</p>' : '') + inner + '</div>'; };
+      var row = function (a) { return '<div class="svapp" data-app><input data-an placeholder="Appliance" value="' + esc(a.name) + '" aria-label="Appliance"><label>Watts<input type="number" min="0" data-aw value="' + esc(a.watts) + '"></label><label>How many<input type="number" min="1" data-aq value="' + esc(a.qty) + '"></label><label>Hours a day<input type="number" min="0" max="24" step="0.1" data-ah value="' + esc(a.hours) + '"></label><button type="button" class="btn sm ghost" data-ax aria-label="Remove">✕</button></div>'; };
+      var SHOTS = [['roof', 'Roof where panels go'], ['db', 'Distribution board (DB)'], ['meter', 'KPLC meter'], ['spot', 'Where the inverter will go'], ['route', 'Cable route']];
+      var step = function (n, title, inner) { return '<section class="box svstep" data-step="' + n + '"><h3><span class="svn">' + n + '</span>' + title + '</h3>' + inner + '</section>'; };
+      body.innerHTML = '<p class="sub">Do this on site, step by step. Tap the answers; type only where asked. Everything saves to this job, and the last step gives the system size and the package to quote.</p><div class="svprog" data-prog></div>' +
+        step(1, 'What does the customer want?', q('Main reason', '', chips('goal', x.goal, ['Backup during outages', 'Cut the KPLC bill', 'Off-grid (no KPLC)', 'Water pumping', 'Lighting / security', 'CCTV'])) + q('Power now', '', chips('supply', x.supply, ['KPLC, reliable', 'KPLC, frequent outages', 'Generator', 'No power'])) + '<div class="grid2">' + K.field('Monthly power bill (KES)', 'bill', x.bill || '', 'number', { min: 0 }) + K.field('Outages, how often', 'outages', x.outages || '', 'text', { ph: 'e.g. 2 to 3 times a week, 4 hours' }) + '</div>') +
+        step(2, 'What will run on solar?', '<p class="tiny">Tap what the customer has. Change the numbers if needed: hours are how long it runs in a day.</p><div class="chips svadd">' + APPLIANCES.map(function (a, i) { return '<button type="button" class="chip" data-ap="' + i + '">+ ' + esc(a[0]) + '</button>'; }).join('') + '</div><div data-apps>' + apps.map(row).join('') + '</div>' + (ro ? '' : '<button class="btn sm" type="button" data-aa>' + ic(I.plus) + 'Other appliance</button>') + '<div class="notice" data-heavy hidden></div>') +
+        step(3, 'Roof and panels', q('Roof type', '', chips('roof', x.roof, ['Iron sheets', 'Tiles', 'Concrete slab', 'Ground mount', 'Other'])) + q('Which way does the best roof face?', 'Use the phone compass. North-facing is best in Kenya.', chips('orientation', x.orientation, ['North', 'East', 'West', 'South', 'Flat'])) + q('Shade on the roof', 'Trees, tanks or buildings that shade the panels at any time of day.', chips('shading', x.shading, ['No shade', 'Morning only', 'Afternoon only', 'Heavy shade'])) + '<div class="grid2">' + K.field('Roof space for panels (m²)', 'roof_space', x.roof_space || '', 'number', { min: 0, hint: 'Each panel needs about 2.6 m².' }) + '<div>' + q('Building height', '', chips('floors', x.floors, ['Bungalow', '1 floor up', '2+ floors up'])) + '</div></div>') +
+        step(4, 'Wiring', '<div class="grid2">' + K.field('Panels to inverter (m)', 'distance', x.distance || '', 'number', { min: 0, hint: 'Pace it out. This sets the solar cable to quote.' }) + K.field('Inverter to DB board (m)', 'db_distance', x.db_distance || '', 'number', { min: 0 }) + '</div>' + q('Where the inverter and battery will go', 'Indoors, dry, out of direct sun, with air around it.', chips('inverter_spot', x.inverter_spot, ['Store room', 'Corridor', 'Garage', 'Kitchen wall', 'Outside shelter'])) + q('DB board', '', chips('db', x.db, ['Good, has space', 'Old or full', 'No DB board'])) + q('Earthing', '', chips('earthing', x.earthing, ['Earth rod present', 'No earth rod', 'Not sure']))) +
+        step(5, 'Access and safety', q('Ladder needed', '', chips('ladder', x.ladder, ['Our ladder is enough', 'Need a longer ladder', 'Scaffolding needed'])) + K.field('Anything the team should know', 'access', x.access || '', 'text', { ph: 'e.g. gate code, dogs, parking, best time to work' })) +
+        step(6, 'Photos', '<p class="tiny">One photo each, if you can.</p><div class="svshots">' + SHOTS.map(function (sh) { var u = shots[sh[0]]; return '<button type="button" class="svshot' + (u ? ' has' : '') + '" data-shot="' + sh[0] + '">' + (u ? '<img src="' + esc(u) + '" alt="">' : '<span>+</span>') + '<small>' + esc(sh[1]) + '</small></button>'; }).join('') + '</div>' + (photos.length ? '<div class="phgrid">' + photos.map(function (u) { return '<figure><img src="' + esc(u) + '" alt=""></figure>'; }).join('') + '</div>' : '') + K.field('Notes', 'notes', x.notes || '', 'textarea', { ph: 'Anything else seen on site' })) +
+        step(7, 'Result', '<div class="kpis" data-load></div><div data-reco></div>') +
+        (ro ? '' : '<div class="acts svacts"><button class="btn pri" data-ss>Save survey</button><button class="btn sun" data-sk>Save and set the system size on the job</button></div>');
       var calc = function () {
-        var w = 0, e = 0;
-        $$('[data-app]', body).forEach(function (r) { var ww = +$('[data-aw]', r).value || 0, q = +$('[data-aq]', r).value || 1, h = +$('[data-ah]', r).value || 0; w += ww * q; e += ww * q * h; });
-        var kva = w > 0 ? Math.max(1, Math.ceil(w * 1.25 / 800)) : 0;
-        $('[data-load]', body).innerHTML = '<div class="kpi"><small>Running together</small><b>' + K.num(w) + ' W</b></div><div class="kpi"><small>Energy a day</small><b>' + K.num(Math.round(e / 100) / 10) + ' kWh</b></div><div class="kpi"><small>Inverter to quote</small><b>' + (kva ? kva + ' kVA' : '-') + '</b><span class="tiny">25% headroom</span></div>';
-        return kva;
+        var w = 0, e = 0, heavy = [];
+        $$('[data-app]', body).forEach(function (r) { var ww = +$('[data-aw]', r).value || 0, qn = +$('[data-aq]', r).value || 1, h = +$('[data-ah]', r).value || 0, nm = $('[data-an]', r).value; w += ww * qn; e += ww * qn * h; if (HEAVY.test(nm)) heavy.push(nm); });
+        var kva = w > 0 ? Math.max(1, Math.ceil(w * 1.25 / 800)) : 0, kwh = e / 1000;
+        var batt = kwh > 0 ? Math.ceil(kwh * 0.7 / 0.9 / 2.5) * 2.5 : 0, panels = kwh > 0 ? Math.max(1, Math.ceil(kwh * 1000 / (580 * 4.5 * 0.8))) : 0;
+        $('[data-load]', body).innerHTML = '<div class="kpi"><small>Running together</small><b>' + K.num(w) + ' W</b></div><div class="kpi"><small>Energy a day</small><b>' + K.num(Math.round(kwh * 10) / 10) + ' kWh</b></div><div class="kpi"><small>Inverter</small><b>' + (kva ? kva + ' kVA' : '-') + '</b></div><div class="kpi"><small>Battery</small><b>' + (batt ? batt + ' kWh' : '-') + '</b></div><div class="kpi"><small>Panels (about 580 W)</small><b>' + (panels || '-') + '</b></div>';
+        var hv = $('[data-heavy]', body); hv.hidden = !heavy.length; hv.innerHTML = heavy.length ? '<b>Heavy loads:</b> ' + esc(heavy.join(', ')) + '. Advise gas, or a solar water heater for the shower, instead of running these on the inverter; they make the system much bigger. Remove them from the list if the customer agrees.' : '';
+        var packs = prods.filter(function (p) { return p.kind === 'package'; }), fit = packs.filter(function (p) { return (+p.watts || 0) >= kva * 1000 && (!batt || (+p.kwh || 0) >= batt); }).sort(function (a, b2) { return (a.offer ? a.offer.price : a.price) - (b2.offer ? b2.offer.price : b2.price); })[0];
+        var rc = $('[data-reco]', body);
+        rc.innerHTML = !kva ? '<p class="tiny">Add the appliances in step 2 to see the size.</p>' : fit ? '<div class="notice ok">Package that fits: <b>' + esc(fit.name) + '</b> at ' + money(fit.offer ? fit.offer.price : fit.price) + '. ' + (K.can('crm') ? '<button class="btn sm sun" type="button" data-qfit="' + fit.id + '">Quote this package</button>' : 'The office will quote it.') + '</div>' : '<div class="notice">No package matches ' + kva + ' kVA with ' + batt + ' kWh of battery. The office will build a custom quotation from this survey.</div>';
+        var qf = $('[data-qfit]', body); if (qf) qf.onclick = function () { K.quotePackage(fit, [], f.customer); };
+        var done = ['goal', 'roof', 'orientation', 'inverter_spot'].filter(function (k) { var i = $('[name=' + k + ']', body); return i && i.value; }).length + (w > 0 ? 1 : 0) + (Object.keys(shots).length ? 1 : 0);
+        $('[data-prog]', body).innerHTML = '<div class="bar"><i style="width:' + Math.round(done / 6 * 100) + '%"></i></div><small>' + done + ' of 6 key answers</small>';
+        return { kva: kva, batt: batt, panels: panels };
       };
+      body.addEventListener('click', function (e) {
+        if (ro) return;
+        var c = e.target.closest('[data-ch] [data-cv]');
+        if (c) { var g = c.closest('[data-ch]'), inp = $('input[name=' + g.dataset.ch + ']', g.parentNode); var on = !c.classList.contains('on'); $$('[data-cv]', g).forEach(function (b) { b.classList.remove('on'); }); if (on) c.classList.add('on'); inp.value = on ? c.dataset.cv : ''; calc(); return; }
+        var ap = e.target.closest('[data-ap]');
+        if (ap) { var a = APPLIANCES[+ap.dataset.ap]; var ex = $$('[data-app]', body).filter(function (r) { return $('[data-an]', r).value === a[0]; })[0]; if (ex) { var qi = $('[data-aq]', ex); qi.value = (+qi.value || 0) + 1; } else $('[data-apps]', body).insertAdjacentHTML('beforeend', row({ name: a[0], watts: a[1], qty: a[2], hours: a[3] })); calc(); return; }
+        var ax = e.target.closest('[data-ax]'); if (ax) { ax.closest('[data-app]').remove(); calc(); return; }
+        var sh = e.target.closest('[data-shot]');
+        if (sh) { K.pickImage().then(function (u) { if (u) { shots[sh.dataset.shot] = u; sh.classList.add('has'); sh.innerHTML = '<img src="' + esc(u) + '" alt=""><small>' + esc(SHOTS.filter(function (z) { return z[0] === sh.dataset.shot; })[0][1]) + '</small>'; calc(); } }); }
+      });
       calc();
       body.addEventListener('input', function (e) { if (e.target.closest('[data-app]')) calc(); });
-      var aa = $('[data-aa]', body); if (aa) aa.onclick = function () { $('[data-apps]', body).insertAdjacentHTML('beforeend', row({ name: '', watts: '', qty: 1, hours: '' })); };
-      var spa = $('[data-spa]', body); if (spa) spa.onclick = function () { K.pickImage().then(function (u) { if (u) { photos.push(u); $('[data-sp]', body).insertAdjacentHTML('beforeend', '<figure><img src="' + esc(u) + '" alt=""></figure>'); } }); };
+      var aa = $('[data-aa]', body); if (aa) aa.onclick = function () { $('[data-apps]', body).insertAdjacentHTML('beforeend', row({ name: '', watts: '', qty: 1, hours: '' })); var n = $$('[data-an]', body).pop(); if (n) n.focus(); };
       var save = function (setKva) {
-        var b = K.read(body); b.job_id = j.id; b.photos = photos;
+        var b = K.read(body); b.job_id = j.id; b.photos = photos; b.shots = shots;
         b.appliances = $$('[data-app]', body).map(function (r) { return { name: $('[data-an]', r).value, watts: +$('[data-aw]', r).value || 0, qty: +$('[data-aq]', r).value || 1, hours: +$('[data-ah]', r).value || 0 }; }).filter(function (a) { return a.name; });
+        var res2 = calc(); b.battery_kwh = res2.batt; b.panels = res2.panels;
         K.api('surveys' + (sv.id ? '/' + sv.id : ''), { body: b }).then(function (r) {
           if (setKva && r.data.suggest_kva) return K.api('jobs/' + j.id, { body: { kva: r.data.suggest_kva, size: r.data.suggest_kva + ' kVA' } }).then(function () { K.toast('Saved. The job is set to ' + r.data.suggest_kva + ' kVA.'); reload('survey'); });
           K.toast(r.message); reload('survey');
@@ -376,7 +427,7 @@
       };
       var ss = $('[data-ss]', body); if (ss) ss.onclick = function () { save(false); };
       var sk = $('[data-sk]', body); if (sk) sk.onclick = function () { save(true); };
-      if (ro) $$('input,select,textarea', body).forEach(function (i) { i.disabled = true; });
+      if (ro) $$('input,select,textarea,button.chip', body).forEach(function (i) { i.disabled = true; });
     }).catch(K.fail);
   };
 

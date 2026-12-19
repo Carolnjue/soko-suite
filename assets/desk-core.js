@@ -24,7 +24,7 @@
     accounts: 'M4 4h12a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM4 17a3 3 0 0 1 3-3h12M8 8h7M8 11h5',
     home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', sales: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7', payments: 'M3 6h18v12H3zM3 10h18M7 15h3',
     crm: 'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-2a4 4 0 0 0-3-3.9M16 2.1a4 4 0 0 1 0 7.8', jobs: 'M14 6l4 4-9 9H5v-4zM12 8l4 4', training: 'M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6',
-    schedule: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4', stock: 'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10', purchases: 'M3 3h2l3 12h11l2-8H7M10 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+    packages: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7', schedule: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4', stock: 'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10', purchases: 'M3 3h2l3 12h11l2-8H7M10 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
     expenses: 'M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6', reports: 'M4 20V10M10 20V4M16 20v-8M22 20H2', compliance: 'M12 3l7 3v6c0 4.5-3 8-7 9-4-1-7-4.5-7-9V6zM9 12l2 2 4-4',
     studio: 'M3 5h18v14H3zM3 9h18M7 13h5M7 16h8', blog: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6', settings: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
     plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', menu: 'M4 7h16M4 12h16M4 17h16', ext: 'M14 4h6v6M10 14L20 4M19 13v6H5V5h6',
@@ -38,7 +38,7 @@
     o = o || {};
     return fetch(D.api + path, {
       method: o.method || (o.body ? 'POST' : 'GET'),
-      headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': D.nonce },
+      headers: Object.assign({ 'Content-Type': 'application/json', 'X-WP-Nonce': D.nonce }, K.worker ? { 'X-Soko-Worker': K.worker } : {}),
       body: o.body ? JSON.stringify(o.body) : undefined,
       credentials: 'same-origin'
     }).then(function (r) {
@@ -456,11 +456,30 @@
   };
   K.tabs = function (key, list, on) { return '<div class="tabs" data-tabs="' + key + '">' + list.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (on === t[0] ? 'on' : '') + '">' + esc(t[1]) + (t[2] ? '<em>' + t[2] + '</em>' : '') + '</button>'; }).join('') + '</div>'; };
 
+  /* Shared technician login: the crew member working now is picked once a day and sent with every request,
+     so job notes, materials and claims show who did them. */
+  K.pickWorker = function (force) {
+    var key = 'soko-worker-' + K.today(), saved = '';
+    try { saved = localStorage.getItem(key) || ''; } catch (e) {}
+    var crew = K.me.crew || [];
+    var setW = function (n) { K.worker = n; try { localStorage.setItem(key, n); } catch (e) {} var c = document.querySelector('[data-worker]'); if (c) c.textContent = n; };
+    if (saved && crew.indexOf(saved) > -1 && !force) { setW(saved); }
+    else if (!crew.length) { K.toast('Ask the owner to add the technicians\' names under Team and access.', true); return; }
+    else {
+      var m = K.modal('Who is working?', '<p class="sub">This login is shared by the technicians. Pick your name: everything you record today shows it.</p><div class="chips wchips">' + crew.map(function (n) { return '<button type="button" class="chip" data-wn="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>', '');
+      $$('[data-wn]', m).forEach(function (b) { b.onclick = function () { setW(b.dataset.wn); K.closeModal(); K.toast('Working as ' + b.dataset.wn); }; });
+    }
+    var top = document.querySelector('.tright');
+    if (top && !document.querySelector('[data-workerbtn]')) top.insertAdjacentHTML('afterbegin', '<button class="btn ghost sm" data-workerbtn title="Change who is working">' + K.ic(K.ICONS.users || K.ICONS.home) + '<span data-worker>' + esc(K.worker || 'Pick name') + '</span></button>');
+    var wb = document.querySelector('[data-workerbtn]'); if (wb) wb.onclick = function () { K.pickWorker(true); };
+  };
+
   var app = document.getElementById('app');
   K.boot = function () {
     K.api('me').then(function (me) {
       K.me = me; K.cats = me.cats || [];
       shell();
+      if (+me.shared) K.pickWorker(false);
       window.addEventListener('hashchange', K.route);
       K.route();
       K.refreshBadges();

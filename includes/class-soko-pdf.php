@@ -559,57 +559,93 @@ final class Soko_PDF {
 			self::color( $pdf, self::INK );
 			$pdf->SetY( $y + $h + 2 );
 		}
-		if ( 'quote' === $d['type'] && 'void' !== $d['status'] ) {
-			// Payment details on quotations, so a customer can pay the deposit straight from the quotation.
-			$pay = self::pay_lines( $d );
-			if ( $pay ) {
-				$pay = array_values( array_filter( $pay, function ( $l ) { return 0 !== strpos( $l, 'Cash:' ); } ) );
-				$pl_h = self::$tight ? 4.2 : 4.8;
-				$pdf->SetFont( 'Helvetica', '', 9 );
-				$mp   = array();
-				$bnk  = array();
-				foreach ( $pay as $pl ) {
-					if ( 0 === stripos( $pl, 'M-Pesa' ) || 0 === stripos( $pl, 'Cheques' ) ) {
-						$mp[] = $pl;
-					} else {
-						$bnk[] = $pl;
-					}
-				}
-				if ( ! empty( $pr['cheques'] ) && ! preg_grep( '/^Cheques/i', $mp ) ) {
-					$mp[] = 'Cheques payable to: ' . rtrim( trim( $pr['cheques'] ), '. ' );
-				}
-				$rows = function ( $set ) use ( $pdf, $pl_h ) {
-					$n = 0;
-					foreach ( $set as $pl ) {
-						$n += max( 1, (int) ceil( ( $pdf->GetStringWidth( self::t( $pl ) ) + 2 ) / 82 ) );
-					}
-					return $n * $pl_h;
-				};
-				$h = max( $rows( $mp ), $rows( $bnk ) ) + ( self::$tight ? 10 : 12 );
-				if ( $pdf->GetY() + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
+		if ( 'quote' === $d['type'] && 'void' !== $d['status'] && ( ! isset( $d['currency'] ) || 'USD' !== $d['currency'] ) ) {
+			// Payment details on quotations: M-Pesa and bank side by side, numbers large enough to read off the page.
+			$bk  = array_filter( (array) ( isset( $s['bank'] ) ? $s['bank'] : array() ) );
+			$ins = Soko_Mpesa::instructions( $d['number'] );
+			$mp  = Soko_Mpesa::ready() && $ins['number'] ? array( $ins['kind'], $ins['number'], $ins['account'] ) : ( ! empty( $bk['paybill'] ) ? array( 'Paybill', $bk['paybill'], isset( $bk['paybill_account'] ) ? $bk['paybill_account'] : '' ) : null );
+			$bank = ! empty( $bk['account'] ) && ! empty( $bk['account_name'] );
+			if ( $mp || $bank ) {
+				$h = self::$tight ? 30 : 34;
+				if ( $pdf->GetY() + $h + 14 > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
 					$pdf->AddPage();
 				}
-				$y = $pdf->GetY();
-				self::color( $pdf, array( 236, 239, 245 ), 'fill' );
-				$pdf->Rect( 15, $y, 180, $h, 'F' );
-				$pdf->SetXY( 20, $y + 3 );
-				$pdf->SetFont( 'Helvetica', 'B', 10 );
+				$y = $pdf->GetY() + 1;
+				$pdf->SetXY( 15, $y );
+				$pdf->SetFont( 'Helvetica', 'B', 10.5 );
 				self::color( $pdf, self::BLUE );
-				$pdf->Cell( 170, 5, 'Payment details', 0, 2 );
+				$pdf->Cell( 120, 5, 'Payment details', 0, 0 );
+				$pdf->SetFont( 'Helvetica', '', 8.5 );
+				self::color( $pdf, self::SOFT );
+				$pdf->Cell( 60, 5, self::t( 'Reference: ' . $d['number'] ), 0, 1, 'R' );
+				$y  += 7;
+				$both = $mp && $bank;
+				$w    = $both ? 87 : 180;
+				$panel = function ( $x, $title ) use ( $pdf, $y, $h, $w ) {
+					$pdf->SetDrawColor( 205, 213, 228 );
+					$pdf->SetLineWidth( 0.3 );
+					$pdf->SetFillColor( 247, 249, 252 );
+					$pdf->Rect( $x, $y, $w, $h, 'DF' );
+					self::color( $pdf, self::BLUE, 'fill' );
+					$pdf->Rect( $x, $y, $w, 7, 'F' );
+					self::color( $pdf, self::SUN, 'fill' );
+					$pdf->Rect( $x, $y + 7, $w, 0.8, 'F' );
+					$pdf->SetXY( $x + 4, $y + 1.2 );
+					$pdf->SetFont( 'Helvetica', 'B', 9 );
+					$pdf->SetTextColor( 255, 255, 255 );
+					$pdf->Cell( $w - 8, 4.6, $title, 0, 0 );
+				};
+				$x = 15;
+				if ( $mp ) {
+					$panel( $x, 'M-PESA' );
+					$cols = $mp[2] ? array( array( 'Business number' === $mp[0] ? 'Business no.' : ( 'Buy Goods' === $mp[0] ? 'Till number' : 'Paybill number' ), $mp[1] ), array( 'Account number', $mp[2] ) ) : array( array( 'Buy Goods' === $mp[0] ? 'Till number' : 'Paybill number', $mp[1] ) );
+					$cw   = ( $w - 8 ) / count( $cols );
+					foreach ( $cols as $i => $c ) {
+						$pdf->SetXY( $x + 4 + $i * $cw, $y + 11 );
+						$pdf->SetFont( 'Helvetica', '', 8 );
+						self::color( $pdf, self::SOFT );
+						$pdf->Cell( $cw, 4, self::t( $c[0] ), 0, 2 );
+						$pdf->SetFont( 'Helvetica', 'B', 16 );
+						self::color( $pdf, self::INK );
+						$pdf->Cell( $cw, 8, self::t( $c[1] ), 0, 0 );
+					}
+					$pdf->SetXY( $x + 4, $y + $h - 7.5 );
+					$pdf->SetFont( 'Helvetica', '', 8 );
+					self::color( $pdf, self::SOFT );
+					$pdf->Cell( $w - 8, 4, self::t( 'M-Pesa menu > Lipa na M-Pesa > ' . ( 'Buy Goods' === $mp[0] ? 'Buy Goods and Services' : 'Pay Bill' ) ), 0, 0 );
+					$x += $w + 6;
+				}
+				if ( $bank ) {
+					$panel( $x, 'BANK TRANSFER' );
+					$rows = array(
+						array( 'Bank', trim( ( isset( $bk['name'] ) ? $bk['name'] : '' ) . ( ! empty( $bk['branch'] ) ? ', ' . $bk['branch'] . ' branch' : '' ) ) ),
+						array( 'Account name', $bk['account_name'] ),
+						array( 'Account no.', $bk['account'] ),
+					);
+					if ( ! empty( $bk['bank_code'] ) || ! empty( $bk['branch_code'] ) ) {
+						$rows[] = array( 'Codes', trim( ( ! empty( $bk['bank_code'] ) ? 'Bank ' . $bk['bank_code'] : '' ) . ( ! empty( $bk['branch_code'] ) ? '  ·  Branch ' . $bk['branch_code'] : '' ) ) );
+					}
+					$ry = $y + 10.5;
+					foreach ( $rows as $r ) {
+						$pdf->SetXY( $x + 4, $ry );
+						$pdf->SetFont( 'Helvetica', '', 8 );
+						self::color( $pdf, self::SOFT );
+						$pdf->Cell( 22, 5, self::t( $r[0] ), 0, 0 );
+						$big = 'Account no.' === $r[0];
+						$pdf->SetFont( 'Helvetica', 'B', $big ? 11.5 : 9 );
+						self::color( $pdf, self::INK );
+						$pdf->Cell( $w - 30, 5, self::t( $r[1] ), 0, 0 );
+						$ry += $big ? 5.6 : 5;
+					}
+				}
+				$pdf->SetXY( 15, $y + $h + 2 );
+				$chq = trim( (string) ( ! empty( $pr['cheques'] ) ? $pr['cheques'] : ( isset( $s['cheques_to'] ) ? $s['cheques_to'] : '' ) ) );
+				$pdf->SetFont( 'Helvetica', '', 8.5 );
+				self::color( $pdf, self::SOFT );
+				$pdf->MultiCell( 180, 4.4, self::t( ( $chq ? 'Cheques payable to ' . rtrim( $chq, '. ' ) . '.  ' : '' ) . 'Use ' . $d['number'] . ' as the payment reference.' ) );
 				self::color( $pdf, self::INK );
-				$pdf->SetFont( 'Helvetica', '', 9 );
-				$top = $pdf->GetY();
-				foreach ( $mp as $pl ) {
-					$pdf->SetX( 20 );
-					$pdf->MultiCell( 84, $pl_h, self::t( $pl ), 0, 'L' );
-				}
-				$pdf->SetY( $top );
-				foreach ( $bnk as $pl ) {
-					$pdf->SetX( 108 );
-					$pdf->MultiCell( 84, $pl_h, self::t( $pl ), 0, 'L' );
-				}
-				$pdf->SetY( $y + $h + 2 );
-				$pay_shown = true;
+				$pdf->Ln( 1 );
+				$pay = array( 'shown' );
 			}
 		}
 		if ( 'invoice' === $d['type'] && ! empty( $d['pending'] ) && $d['pending'] > 0 ) {

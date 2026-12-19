@@ -1610,7 +1610,7 @@
         });
       };
       cb.innerHTML = '<div class="toolbar"><input type="search" placeholder="Search name, phone, area or training" data-q value="' + esc(carState.q) + '" style="max-width:320px">' + (names.length > 1 ? '<select data-rf style="max-width:260px"><option value="">All roles</option>' + names.map(function (n) { return '<option' + (n === carState.role ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '') + '</div>' +
-        (list.length ? '<div class="board b6" data-board></div>' : '<div class="box empty"><p>No applications yet.</p><p class="tiny">Add the open roles under <b>Open roles</b>. Applications from the Careers page then arrive here with the CV, and you get an email for each one.</p></div>');
+        (list.length ? '<div class="board b6" data-board></div>' : '<div class="box empty"><p>No applications yet.</p><p class="tiny">Add the open roles on the Open roles tab. Applications from the Careers page then arrive here with the CV, and you get an email for each one.</p></div>');
       $('[data-q]', cb).oninput = function () { carState.q = this.value; if (list.length) draw(); };
       var rf = $('[data-rf]', cb); if (rf) rf.onchange = function () { carState.role = rf.value; draw(); };
       if (list.length) draw();

@@ -1338,3 +1338,4 @@ html[data-theme=dark] .netart .nn.hub{fill:#2c6fd1;stroke:#f7941d}html[data-them
 @media(max-width:1180px){.msbar{display:block;background:var(--card);border-bottom:1px solid var(--line);padding:8px 0}.msbar form{display:flex;gap:8px}.msbar input{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 14px;font-size:16px;background:var(--alt);color:var(--ink)}.msbar button{height:44px;width:48px;border-radius:12px;border:0;background:var(--blue);color:#fff;display:grid;place-items:center;flex:none}}
 @media(max-width:1180px){body:has(.msbar) .msrch{display:none}}
 @media(max-width:920px){body:has(.msbar) .hero-in{min-height:calc(100svh - var(--hdr,66px) - 61px)}}
+@media(max-width:920px){.shopf:has(>label:nth-child(3)) .catpick{grid-column:1/-1}}

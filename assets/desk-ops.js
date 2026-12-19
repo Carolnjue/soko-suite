@@ -72,6 +72,7 @@
   var jfState = { tab: 'overview' };
   K.jobFile = function (id, tab) {
     if (tab) jfState.tab = tab;
+    if (jfState.svJob !== id) { jfState.svJob = id; jfState.svStep = 1; }
     K.api('jobs/' + id + '/file').then(function (f) {
       var j = f.job, c = f.customer || {}, cs = f.costing;
       var tabs = [['overview', 'Overview'], ['survey', 'Site survey'], ['materials', 'Materials'], ['sheet', 'Job card'], ['costs', 'Costs and claims'], ['support', 'Support']];
@@ -340,7 +341,7 @@
       send(b, 'Signed. The job card is on the job file.');
     };
     $('[data-paper]', body).onclick = function () { K.open('jobs/' + id + '/sheet.pdf'); };
-    var pp = $('[data-ppic]', body); if (pp) pp.onclick = function () { K.pickImage().then(function (u) { if (u) K.api('jobs/' + id + '/sheet', { body: { paper: u } }).then(function () { K.toast('Signed paper job card added.'); reload('sheet'); }).catch(K.fail); }); };
+    var pp = $('[data-ppic]', body); if (pp) pp.onclick = function () { K.takePhoto().then(function (u) { if (u) K.api('jobs/' + id + '/sheet', { body: { paper: u } }).then(function () { K.toast('Signed paper job card added.'); reload('sheet'); }).catch(K.fail); }); };
   };
 
 
@@ -387,7 +388,7 @@
         step(5, 'Access and safety', q('Ladder needed', '', chips('ladder', x.ladder, ['Our ladder is enough', 'Need a longer ladder', 'Scaffolding needed'])) + K.field('Anything the team should know', 'access', x.access || '', 'text', { ph: 'e.g. gate code, dogs, parking, best time to work' })) +
         step(6, 'Photos', '<p class="tiny">One photo each, if you can.</p><div class="svshots">' + SHOTS.map(function (sh) { var u = shots[sh[0]]; return '<button type="button" class="svshot' + (u ? ' has' : '') + '" data-shot="' + sh[0] + '">' + (u ? '<img src="' + esc(u) + '" alt="">' : '<span>+</span>') + '<small>' + esc(sh[1]) + '</small></button>'; }).join('') + '</div>' + (photos.length ? '<div class="phgrid">' + photos.map(function (u) { return '<figure><img src="' + esc(u) + '" alt=""></figure>'; }).join('') + '</div>' : '') + K.field('Notes', 'notes', x.notes || '', 'textarea', { ph: 'Anything else seen on site' })) +
         step(7, 'Result', '<div class="kpis" data-load></div><div data-reco></div>') +
-        (ro ? '' : '<div class="acts svacts"><button class="btn pri" data-ss>Save survey</button><button class="btn sun" data-sk>Save and set the system size on the job</button></div>');
+        '<div class="acts svacts svnav"><button class="btn" data-sb>Back</button><span class="svlab" data-sl></span><button class="btn sun" data-sn>Next</button>' + (ro ? '' : '<button class="btn pri" data-ss>Save survey</button><button class="btn sun" data-sk>Save and set size on the job</button>') + '</div>';
       var calc = function () {
         var w = 0, e = 0, heavy = [];
         $$('[data-app]', body).forEach(function (r) { var ww = +$('[data-aw]', r).value || 0, qn = +$('[data-aq]', r).value || 1, h = +$('[data-ah]', r).value || 0, nm = $('[data-an]', r).value; w += ww * qn; e += ww * qn * h; if (HEAVY.test(nm)) heavy.push(nm); });
@@ -411,7 +412,7 @@
         if (ap) { var a = APPLIANCES[+ap.dataset.ap]; var ex = $$('[data-app]', body).filter(function (r) { return $('[data-an]', r).value === a[0]; })[0]; if (ex) { var qi = $('[data-aq]', ex); qi.value = (+qi.value || 0) + 1; } else $('[data-apps]', body).insertAdjacentHTML('beforeend', row({ name: a[0], watts: a[1], qty: a[2], hours: a[3] })); calc(); return; }
         var ax = e.target.closest('[data-ax]'); if (ax) { ax.closest('[data-app]').remove(); calc(); return; }
         var sh = e.target.closest('[data-shot]');
-        if (sh) { K.pickImage().then(function (u) { if (u) { shots[sh.dataset.shot] = u; sh.classList.add('has'); sh.innerHTML = '<img src="' + esc(u) + '" alt=""><small>' + esc(SHOTS.filter(function (z) { return z[0] === sh.dataset.shot; })[0][1]) + '</small>'; calc(); } }); }
+        if (sh) { K.takePhoto().then(function (u) { if (u) { shots[sh.dataset.shot] = u; sh.classList.add('has'); sh.innerHTML = '<img src="' + esc(u) + '" alt=""><small>' + esc(SHOTS.filter(function (z) { return z[0] === sh.dataset.shot; })[0][1]) + '</small>'; calc(); } }); }
       });
       calc();
       body.addEventListener('input', function (e) { if (e.target.closest('[data-app]')) calc(); });
@@ -425,6 +426,30 @@
           K.toast(r.message); reload('survey');
         }).catch(K.fail);
       };
+      // One step per screen: Back and Next, saving quietly at every Next so nothing is lost if the phone drops signal.
+      var TITLES = ['What does the customer want?', 'What will run on solar?', 'Roof and panels', 'Wiring', 'Access and safety', 'Photos', 'Result'];
+      var dr = body.closest('.drawer'); if (dr) dr.classList.add('svmode');
+      var quiet = function () {
+        if (ro) return Promise.resolve();
+        var b = K.read(body); b.job_id = j.id; b.photos = photos; b.shots = shots;
+        b.appliances = $$('[data-app]', body).map(function (r) { return { name: $('[data-an]', r).value, watts: +$('[data-aw]', r).value || 0, qty: +$('[data-aq]', r).value || 1, hours: +$('[data-ah]', r).value || 0 }; }).filter(function (a) { return a.name; });
+        var r2 = calc(); b.battery_kwh = r2.batt; b.panels = r2.panels;
+        return K.api('surveys' + (sv.id ? '/' + sv.id : ''), { body: b }).then(function (r) { if (!sv.id && r.id) sv.id = r.id; }).catch(K.fail);
+      };
+      var cur = Math.min(7, Math.max(1, jfState.svStep || 1));
+      var show = function (n) {
+        cur = n; jfState.svStep = n;
+        $$('[data-step]', body).forEach(function (st) { st.hidden = +st.dataset.step !== n; });
+        $('[data-sl]', body).textContent = 'Step ' + n + ' of 7 · ' + TITLES[n - 1];
+        $('[data-sb]', body).disabled = n === 1;
+        $('[data-sn]', body).style.display = n === 7 ? 'none' : '';
+        $$('[data-ss],[data-sk]', body).forEach(function (b) { b.style.display = n !== 7 ? 'none' : ''; });
+        if (n === 7) calc();
+        var top = body.closest('.db') || body; top.scrollTop = 0;
+      };
+      $('[data-sn]', body).onclick = function () { var bt = this; bt.disabled = true; quiet().then(function () { bt.disabled = false; show(Math.min(7, cur + 1)); }); };
+      $('[data-sb]', body).onclick = function () { show(Math.max(1, cur - 1)); };
+      show(cur);
       var ss = $('[data-ss]', body); if (ss) ss.onclick = function () { save(false); };
       var sk = $('[data-sk]', body); if (sk) sk.onclick = function () { save(true); };
       if (ro) $$('input,select,textarea,button.chip', body).forEach(function (i) { i.disabled = true; });
@@ -436,7 +461,7 @@
     var receipt = '';
     var m = K.modal('Claim a job expense', '<div class="grid2">' + K.field('Amount you paid', 'amount', '', 'number', { min: 0 }) + K.field('Date', 'date', K.today(), 'date') + '</div><div class="grid2">' + K.field('What for', 'category', 'Transport and fuel', 'select', { options: [['Transport and fuel', 'Transport and fuel'], ['Meals', 'Meals'], ['Small materials', 'Small materials'], ['Hire', 'Hire of tools or labour'], ['Other job costs', 'Other']] }) + K.field('M-Pesa or receipt code', 'reference', '', 'text', { ph: 'e.g. TKR4H2LQ9P' }) + '</div>' + K.field('Details', 'description', '', 'text', { ph: 'e.g. Fare Utawala to Kitengela and back' }) + '<div class="f"><span class="flabel">Receipt photo</span><button class="btn sm" type="button" data-rc>Add photo</button> <small class="tiny" data-rcl></small></div>',
       '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go>Send claim</button>');
-    $('[data-rc]', m).onclick = function () { K.pickImage().then(function (u) { if (u) { receipt = u; $('[data-rcl]', m).textContent = 'Photo added'; } }); };
+    $('[data-rc]', m).onclick = function () { K.takePhoto().then(function (u) { if (u) { receipt = u; $('[data-rcl]', m).textContent = 'Photo added'; } }); };
     $('[data-go]', m).onclick = function () { var b = K.read(m); b.receipt = receipt; K.api('jobs/' + jobId + '/claim', { body: b }).then(function (r) { K.closeModal(); K.toast(r.message); if (done) done(); }).catch(K.fail); };
   };
   K.claimsBox = function (host) {
@@ -466,7 +491,7 @@
         '<div class="grid2">' + K.field('Item', 'product_id', '', 'select', { options: [['', 'Choose the item']].concat((ctx.items && ctx.items.length ? ctx.items.map(function (r) { return [r.product_id, r.name]; }) : goods.map(function (p) { return [p.id, p.name]; }))) }) + K.field('Quantity', 'qty', 1, 'number', { min: 0, step: 'any' }) + '</div>' +
         K.field('Details', 'note', '', 'textarea', { ph: 'How it happened, and anything the manager should know' }) + '<div class="f"><span class="flabel">Photo</span><button class="btn sm" type="button" data-ph>Add photo</button> <small class="tiny" data-phl></small></div>',
         '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go>Send report</button>');
-      $('[data-ph]', m).onclick = function () { K.pickImage().then(function (u) { if (u) { photo = u; $('[data-phl]', m).textContent = 'Photo added'; } }); };
+      $('[data-ph]', m).onclick = function () { K.takePhoto().then(function (u) { if (u) { photo = u; $('[data-phl]', m).textContent = 'Photo added'; } }); };
       $('[data-go]', m).onclick = function () { var b = K.read(m); b.job_id = ctx.job_id || 0; b.photo = photo; K.api('incidents', { body: b }).then(function (r) { K.closeModal(); K.toast(r.message); if (ctx.job_id) K.jobFile(ctx.job_id); else K.route(); }).catch(K.fail); };
     });
   };
@@ -533,7 +558,7 @@
     var m = K.modal('Sign in ' + esc(e.name), '<p>Out with <b>' + esc(e.holder) + '</b>' + (e.job ? ' for ' + esc(e.job) : '') + '.</p>' + K.field('Condition on return', 'cond', 'OK', 'select', { options: [['OK', 'OK'], ['Needs repair', 'Needs repair'], ['Damaged', 'Damaged'], ['Lost', 'Not returned: lost']] }) + K.field('Note', 'note', '', 'text') + '<div class="f" data-dp hidden><span class="flabel">Photo of the damage</span><button class="btn sm" type="button" data-ph>Add photo</button> <small class="tiny" data-phl></small></div>',
       '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Sign in</button>');
     $('[name=cond]', m).onchange = function (x) { $('[data-dp]', m).hidden = ['Damaged', 'Lost'].indexOf(x.target.value) < 0; };
-    $('[data-ph]', m).onclick = function () { K.pickImage().then(function (u) { if (u) { photo = u; $('[data-phl]', m).textContent = 'Photo added'; } }); };
+    $('[data-ph]', m).onclick = function () { K.takePhoto().then(function (u) { if (u) { photo = u; $('[data-phl]', m).textContent = 'Photo added'; } }); };
     $('[data-go]', m).onclick = function () { var b = K.read(m); b.photo = photo; K.api('equipment/' + e.id + '/in', { body: b }).then(function (r) { K.closeModal(); K.toast(r.message); K.route(); }).catch(K.fail); };
   };
 
@@ -710,7 +735,7 @@
           '<div class="acts"><button type="button" class="btn sm" data-prc>' + ic(I.plus) + 'Add a photo of the receipt</button><span class="tiny" data-prcs></span></div>',
           '<button class="btn" data-mx>Cancel</button><button class="btn pri" data-go>Save</button>');
         jobsOpt($('[name=job_id]', m));
-        $('[data-prc]', m).onclick = function () { K.pickImage().then(function (u) { u = Array.isArray(u) ? u[0] : u; if (u) { receipt = u; $('[data-prcs]', m).textContent = 'Receipt added.'; } }); };
+        $('[data-prc]', m).onclick = function () { K.takePhoto().then(function (u) { u = Array.isArray(u) ? u[0] : u; if (u) { receipt = u; $('[data-prcs]', m).textContent = 'Receipt added.'; } }); };
         $('[data-go]', m).onclick = function () { var f = K.read(m); if (!f.category) { K.toast('Choose the expense category.', true); return; } f.receipt = receipt; K.api('petty/spend', { body: f }).then(function (r) { K.closeModal(); K.toast(r.message); again(); }).catch(K.fail); };
       };
       var su = $('[data-psurr]', host); if (su) su.onclick = function () {

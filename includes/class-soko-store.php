@@ -285,6 +285,75 @@ final class Soko_Store {
 	}
 
 	/** The price the shop charges now: the online offer price while it lasts. */
+	/**
+	 * A delivery note turned into a date ("Same or next day" → "by Mon 22 Dec"), counting Monday to Saturday,
+	 * with orders after 3 pm starting the next working day. Returns '' when the note gives no number of days.
+	 */
+	public static function by_date( $note ) {
+		$n = strtolower( (string) $note );
+		if ( preg_match( '/hour/', $n ) ) {
+			$days = 0;
+		} elseif ( preg_match( '/same or next|next day/', $n ) ) {
+			$days = 1;
+		} elseif ( preg_match( '/same day|today/', $n ) ) {
+			$days = 0;
+		} elseif ( preg_match( '/(\d+)\s*(?:to|-|–)\s*(\d+)\s*(?:working\s*)?days?/', $n, $m ) ) {
+			$days = (int) $m[2];
+		} elseif ( preg_match( '/(\d+)\s*(?:working\s*)?days?/', $n, $m ) ) {
+			$days = (int) $m[1];
+		} else {
+			return '';
+		}
+		$t = current_time( 'timestamp' );
+		if ( (int) gmdate( 'G', $t ) >= 15 || '0' === gmdate( 'w', $t ) ) {
+			$days = max( 1, $days );
+		}
+		$d = $t;
+		$left = $days;
+		while ( $left > 0 || '0' === gmdate( 'w', $d ) ) {
+			$d += DAY_IN_SECONDS;
+			if ( '0' !== gmdate( 'w', $d ) ) {
+				--$left;
+			}
+		}
+		if ( gmdate( 'Y-m-d', $d ) === gmdate( 'Y-m-d', $t ) ) {
+			return 'today';
+		}
+		if ( gmdate( 'Y-m-d', $d ) === gmdate( 'Y-m-d', $t + DAY_IN_SECONDS ) ) {
+			return 'tomorrow';
+		}
+		return gmdate( 'D j M', $d );
+	}
+
+	/** The line under the price: when it arrives, from the delivery options in Settings. */
+	public static function delivery_line( $p ) {
+		$custom = trim( (string) soko_setting( 'stock_note', '' ) );
+		if ( '' !== $custom && 'Nairobi delivery same or next day' !== $custom ) {
+			return $custom;
+		}
+		$nbo = '';
+		$far = '';
+		foreach ( (array) soko_setting( 'delivery', array() ) as $o ) {
+			if ( preg_match( '/pick\s?-?up|collect/i', $o['label'] ) ) {
+				continue;
+			}
+			$when = self::by_date( $o['note'] );
+			if ( ! $when ) {
+				continue;
+			}
+			if ( ! $nbo && preg_match( '/nairobi/i', $o['label'] ) ) {
+				$nbo = $when;
+			} elseif ( ! $far ) {
+				$far = $when;
+			}
+		}
+		$free = 'package' === $p['kind'] || 'kits' === $p['cat'];
+		if ( ! $nbo && ! $far ) {
+			return $free ? 'Free delivery within Nairobi' : 'Nairobi delivery same or next day';
+		}
+		return ( $nbo ? ( $free ? 'Free Nairobi delivery ' : 'Nairobi delivery ' ) . ( in_array( $nbo, array( 'today', 'tomorrow' ), true ) ? $nbo : 'by ' . $nbo ) : '' ) . ( $nbo && $far ? ' · ' : '' ) . ( $far ? 'countrywide by ' . $far : '' );
+	}
+
 	public static function shop_price( $p ) {
 		return ! empty( $p['offer'] ) ? array( (float) $p['offer']['price'], max( (float) $p['price'], (float) $p['was'] ) ) : array( (float) $p['price'], (float) $p['was'] );
 	}
@@ -337,6 +406,15 @@ final class Soko_Store {
 		$q    = isset( $_GET['q'] ) ? sanitize_text_field( wp_unslash( $_GET['q'] ) ) : ''; // phpcs:ignore
 		$all  = Soko_Ledger::products( array( 'visible' => 1 ) );
 		$list = $c && 'packages' === $c['id'] ? $packs : Soko_Ledger::products( array( 'visible' => 1, 'cat' => $cat, 'q' => $q ) );
+		if ( $c && 'packages' === $c['id'] ) {
+			// Ready systems: packages first, then the complete kits in the catalogue, so the page is never empty.
+			$have = wp_list_pluck( $list, 'id' );
+			foreach ( Soko_Ledger::products( array( 'visible' => 1, 'cat' => 'kits' ) ) as $k ) {
+				if ( ! in_array( $k['id'], $have, true ) ) {
+					$list[] = $k;
+				}
+			}
+		}
 		if ( $q ) {
 			$list = Soko_API::rank_search( $list, $q );
 		}
@@ -354,7 +432,28 @@ final class Soko_Store {
 		self::$title = ( $q ? 'Search: ' . $q : ( $c ? $c['name'] . ' in Kenya' : 'Shop solar products' ) ) . ' | ' . soko_setting( 'business' );
 		self::$desc  = $c ? 'Buy ' . strtolower( $c['name'] ) . ' online. Easy payment, delivery countrywide and installation by EPRA-licensed technicians.' : 'Solar kits, panels, inverters, lithium batteries, water heaters, pumps and lighting. Easy payment and countrywide delivery.';
 		$brands = array_unique( array_filter( wp_list_pluck( $list, 'brand' ) ) );
-		echo '<section class="phero shophero"><div class="wrap"><div class="pcopy"><nav class="crumbs"><a href="' . esc_url( home_url( '/' ) ) . '">Home</a><span>/</span><a href="' . esc_url( home_url( '/shop/' ) ) . '">Shop</a>' . ( $c ? '<span>/</span>' . esc_html( $c['name'] ) : '' ) . '</nav><h1>' . esc_html( $q ? 'Results for “' . $q . '”' : ( $c ? $c['name'] : 'Shop all products' ) ) . '</h1><p>' . ( soko_setting( 'vat_registered' ) && soko_setting( 'prices_incl_vat' ) ? 'Prices include VAT. ' : '' ) . 'Every product shows its specifications, what it can power, warranty and installation cost.</p><div class="shpills"><span>' . soko_icon( 'shield', 18 ) . 'EPRA-licensed installation</span><span>' . soko_icon( 'battery', 18 ) . 'Easy, secure payment</span><span>' . soko_icon( 'kit', 18 ) . 'Delivery countrywide</span></div>' . ( $in ? '<div class="subchips">' . implode( '', array_map( function ( $i ) { $x = soko_category( $i ); return '<a href="' . esc_url( home_url( '/shop/' . $i . '/' ) ) . '">' . esc_html( $x['name'] ) . '</a>'; }, $in ) ) . '</div>' : '' ) . '</div><div class="shimg"><img src="' . esc_url( ( ! empty( $c['image'] ) ? $c['image'] : SOKO_URL . 'assets/stock/cat-panels.jpg' ) ) . '" alt=""><span><b>' . count( $list ) . '</b>' . ( 1 === count( $list ) ? 'product' : 'products' ) . '</span></div></div></section>'; // phpcs:ignore
+		$intro = array(
+			'packages' => 'Ready systems at one price, with what each one powers and everything included.',
+			'kits'     => 'Complete systems: panels, inverter, battery and installation in one price.',
+			'panels'   => 'Mono and bifacial panels for homes, businesses and ground mounts.',
+			'hybrid'   => 'Inverters that run a home or business on solar, battery and grid power together.',
+			'gridtie'  => 'Inverters that feed solar power straight into your building during the day.',
+			'lithium'  => 'Long-life lithium batteries for new systems and upgrades.',
+			'gel'      => 'Budget backup batteries for small systems.',
+			'stations' => 'Plug-and-play backup power. No installation needed.',
+			'heaters'  => 'Pressurised solar water heaters for homes, guest houses and institutions.',
+			'pumps'    => 'Solar pumps and pump inverters for boreholes, tanks and irrigation.',
+			'flood'    => 'Solar floodlights for gates, compounds and parking. No wiring needed.',
+			'street'   => 'All-in-one solar street lights for estates, roads and schools.',
+			'cctv'     => 'Solar-powered cameras for gates, farms and sites with no power line.',
+			'car'      => 'Car batteries for cars, vans and trucks.',
+			'acc'      => 'Cables, protection and mounting for solar installations.',
+			'services' => 'Site surveys, installation and maintenance by our own technicians.',
+		);
+		$cid  = $c && ! empty( $c['id'] ) ? $c['id'] : '';
+		$line = $q ? '' : ( isset( $intro[ $cid ] ) ? $intro[ $cid ] : ( $c ? '' : 'Solar systems, batteries, inverters, water heating, lighting and more, with prices shown.' ) );
+		// No hero on product lists: breadcrumb, title and one line, then the products (Baymard: nothing should delay or compete with the list).
+		echo '<section class="shophead"><div class="wrap"><nav class="crumbs"><a href="' . esc_url( home_url( '/' ) ) . '">Home</a><span>/</span>' . ( $c || $q ? '<a href="' . esc_url( home_url( '/shop/' ) ) . '">Shop</a><span>/</span>' . esc_html( $q ? 'Search' : $c['name'] ) : 'Shop' ) . '</nav><h1>' . esc_html( $q ? 'Results for “' . $q . '”' : ( $c ? $c['name'] : 'Shop all products' ) ) . '</h1>' . ( $line ? '<p>' . esc_html( $line ) . ( soko_setting( 'vat_registered' ) && soko_setting( 'prices_incl_vat' ) ? ' Prices include VAT.' : '' ) . '</p>' : '' ) . ( $in ? '<div class="subchips">' . implode( '', array_map( function ( $i ) { $x = soko_category( $i ); return '<a href="' . esc_url( home_url( '/shop/' . $i . '/' ) ) . '">' . esc_html( $x['name'] ) . '</a>'; }, $in ) ) . '</div>' : '' ) . '<ul class="shtrust"><li>' . soko_icon( 'shield', 16 ) . 'EPRA-licensed installation</li><li>' . soko_icon( 'battery', 16 ) . 'Receipt for every payment</li><li>' . soko_icon( 'kit', 16 ) . 'Delivery countrywide</li></ul></div></section>'; // phpcs:ignore
 		echo '<section class="band shopband"><div class="wrap shop"><aside class="side" aria-label="Categories"><a class="' . ( ! $cat && empty( $in ) ? 'on' : '' ) . '" href="' . esc_url( home_url( '/shop/' ) ) . '">' . soko_icon( 'kit', 22 ) . 'All products<em>' . count( $all ) . '</em></a>'; // phpcs:ignore
 		if ( $packs ) {
 			echo '<a class="' . ( $c && 'packages' === $c['id'] ? 'on' : '' ) . '" href="' . esc_url( home_url( '/shop/packages/' ) ) . '">' . soko_icon( 'kit', 22 ) . 'Solar packages<em>' . count( $packs ) . '</em></a>'; // phpcs:ignore
@@ -366,7 +465,13 @@ final class Soko_Store {
 			}
 			echo '<a class="' . ( $cat === $x['id'] || ( ! empty( $in ) && in_array( $x['id'], (array) $in, true ) ) ? 'on' : '' ) . '" href="' . esc_url( home_url( '/shop/' . $x['id'] . '/' ) ) . '">' . soko_icon( $x['icon'], 22 ) . esc_html( $x['name'] ) . '<em>' . (int) $n . '</em></a>'; // phpcs:ignore
 		}
-		echo '</aside><div><div class="shopbar"><span class="muted" data-count>' . count( $list ) . ( 1 === count( $list ) ? ' product' : ' products' ) . '</span><div class="shopf">';
+		echo '</aside><div><div class="shopbar"><span class="muted" data-count>' . count( $list ) . ( 1 === count( $list ) ? ' product' : ' products' ) . '</span><div class="shopf"><label class="catpick">Category <select data-f-cat onchange="if(this.value)location.href=this.value"><option value="' . esc_url( home_url( '/shop/' ) ) . '"' . ( ! $cat && empty( $in ) && ! ( $c && 'packages' === $c['id'] ) ? ' selected' : '' ) . '>All products</option>' . ( $packs ? '<option value="' . esc_url( home_url( '/shop/packages/' ) ) . '"' . ( $c && 'packages' === $c['id'] ? ' selected' : '' ) . '>Solar packages</option>' : '' );
+		foreach ( $cats as $x ) {
+			if ( count( array_filter( $all, function ( $p ) use ( $x ) { return $p['cat'] === $x['id']; } ) ) ) {
+				echo '<option value="' . esc_url( home_url( '/shop/' . $x['id'] . '/' ) ) . '"' . ( $cat === $x['id'] ? ' selected' : '' ) . '>' . esc_html( $x['name'] ) . '</option>';
+			}
+		}
+		echo '</select></label>';
 		if ( count( $brands ) > 1 ) {
 			echo '<label>Brand <select data-f-brand><option value="">All</option>';
 			foreach ( $brands as $b ) {
@@ -374,7 +479,7 @@ final class Soko_Store {
 			}
 			echo '</select></label>';
 		}
-		echo '<label>Sort <select data-f-sort><option value="">Most popular</option><option value="lo">Price: low to high</option><option value="hi">Price: high to low</option><option value="az">Name A to Z</option></select></label></div></div>';
+		echo '<label>Sort <select data-f-sort><option value="">Most popular</option><option value="lo">Price: low to high</option><option value="hi">Price: high to low</option><option value="new">Newest</option><option value="az">Name A to Z</option></select></label></div></div>';
 		echo '<div class="grid g3" data-shop-grid>';
 		foreach ( $list as $p ) {
 			echo self::card( $p ); // phpcs:ignore
@@ -438,7 +543,7 @@ final class Soko_Store {
 		}
 		echo '<div class="buyrow"><div class="qty" data-qty' . ( 'service' === $p['kind'] ? ' hidden' : '' ) . '><button type="button" data-d="-1" aria-label="One less">−</button><input type="number" min="1" value="1" aria-label="Quantity"><button type="button" data-d="1" aria-label="One more">+</button></div><button class="btn b-blue" data-add-pdp>Add to cart</button><button class="btn b-sun" data-buy-pdp>Buy now</button></div>';
 		echo '<a class="wa-ask" href="' . esc_url( $wa ) . '" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/></svg>Ask an engineer about this on WhatsApp</a>';
-		echo '<ul class="perks"><li>' . soko_icon( 'battery', 22 ) . 'Easy payment, official receipt for every payment</li>' . ( $svc ? '<li>' . soko_icon( 'kit', 22 ) . 'We call within one working day to book a time</li><li>' . soko_icon( 'shield', 22 ) . 'Done by EPRA-licensed technicians</li>' : '<li>' . soko_icon( 'kit', 22 ) . esc_html( trim( (string) soko_setting( 'stock_note', '' ) ) ? soko_setting( 'stock_note' ) : 'Nairobi delivery same or next day' ) . '</li><li>' . soko_icon( 'shield', 22 ) . 'Warranty: ' . esc_html( $p['warranty'] ? $p['warranty'] : 'manufacturer warranty' ) . '</li>' ) . '</ul></div></div>'; // phpcs:ignore
+		echo '<ul class="perks"><li>' . soko_icon( 'battery', 22 ) . 'Easy payment, official receipt for every payment</li>' . ( $svc ? '<li>' . soko_icon( 'kit', 22 ) . 'We call within one working day to book a time</li><li>' . soko_icon( 'shield', 22 ) . 'Done by EPRA-licensed technicians</li>' : '<li>' . soko_icon( 'kit', 22 ) . esc_html( ucfirst( self::delivery_line( $p ) ) ) . '</li><li>' . soko_icon( 'shield', 22 ) . 'Warranty: ' . esc_html( $p['warranty'] ? $p['warranty'] : 'manufacturer warranty' ) . '</li>' ) . '</ul></div></div>'; // phpcs:ignore
 		if ( 'package' === $p['kind'] && $p['parts'] ) {
 			echo '<div class="pdp-more"><div><h2>What is in this package</h2><table class="specs">';
 			foreach ( $p['parts'] as $pt ) {
@@ -511,7 +616,10 @@ final class Soko_Store {
 			if ( preg_match( '/pick\s?-?up|collect/i', $d['label'] ) ) {
 				$d['note'] = trim( $d['note'] . ' · ' . ( ! empty( $s['pickup_address'] ) ? 'At ' . $s['pickup_address'] : 'We confirm the pickup point when we call' ), ' ·' );
 			}
-			$del .= '<label><input type="radio" name="delivery" value="' . (int) $i . '" data-fee="' . esc_attr( $d['fee'] ) . '"><span><b>' . esc_html( $d['label'] ) . '</b><small>' . esc_html( $d['note'] ) . '</small></span><b>' . ( (float) $d['fee'] ? esc_html( soko_money( $d['fee'] ) ) : 'Free' ) . '</b></label>';
+			$when = self::by_date( $d['note'] );
+			$pick = preg_match( '/pick\s?-?up|collect/i', $d['label'] );
+			$note = $when ? ( $pick ? 'Ready ' . ( in_array( $when, array( 'today', 'tomorrow' ), true ) ? $when : 'on ' . $when ) : 'Arrives ' . ( in_array( $when, array( 'today', 'tomorrow' ), true ) ? $when : 'by ' . $when ) ) . ( $pick && $d['note'] && false !== strpos( $d['note'], '·' ) ? ' · ' . trim( substr( $d['note'], strpos( $d['note'], '·' ) + 2 ) ) : '' ) : $d['note'];
+			$del .= '<label><input type="radio" name="delivery" value="' . (int) $i . '" data-fee="' . esc_attr( $d['fee'] ) . '"><span><b>' . esc_html( $d['label'] ) . '</b><small>' . esc_html( $note ) . '</small></span><b>' . ( (float) $d['fee'] ? esc_html( soko_money( $d['fee'] ) ) : 'Free' ) . '</b></label>';
 		}
 		echo '<section class="phero sky slim"><div class="wrap"><div class="pcopy"><span class="kick">Secure checkout</span><h1>Checkout</h1><p>' . ( Soko_Mpesa::ready() ? 'Pay securely from your phone. You get a receipt straight away and can track your order online.' : 'Place your order in a minute. We confirm it with you, you pay, and you can track it online.' ) . '</p><ol class="costeps"><li class="on"><i>1</i>Cart</li><li class="on"><i>2</i>Your details</li><li><i>3</i>Payment</li><li><i>4</i>Receipt</li></ol></div></div></section>';
 		echo '<section class="band"><div class="wrap co" data-checkout><form class="panel" data-co-form novalidate><h3>Your details</h3>
@@ -746,6 +854,7 @@ $chev = '<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none
 <?php endforeach; ?>
 </ul></div></nav>
 </header>
+<?php if ( 'shop' === self::$route || ( 'page' === self::$route && 'home' === get_query_var( 'soko_arg' ) ) ) : ?><div class="msbar"><div class="wrap"><form action="<?php echo esc_url( home_url( '/shop/' ) ); ?>" role="search"><input type="search" name="q" placeholder="Search panels, batteries, inverters…" aria-label="Search products" value="<?php echo esc_attr( isset( $_GET['q'] ) ? sanitize_text_field( wp_unslash( $_GET['q'] ) ) : '' ); // phpcs:ignore ?>"><button type="submit" aria-label="Search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></form></div></div><?php endif; ?>
 <nav class="mnav" data-mnav id="mnav" aria-label="Mobile"><div class="mtop"><img src="<?php echo esc_url( $logo ); ?>" alt="" height="40"><span class="mtools"><button class="theme" data-theme-toggle aria-label="Switch light or dark mode"><svg class="sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg></button><button class="ico" data-close-mnav aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></div>
 <form action="<?php echo esc_url( home_url( '/shop/' ) ); ?>" class="msearch" role="search"><input name="q" placeholder="Search panels, inverters, batteries…" aria-label="Search products" autocomplete="off" data-search><div class="sugg" data-sugg hidden></div></form>
 <p class="mlab">Shop by category</p><div class="mcats">
@@ -757,7 +866,7 @@ $chev = '<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none
 <footer class="foot"><div class="wrap fband"><a href="tel:+<?php echo esc_attr( soko_phone( $s['phone'] ) ); ?>"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg></i><span><b>Call an engineer</b><?php echo esc_html( $s['phone'] ); ?></span></a><a href="<?php echo esc_url( $wa ); ?>" target="_blank" rel="noopener"><i class="g"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 20z"/></svg></i><span><b>WhatsApp us</b>Quick answers on products and sizing</span></a><a href="<?php echo esc_url( home_url( '/contact/' ) ); ?>"><i class="o"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg></i><span><b>Visit or book a survey</b><?php echo esc_html( $s['hours'] ); ?></span></a></div><div class="wrap fcols">
 <div><span class="logo-w"><img src="<?php echo esc_url( $logo ); ?>" alt="<?php echo esc_attr( $s['business'] ); ?>" height="44"></span><p><?php echo esc_html( $site['footer']['about'] ); ?></p></div>
 <div><h4>Shop</h4><?php foreach ( (array) $h['menu'] as $m ) : if ( empty( $m['cats'] ) ) { continue; } ?><a href="<?php echo self::menu_url( $m ); // phpcs:ignore ?>"><?php echo esc_html( $m['label'] ); ?></a><?php endforeach; ?><a href="<?php echo esc_url( home_url( '/shop/' ) ); ?>">All products</a></div>
-<div><h4>Company</h4><a href="<?php echo esc_url( home_url( '/about/' ) ); ?>">About us</a><a href="<?php echo esc_url( home_url( '/services/' ) ); ?>">Installation and services</a><?php $sp = Soko_Sections::current(); foreach ( array( 'it-solutions' => 'IT solutions', 'training' => 'Training' ) as $sl => $lb ) { if ( ! empty( $sp['pages'][ $sl ] ) ) { echo '<a href="' . esc_url( home_url( '/' . $sl . '/' ) ) . '">' . esc_html( $lb ) . '</a>'; } } ?><a href="<?php echo esc_url( home_url( '/projects/' ) ); ?>">Projects</a><a href="<?php echo esc_url( home_url( '/planner/' ) ); ?>">Calculate my system</a><a href="<?php echo esc_url( home_url( '/contact/' ) ); ?>">Contact</a><a href="<?php echo esc_url( home_url( '/track/' ) ); ?>">Track an order</a></div>
+<div><h4>Company</h4><a href="<?php echo esc_url( home_url( '/about/' ) ); ?>">About us</a><a href="<?php echo esc_url( home_url( '/services/' ) ); ?>">Installation and services</a><?php $sp = Soko_Sections::current(); foreach ( array( 'it-solutions' => 'IT solutions', 'training' => 'Training', 'careers' => 'Careers' ) as $sl => $lb ) { if ( ! empty( $sp['pages'][ $sl ] ) ) { echo '<a href="' . esc_url( home_url( '/' . $sl . '/' ) ) . '">' . esc_html( $lb ) . '</a>'; } } ?><a href="<?php echo esc_url( home_url( '/projects/' ) ); ?>">Projects</a><a href="<?php echo esc_url( home_url( '/planner/' ) ); ?>">Calculate my system</a><a href="<?php echo esc_url( home_url( '/contact/' ) ); ?>">Contact</a><a href="<?php echo esc_url( home_url( '/track/' ) ); ?>">Track an order</a></div>
 <div><h4>Talk to us</h4><a href="tel:+<?php echo esc_attr( soko_phone( $s['phone'] ) ); ?>"><?php echo esc_html( $s['phone'] ); ?></a><?php if ( $s['phone2'] ) : ?><a href="tel:+<?php echo esc_attr( soko_phone( $s['phone2'] ) ); ?>"><?php echo esc_html( $s['phone2'] ); ?></a><?php endif; ?><a href="mailto:<?php echo esc_attr( $s['email'] ); ?>"><?php echo esc_html( $s['email'] ); ?></a><span><?php echo esc_html( $s['address'] ); ?></span><span><?php echo esc_html( $s['hours'] ); ?></span></div>
 </div><div class="wrap legal"><span>© <?php echo esc_html( current_time( 'Y' ) . ' ' . $s['business'] ); ?>. <?php echo esc_html( $site['footer']['note'] ); ?></span></div></footer>
 <button class="totop" data-totop aria-label="Back to top" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><a class="wa" href="<?php echo esc_url( $wa ); ?>" target="_blank" rel="noopener" aria-label="Chat on WhatsApp"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3z"/></svg><span>Chat with an engineer</span></a>

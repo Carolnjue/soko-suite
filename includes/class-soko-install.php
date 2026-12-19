@@ -168,6 +168,9 @@ final class Soko_Install {
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '32', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_32' ), 29 );
 			}
+			if ( version_compare( (string) get_option( 'soko_db_version' ), '38', '<' ) ) {
+				add_action( 'init', array( __CLASS__, 'upgrade_38' ), 33 );
+			}
 			if ( version_compare( (string) get_option( 'soko_db_version' ), '37', '<' ) ) {
 				add_action( 'init', array( __CLASS__, 'upgrade_37' ), 32 );
 			}
@@ -195,6 +198,20 @@ final class Soko_Install {
 	 * DB 35 (1.16.1): deposit invoices issued from a quotation whose project was already open were not linked to it,
 	 * so their project costs did not show. Link each to its quotation's project, and give the project its invoice.
 	 */
+	/** DB 38 (1.20.0): the Careers page, kept in Site Studio like every other page. */
+	public static function upgrade_38() {
+		$site = get_option( 'soko_site' );
+		if ( is_array( $site ) && empty( $site['pages']['careers'] ) ) {
+			Soko_Sections::remember( $site, 'Before the Careers page was added' );
+			$site['pages']['careers'] = Soko_Sections::careers_page();
+			update_option( 'soko_site', $site, false );
+			update_option( 'soko_flush', 1, false );
+		}
+		if ( ! get_option( 'soko_careers_roles' ) ) {
+			update_option( 'soko_careers_roles', array(), false );
+		}
+	}
+
 	/** DB 37 (1.18.0): cost categories for jobs that run several days and need extra hands or kit. */
 	public static function upgrade_37() {
 		$st = get_option( 'soko_settings', array() );
@@ -1232,6 +1249,28 @@ final class Soko_Install {
 			created datetime NULL,
 			updated datetime NULL,
 			PRIMARY KEY  (id)
+		) $c;";
+		$sql[] = 'CREATE TABLE ' . $t( 'applicants' ) . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			role varchar(160) NOT NULL DEFAULT '',
+			name varchar(190) NOT NULL DEFAULT '',
+			phone varchar(30) NOT NULL DEFAULT '',
+			email varchar(190) NOT NULL DEFAULT '',
+			location varchar(120) NOT NULL DEFAULT '',
+			training varchar(190) NOT NULL DEFAULT '',
+			experience varchar(60) NOT NULL DEFAULT '',
+			licence varchar(80) NOT NULL DEFAULT '',
+			about text NULL,
+			cv varchar(120) NOT NULL DEFAULT '',
+			stage varchar(30) NOT NULL DEFAULT 'New',
+			rating tinyint(1) NOT NULL DEFAULT 0,
+			interview datetime NULL,
+			notes text NULL,
+			consent datetime NULL,
+			created datetime NULL,
+			updated datetime NULL,
+			PRIMARY KEY  (id),
+			KEY stage (stage)
 		) $c;";
 		$sql[] = 'CREATE TABLE ' . $t( 'acct_log' ) . " (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,

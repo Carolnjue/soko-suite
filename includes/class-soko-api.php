@@ -167,6 +167,7 @@ final class Soko_API {
 
 	public static function routes() {
 		Soko_Training::routes( self::NS );
+		Soko_Careers::routes( self::NS );
 		Soko_Ops::routes( self::NS );
 		Soko_Petty::routes( self::NS );
 		Soko_Forms::routes( self::NS );
@@ -200,7 +201,17 @@ final class Soko_API {
 
 		/* ---- desk ---- */
 		$r( '/me', 'GET', array( __CLASS__, 'me' ), $staff );
-		$r( '/dashboard', 'GET', function () { return Soko_Reports::dashboard(); }, self::perm( 'soko_dashboard' ) );
+		$r( '/dashboard', 'GET', function () {
+			$d = Soko_Reports::dashboard();
+			if ( soko_is_frontdesk() ) {
+				// Reception sees its own work, never the company's money.
+				$d = array_intersect_key( $d, array_flip( array( 'leads_new', 'today', 'month' ) ) );
+				global $wpdb;
+				$d['quotes_month'] = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . soko_t( 'docs' ) . " WHERE type = 'quote' AND date >= %s", gmdate( 'Y-m-01', current_time( 'timestamp' ) ) ) ); // phpcs:ignore
+			}
+			return $d;
+		}, self::perm( 'soko_dashboard' ) );
+		$r( '/quote-request', 'POST', array( __CLASS__, 'quote_request' ), self::perm( 'soko_crm' ) );
 		$r( '/counts', 'GET', array( __CLASS__, 'counts' ), $staff );
 		$r( '/search', 'GET', array( __CLASS__, 'search' ), $staff );
 
@@ -352,7 +363,7 @@ final class Soko_API {
 	/* ================================================================ store */
 
 	/** A fixed 10-minute window per address, generous enough for shared mobile-network addresses. */
-	private static function throttle( $key, $max = 20 ) {
+	public static function throttle( $key, $max = 20 ) {
 		$ip  = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 		$k   = 'soko_rl_' . md5( $key . $ip );
 		$win = get_transient( $k );
@@ -692,6 +703,41 @@ final class Soko_API {
 		return array( 'ok' => true, 'kind' => $kind );
 	}
 
+	/**
+	 * Front desk: a client in the showroom needs a quotation the desk cannot make. Saved as a lead for the office
+	 * and emailed to the alerts address, so the quotation can be sent before the client leaves.
+	 */
+	public static function quote_request( $req ) {
+		global $wpdb;
+		$b = (array) $req->get_json_params();
+		if ( ! preg_match( '/\p{L}.*\p{L}/u', (string) ( isset( $b['name'] ) ? $b['name'] : '' ) ) || strlen( soko_phone( isset( $b['phone'] ) ? $b['phone'] : '' ) ) !== 12 ) {
+			return new WP_Error( 'soko', 'Enter the client\'s name and a valid phone number.', array( 'status' => 400 ) );
+		}
+		$what = sanitize_textarea_field( mb_substr( (string) ( isset( $b['need'] ) ? $b['need'] : '' ), 0, 1000 ) );
+		if ( '' === trim( $what ) ) {
+			return new WP_Error( 'soko', 'Say what the client needs, for example "3 floodlights, 50 W".', array( 'status' => 400 ) );
+		}
+		$by  = wp_get_current_user()->display_name;
+		$st  = (array) soko_setting( 'lead_stages', array( 'New' ) );
+		$wpdb->insert( soko_t( 'leads' ), array(
+			'name'        => sanitize_text_field( mb_substr( $b['name'], 0, 120 ) ),
+			'phone'       => soko_phone( $b['phone'] ),
+			'email'       => sanitize_email( isset( $b['email'] ) ? $b['email'] : '' ),
+			'source'      => 'Front desk',
+			'kind'        => 'Solar',
+			'stage'       => $st ? reset( $st ) : 'New',
+			'interest'    => mb_substr( $what, 0, 190 ),
+			'notes'       => $what . "\n\nAsked by " . $by . ' at the front desk, ' . date_i18n( 'j M Y H:i', current_time( 'timestamp' ) ) . ( ! empty( $b['wait'] ) ? '. The client is waiting.' : '.' ),
+			'next_action' => soko_today(),
+			'created'     => soko_now(),
+			'updated'     => soko_now(),
+		) );
+		$id = (int) $wpdb->insert_id;
+		Soko_Cron::notify( ( ! empty( $b['wait'] ) ? 'Client waiting: ' : '' ) . 'quotation needed for ' . sanitize_text_field( $b['name'] ), sprintf( "%s asked for a quotation at the front desk.\n\nClient: %s (%s)\nNeeds: %s\n%s\nOpen Dynamic Desk → Customers and leads to make the quotation.", $by, sanitize_text_field( $b['name'] ), soko_phone_display( soko_phone( $b['phone'] ) ), $what, ! empty( $b['wait'] ) ? 'The client is waiting in the office.' : '' ) );
+		soko_log( 'Quotation requested for ' . sanitize_text_field( $b['name'] ), 'lead', $id );
+		return array( 'ok' => true, 'id' => $id, 'message' => 'Sent. The office has the request and an email alert.' );
+	}
+
 	/** A training application. Kept apart from sales leads: only the training team sees it. */
 	public static function store_apply( $req ) {
 		$t = self::throttle( 'apply', 10 );
@@ -767,7 +813,7 @@ final class Soko_API {
 				continue;
 			}
 			if ( soko_can( $m[1] ) ) {
-				$mods[] = array( 'id' => $k, 'label' => $m[0], 'group' => $m[2] );
+				$mods[] = array( 'id' => $k, 'label' => 'sales' === $k && soko_is_frontdesk() ? 'Quotations' : $m[0], 'group' => $m[2] );
 			}
 		}
 		$role = 'Administrator';
@@ -787,6 +833,7 @@ final class Soko_API {
 			'cats'     => soko_categories(),
 			'version'  => SOKO_VERSION,
 			'shared'   => soko_shared_login() ? 1 : 0,
+			'frontdesk' => soko_is_frontdesk() ? 1 : 0,
 			'crew'     => soko_crew(),
 			'sets_price' => soko_sets_price() || current_user_can( 'manage_options' ),
 			'site'     => home_url( '/' ),
@@ -1271,7 +1318,7 @@ final class Soko_API {
 
 	/** May raise or change sales documents (store keepers can view and fulfil orders, not bill). */
 	public static function can_bill() {
-		return soko_can( 'soko_sales' ) && ( soko_can( 'soko_crm' ) || soko_can( 'soko_payments' ) || soko_can( 'soko_reports' ) );
+		return soko_can( 'soko_sales' ) && ! soko_is_frontdesk() && ( soko_can( 'soko_crm' ) || soko_can( 'soko_payments' ) || soko_can( 'soko_reports' ) );
 	}
 
 	/** May change products, prices and categories: the stores team, the website editor and the owner. */

@@ -608,7 +608,7 @@ html[data-theme=dark] .soko .search input{background:transparent}
 html[data-theme=dark] .kick,html[data-theme=dark] .catbar .menu>li:last-child>a,html[data-theme=dark] .dd-cats .dd-all,html[data-theme=dark] .sbody em,html[data-theme=dark] .bfeat em,html[data-theme=dark] .bcard em,html[data-theme=dark] .tiles small,html[data-theme=dark] .bfeat b,html[data-theme=dark] .catbar .menu>li:hover>a,html[data-theme=dark] .rich a,html[data-theme=dark] .crumbs a:hover{color:#f7a440}
 html[data-theme=dark] .sbody>svg,html[data-theme=dark] .strip svg,html[data-theme=dark] .cat .cimg svg{color:#f7a440}
 html[data-theme=dark] .ptabs button.on{background:var(--sun);border-color:var(--sun);color:#1b1100}
-@media(max-width:700px){.ptabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(-1 * max(16px,4vw));padding-inline:max(16px,4vw)}.ptabs::-webkit-scrollbar{display:none}.ptabs button{flex:none}.cb{flex-direction:column}.cb input:not(.hp){flex:none;width:100%;border-bottom:1px solid var(--line)!important;border-radius:0}.cb .btn{width:100%}}
+@media(max-width:700px){.ptabs{gap:6px}.ptabs button{height:36px;padding:0 12px;font-size:13.5px}.cb{flex-direction:column}.cb input:not(.hp){flex:none;width:100%;border-bottom:1px solid var(--line)!important;border-radius:0}.cb .btn{width:100%}}
 .apps{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
 .app>span{min-width:0}
 .paybox .mpesa{flex:none}
@@ -1295,3 +1295,46 @@ html[data-theme=dark] .netart .nn.hub{fill:#2c6fd1;stroke:#f7941d}html[data-them
 .callsheet .cs-call:hover{border-color:#0f2554}
 .callsheet .cs-x{position:absolute;top:8px;right:10px;border:0;background:none;font-size:18px;color:#55607a;cursor:pointer;padding:6px}
 @media (min-width:700px){.callsheet{align-items:center}}
+
+/* careers */
+.careers{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start;margin-top:22px}
+.jobs{display:grid;gap:14px}
+.jobcard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.jobcard .jc-top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline}
+.jobcard h3{margin:0;font-size:20px}
+.jc-tags{display:flex;gap:6px;flex-wrap:wrap}.jc-tags i{font-style:normal;font-size:13px;font-weight:600;background:var(--sky);color:var(--blue);border-radius:99px;padding:3px 10px}
+.jobcard p{margin:10px 0 0;color:var(--soft)}
+.jobcard h4{margin:14px 0 6px;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft)}
+.jobcard ul{margin:0;padding-left:18px}.jobcard li{margin:3px 0}
+.jc-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);flex-wrap:wrap}
+.jc-foot small{color:var(--soft)}
+.jobs-empty{display:flex;gap:14px;align-items:center;color:var(--soft)}.jobs-empty svg{color:var(--blue);flex:none}.jobs-empty p{margin:0}
+.careerform{position:sticky;top:100px}
+.cvdrop{display:flex;align-items:center;gap:10px;border:1.5px dashed var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;font-weight:500;color:var(--blue);min-height:48px}
+.cvdrop input{position:absolute;width:1px;height:1px;opacity:0}
+.cvdrop:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.cvdrop span{overflow-wrap:anywhere}
+@media(max-width:920px){.careers{grid-template-columns:minmax(0,1fr)}.careerform{position:static}}
+
+/* product lists: compact header instead of a hero */
+.shophead{padding:clamp(18px,2.4vw,28px) 0 6px;border-bottom:1px solid var(--line);background:var(--alt)}
+.shophead .crumbs{margin-bottom:8px}
+.shophead h1{margin:0;font-size:clamp(26px,3.2vw,38px);line-height:1.1}
+.shophead p{margin:8px 0 0;color:var(--soft);max-width:72ch}
+.shtrust{list-style:none;margin:12px 0 10px;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13.5px;color:var(--soft)}
+.shtrust li{display:flex;align-items:center;gap:6px}.shtrust svg{color:var(--blue)}
+.shophead .subchips{margin-top:10px}
+.shopband{padding-top:22px}
+.shopf .catpick{display:none}
+@media(max-width:920px){.shop .side{display:none}.shopf .catpick{display:flex}.shopbar{gap:8px}.shopf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;width:100%}.shopf label{display:flex;flex-direction:column;align-items:stretch;gap:4px;font-size:13px;min-width:0}.shopf select{width:100%;min-width:0}.shopbar>[data-count]{width:100%}}
+@media(max-width:600px){.shtrust{display:none}.shophead p{font-size:15px}}
+
+/* checkout: enclosed (no shop menus or footer), summary first on phones */
+.soko-checkout .announce,.soko-checkout .catbar,.soko-checkout header .search,.soko-checkout .hcta,.soko-checkout .msrch,.soko-checkout .foot>.wrap:not(.legal),.soko-checkout a.wa,.soko-checkout .totop{display:none!important}
+@media(max-width:920px){.co .summary{order:-1}}
+
+/* phones: a visible search field under the header on home and shop pages (Baymard: hidden search is missed) */
+.msbar{display:none}
+@media(max-width:1180px){.msbar{display:block;background:var(--card);border-bottom:1px solid var(--line);padding:8px 0}.msbar form{display:flex;gap:8px}.msbar input{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 14px;font-size:16px;background:var(--alt);color:var(--ink)}.msbar button{height:44px;width:48px;border-radius:12px;border:0;background:var(--blue);color:#fff;display:grid;place-items:center;flex:none}}
+@media(max-width:1180px){body:has(.msbar) .msrch{display:none}}
+@media(max-width:920px){body:has(.msbar) .hero-in{min-height:calc(100svh - var(--hdr,66px) - 61px)}}

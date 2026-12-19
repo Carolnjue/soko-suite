@@ -18,6 +18,7 @@
   /* ================================================================ DASHBOARD */
   K.V.home = function (v) {
     K.api('dashboard').then(function (d) {
+      if (K.me.frontdesk) { frontHome(v, d); return; }
       var ch = d.sales_change, att = [];
       (d.neworders || []).forEach(function (o) { att.push(['var(--brand)', 'New website order ' + esc(o.number) + (o.name ? ' · ' + esc(o.name) : '') + (+o.paid > 0 ? ' · part paid' : ' · call to confirm'), money(o.total), '#sales/' + o.id]); });
       (d.overdue || []).forEach(function (o) { att.push(['var(--bad)', esc(o.number) + ' overdue · ' + esc(o.name), money(o.bal), '#sales/' + o.id]); });
@@ -60,13 +61,28 @@
 
   /* ================================================================ SALES */
   var salesState = { tab: 'invoice', state: '', q: '', sortKey: '', sortDir: 1 };
+  // Front desk: their own work only. Quote a package, ask the office for anything else, see today's bookings.
+  var frontHome = function (v, d) {
+    v.innerHTML = K.head(greet() + ', ' + esc(K.me.first), 'Quote a ready package for the client in front of you, or ask the office for a quotation.', '') +
+      '<div class="fdacts"><a class="fdbig" href="#packages">' + ic(I.packages || I.plus) + '<b>Quote a package</b><span>Ready systems at fixed prices</span></a><button class="fdbig" data-askq>' + ic(I.crm || I.plus) + '<b>Ask for a quotation</b><span>For anything that is not a package</span></button><a class="fdbig" href="#crm">' + ic(I.crm || I.plus) + '<b>Enquiries</b><span>' + (+d.leads_new || 0) + ' new</span></a></div>' +
+      '<div class="cols"><div class="box"><h3>Quotations this month</h3><p class="kpib">' + (+d.quotes_month || 0) + '</p><a class="btn" href="#sales">Open quotations</a></div><div class="box"><h3>Today</h3><ul class="list">' + ((d.today || []).length ? d.today.map(function (e) { return '<li><b class="mono">' + K.t(e.start) + '</b> ' + esc(e.title) + '</li>'; }).join('') : '<li class="tiny">Nothing booked today.</li>') + '</ul></div></div>';
+    $('[data-askq]', v).onclick = function () { K.askQuote(); };
+  };
+  K.askQuote = function (pre) {
+    pre = pre || {};
+    var m = K.modal('Ask for a quotation', '<p class="sub">For a client who needs something that is not a ready package. The office gets it straight away, by email and in Customers and leads.</p><div class="grid2">' + K.field('Client name', 'name', pre.name || '', 'text') + K.field('Phone', 'phone', pre.phone || '', 'tel') + '</div>' + K.field('Email (optional)', 'email', '', 'email') +
+      K.field('What they need', 'need', pre.need || '', 'textarea', { ph: 'e.g. 3 solar floodlights, 50 W, for a compound in Ruiru' }) + K.field('The client is waiting in the office', 'wait', 1, 'toggle'),
+      '<button class="btn" data-mx>Cancel</button><button class="btn sun" data-go>Send to the office</button>');
+    $('[data-go]', m).onclick = function () { var b = K.read(m), bt = this; bt.disabled = true; K.api('quote-request', { body: b }).then(function (r) { K.closeModal(); K.toast(r.message); if (K.refreshBadges) K.refreshBadges(); }).catch(function (e) { bt.disabled = false; K.fail(e); }); };
+  };
   K.V.sales = function (v, arg) {
-    if (arg === 'web') salesState.tab = 'web';
+    if (K.me.frontdesk) salesState.tab = 'quote';
+    if (arg === 'web' && !K.me.frontdesk) salesState.tab = 'web';
     else if (arg && /^\d+$/.test(arg)) setTimeout(function () { K.openDoc(+arg); }, 50);
     var t = salesState.tab;
     var q = t === 'web' ? 'docs?type=invoice&source=web' : 'docs?type=' + t;
     v.innerHTML = K.head('Sales and invoices', 'Quotations become invoices in one click. Every invoice number doubles as the payment reference, so payments match themselves.', '<button class="btn" data-nq>' + ic(I.plus) + 'New quotation</button>' + (K.canBill() ? '<button class="btn sun" data-ni>' + ic(I.plus) + 'New invoice</button>' : '')) +
-      K.tabs('sales', [['invoice', 'Invoices'], ['quote', 'Quotations'], ['receipt', 'Receipts'], ['credit', 'Credit notes'], ['web', 'Website orders']], t) + '<div data-list><div class="boot" style="height:30vh"><div class="spin"></div></div></div>';
+      K.tabs('sales', K.me.frontdesk ? [['quote', 'Quotations']] : [['invoice', 'Invoices'], ['quote', 'Quotations'], ['receipt', 'Receipts'], ['credit', 'Credit notes'], ['web', 'Website orders']], t) + '<div data-list><div class="boot" style="height:30vh"><div class="spin"></div></div></div>';
     $('[data-nq]', v).onclick = function () { K.editDoc('quote'); };
     var niB = $('[data-ni]', v); if (niB) niB.onclick = function () { K.editDoc('invoice'); };
     K.fillTabCounts();
@@ -385,7 +401,11 @@
           K.closeModal(); draw();
         }; });
       };
-      $('[data-addt]', m).onclick = function () { lines.push({ product_id: 0, description: 'Transport to site' + ($('[name=location]', m).value ? ' (' + $('[name=location]', m).value + ')' : ''), qty: 1, price: 0, unit: 'Trips' }); draw(); var pr = $$('[data-lp]', m).pop(); if (pr) { pr.focus(); pr.select(); } };
+      $('[data-addt]', m).onclick = function () {
+        var loc = $('[name=location]', m).value || '', hasPack = lines.some(function (l) { var p = prods.filter(function (x) { return +x.id === +l.product_id; })[0]; return p && p.kind === 'package'; });
+        var freeNbo = hasPack && /nairobi/i.test(loc); // packages include delivery within Nairobi
+        lines.push({ product_id: 0, description: 'Transport to site' + (loc ? ' (' + loc + ')' : '') + (freeNbo ? ': free within Nairobi' : ''), qty: 1, price: 0, unit: 'Trips' }); draw();
+        if (freeNbo) return; var pr = $$('[data-lp]', m).pop(); if (pr) { pr.focus(); pr.select(); } };
       var spk = $('[data-savepk]', m); if (spk) spk.onclick = function () {
         var parts = [], seen = {};
         lines.forEach(function (l) { var p = prods.filter(function (x) { return +x.id === +l.product_id; })[0]; if (!p || p.kind === 'service') return;
@@ -638,6 +658,8 @@
     var stages = K.me.settings.job_stages || ['Survey', 'Scheduled', 'Installing', 'Commissioned', 'Maintenance'];
     var checklist = K.me.settings.checklist || [];
     K.api('jobs').then(function (jobs) {
+      // Phones: a plain list in the order a technician works (today first), not a board to drag on a small screen.
+      if (window.matchMedia('(max-width: 700px)').matches && !K.jobsBoard) { phoneJobs(v, jobs, stages); return; }
       v.innerHTML = K.head('Installations', 'From survey to handover to aftercare. Drag a job to move it; open it to tick the checklist.', (K.can('crm') || K.can('settings') ? '<button class="btn sun" data-nj>' + ic(I.plus) + 'New job</button>' : '')) +
         '<div class="board">' + stages.map(function (s) {
           var js = jobs.filter(function (j) { return j.stage === s; });
@@ -657,6 +679,25 @@
         l.ondrop = function (e) { e.preventDefault(); l.classList.remove('over'); K.api('jobs/' + e.dataTransfer.getData('text'), { body: { stage: l.dataset.lane } }).then(function () { K.toast('Moved to ' + l.dataset.lane); K.V.jobs(v); }).catch(K.fail); };
       });
     }).catch(K.fail);
+  };
+  var phoneJobs = function (v, jobs, stages) {
+    var today = K.today(), d10 = function (j) { return String(j.date || '').slice(0, 10); };
+    var open = jobs.filter(function (j) { return !j.completed && j.stage !== stages[stages.length - 1]; });
+    var groups = [
+      ['Today', open.filter(function (j) { return d10(j) === today; })],
+      ['Earlier, not finished', open.filter(function (j) { return d10(j) && d10(j) < today; })],
+      ['Coming up', open.filter(function (j) { return d10(j) > today; }).sort(function (a, b) { return d10(a) < d10(b) ? -1 : 1; })],
+      ['Needs a survey', open.filter(function (j) { return !d10(j) && j.stage === stages[0]; })],
+      ['Not booked yet', open.filter(function (j) { return !d10(j) && j.stage !== stages[0]; })]
+    ];
+    v.innerHTML = K.head('Installations', 'Your jobs, today first. Tap one to open it.', '<button class="btn" data-board>Board</button>') +
+      groups.filter(function (g) { return g[1].length; }).map(function (g) {
+        return '<div class="pjgroup"><h3>' + esc(g[0]) + ' <span class="tiny">' + g[1].length + '</span></h3>' + g[1].map(function (j) {
+          return '<button class="pjrow" data-pj="' + j.id + '"><span class="pjmain"><b>' + esc(j.customer || j.title) + '</b><small>' + esc([j.title !== j.customer ? j.title : '', j.location].filter(Boolean).join(' · ')) + '</small></span><span class="pjside">' + (d10(j) ? '<b>' + esc(d10(j) === today ? (String(j.date).slice(11, 16) || 'Today') : K.ds(d10(j))) + '</b>' : '') + '<i class="pill">' + esc(j.stage) + '</i></span></button>';
+        }).join('') + '</div>';
+      }).join('') + (open.length ? '' : '<div class="box empty"><p>No open jobs.</p></div>');
+    $$('[data-pj]', v).forEach(function (b) { b.onclick = function () { K.jobFile(+b.dataset.pj, 'overview'); }; });
+    $('[data-board]', v).onclick = function () { K.jobsBoard = 1; K.V.jobs(v); };
   };
   K.editJob = function (j, stages, checklist) {
     j = j || { stage: 'Survey', checklist: [] };
@@ -899,7 +940,7 @@
         var q = st.q.toLowerCase(), list = packs.filter(function (p) { return !q || (p.name + ' ' + (p.runs || '') + ' ' + (p.parts || []).map(function (x) { return x.name; }).join(' ')).toLowerCase().indexOf(q) > -1; });
         list.sort(function (a, b) { return (+a.watts || 0) - (+b.watts || 0) || a.price - b.price; });
         v.innerHTML = K.head('Packages', 'Ready systems at one price. Quote one in a click: the items are listed under it on the quotation and come out of stock when it is sold.',
-          (edit ? '<button class="btn sun" data-np>' + ic(I.plus) + 'New package</button>' : '')) +
+          '<button class="btn" data-askq>Ask for a quotation</button>' + (edit ? '<button class="btn sun" data-np>' + ic(I.plus) + 'New package</button>' : '')) +
           '<div class="toolbar"><input type="search" placeholder="Search packages, items or what they power" data-q value="' + esc(st.q) + '" style="max-width:360px"></div>' +
           (list.length ? '<div class="pkgrid">' + list.map(function (p) {
             var price = p.offer ? p.offer.price : p.price, margin = price - (+p.cost || 0);
@@ -911,6 +952,7 @@
               '<div class="acts"><button class="btn sun sm" data-qp="' + p.id + '">' + ic(I.plus) + 'Quote this</button>' + (edit ? '<button class="btn sm" data-ep="' + p.id + '">Edit</button><button class="btn sm" data-dp="' + p.id + '">Copy as a new package</button>' : '') + '<a class="btn sm ghost" target="_blank" rel="noopener" href="' + esc(p.url || '#') + '">On website</a></div>' +
               '</article>';
           }).join('') + '</div>' : '<div class="box empty"><p>' + (packs.length ? 'No package matches.' : 'No packages yet.') + '</p>' + (edit && !packs.length ? '<p class="tiny">Click <b>New package</b>, give it a name such as "DynaSmart 5 kVA", then add the panels, inverter, battery and accessories that go into it. You can also save any quotation\'s items as a package from the quotation itself.</p>' : '') + '</div>');
+        var aq = $('[data-askq]', v); if (aq) aq.onclick = function () { K.askQuote(); };
         var byId = {}; packs.forEach(function (p) { byId[p.id] = p; });
         var np = $('[data-np]', v); if (np) np.onclick = function () { K.editProduct(0, 'package', { cat: (K.cats.filter(function (c) { return /kit|package/i.test(c.name + c.id); })[0] || K.cats[0] || {}).id }, draw); };
         var qi = $('[data-q]', v); qi.oninput = function () { st.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(function () { draw(); setTimeout(function () { var x = $('[data-q]', v); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 0); }, 250); };
@@ -1533,5 +1575,83 @@
     $$('[data-rj]', m).forEach(function (b) { b.onclick = function () { K.api('training/' + t.id, { body: { remove_job: +b.dataset.rj } }).then(function (nt) { K.closeModal(); K.editTrainee(nt, r); }).catch(K.fail); }; });
     var cb = $('[data-cert]', m); if (cb) cb.onclick = function () { K.open('training/' + t.id + '/certificate'); };
     var dl = $('[data-del]', m); if (dl) dl.onclick = function () { K.confirm('Delete ' + esc(t.name) + '\'s application and record? This cannot be undone.', 'Delete', true).then(function (y) { if (y) K.api('training/' + t.id, { method: 'DELETE' }).then(function () { K.closeModal(); K.toast('Deleted'); K.route(); }).catch(K.fail); }); };
+  };
+
+  /* ------------------------------------------------------------ careers: open roles on the website and applications, in the Desk */
+  var carState = { tab: 'apps', role: '', q: '' };
+  K.V.careers = function (v) {
+    K.api('careers').then(function (r) {
+      var list = r.applicants, stages = r.stages, roles = r.roles || [];
+      var openN = roles.filter(function (x) { return +x.open; }).length;
+      v.innerHTML = K.head('Careers', 'Applications from the Careers page on the website, with CVs. Only people with Careers access see them.', '<a class="btn" target="_blank" rel="noopener" href="' + esc((K.me.site || '/') .replace(/\/?$/, '/') + 'careers/') + '">Careers page</a><button class="btn sun" data-na>' + ic(I.plus) + 'Add applicant</button>') +
+        K.tabs('car', [['apps', 'Applications', list.filter(function (a) { return a.stage !== 'Hired' && a.stage !== 'Not selected'; }).length || ''], ['roles', 'Open roles', openN || '']], carState.tab) + '<div data-cb></div>';
+      $$('[data-tabs="car"] button', v).forEach(function (b) { b.onclick = function () { carState.tab = b.dataset.t; K.V.careers(v); }; });
+      $('[data-na]', v).onclick = function () { K.editApplicant(null, r, function () { K.V.careers(v); }); };
+      var cb = $('[data-cb]', v);
+      if (carState.tab === 'roles') { rolesTab(cb, roles, r, function () { K.V.careers(v); }); return; }
+      var names = Array.from(new Set(list.map(function (a) { return a.role; }).filter(Boolean)));
+      var draw = function () {
+        var q = carState.q.toLowerCase();
+        var ls = list.filter(function (a) { return (!carState.role || a.role === carState.role) && (!q || (a.name + ' ' + a.phone + ' ' + a.location + ' ' + a.training).toLowerCase().indexOf(q) > -1); });
+        $('[data-board]', cb).innerHTML = stages.map(function (s) {
+          var l = ls.filter(function (a) { return a.stage === s; });
+          return '<div class="lane" data-alane="' + esc(s) + '"><h4>' + esc(s) + '<span>' + l.length + '</span></h4>' + l.map(function (a) {
+            return '<div class="ticket" draggable="true" data-ap="' + a.id + '"><b>' + esc(a.name) + '</b><small>' + esc(a.role) + '</small><small>' + esc([a.experience, a.licence && a.licence !== 'None' ? 'EPRA ' + a.licence : '', a.location].filter(Boolean).join(' · ')) + '</small><div class="meta"><span>' + K.ds(String(a.created).slice(0, 10)) + '</span>' + (a.has_cv ? '<span class="pill">CV</span>' : '') + (+a.rating ? '<span>' + '★'.repeat(+a.rating) + '</span>' : '') + '</div></div>';
+          }).join('') + '</div>';
+        }).join('');
+        $$('[data-ap]', cb).forEach(function (t) {
+          t.onclick = function () { K.editApplicant(list.filter(function (x) { return x.id == t.dataset.ap; })[0], r, function () { K.V.careers(v); }); };
+          t.ondragstart = function (e) { e.dataTransfer.setData('text', t.dataset.ap); };
+        });
+        $$('[data-alane]', cb).forEach(function (l) {
+          l.ondragover = function (e) { e.preventDefault(); l.classList.add('over'); };
+          l.ondragleave = function () { l.classList.remove('over'); };
+          l.ondrop = function (e) { e.preventDefault(); l.classList.remove('over'); K.api('careers/' + e.dataTransfer.getData('text'), { body: { stage: l.dataset.alane } }).then(function () { K.toast('Moved to ' + l.dataset.alane); K.V.careers(v); }).catch(K.fail); };
+        });
+      };
+      cb.innerHTML = '<div class="toolbar"><input type="search" placeholder="Search name, phone, area or training" data-q value="' + esc(carState.q) + '" style="max-width:320px">' + (names.length > 1 ? '<select data-rf style="max-width:260px"><option value="">All roles</option>' + names.map(function (n) { return '<option' + (n === carState.role ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '') + '</div>' +
+        (list.length ? '<div class="board b6" data-board></div>' : '<div class="box empty"><p>No applications yet.</p><p class="tiny">Add the open roles under <b>Open roles</b>. Applications from the Careers page then arrive here with the CV, and you get an email for each one.</p></div>');
+      $('[data-q]', cb).oninput = function () { carState.q = this.value; if (list.length) draw(); };
+      var rf = $('[data-rf]', cb); if (rf) rf.onchange = function () { carState.role = rf.value; draw(); };
+      if (list.length) draw();
+    }).catch(K.fail);
+  };
+  var rolesTab = function (cb, roles, r, done) {
+    var rows = roles.map(function (x) { return Object.assign({}, x); });
+    var draw = function () {
+      cb.innerHTML = '<p class="sub">Open roles show on the Careers page with an Apply button. Close a role when it is filled; it stays here to reopen later.</p>' +
+        (rows.length ? rows.map(function (x, i) {
+          return '<div class="box rolebox" data-ri="' + i + '"><div class="grid3">' + K.field('Job title', 'title', x.title, 'text', { ph: 'e.g. Solar PV technician' }) + K.field('Type', 'type', x.type || 'Full time', 'select', { options: r.types.map(function (t) { return [t, t]; }) }) + K.field('Location', 'location', x.location || '', 'text', { ph: 'e.g. Nairobi, with travel' }) + '</div>' +
+            K.field('Short description', 'summary', x.summary || '', 'textarea', { ph: 'What the person will do, in two or three sentences' }) +
+            K.field('What they need (one per line)', 'needs', x.needs || '', 'textarea', { ph: 'Certificate or diploma in electrical work\nEPRA T1 licence or working towards it\nComfortable working at height' }) +
+            '<div class="grid3">' + K.field('Apply by (optional)', 'closes', x.closes || '', 'date') + K.field('Open on the website', 'open', +x.open ? 1 : 0, 'toggle') + '<div class="f" style="align-self:end"><button class="btn ghost" data-rx="' + i + '">Remove role</button></div></div></div>';
+        }).join('') : '<div class="box empty"><p>No roles yet.</p></div>') +
+        '<div class="toolbar"><button class="btn" data-ra>' + ic(I.plus) + 'Add a role</button><button class="btn pri" data-rs>Save roles</button></div>';
+      $$('[data-ri]', cb).forEach(function (bx) { var i = +bx.dataset.ri; bx.oninput = bx.onchange = function () { var f = K.read(bx); Object.assign(rows[i], f, { id: rows[i].id }); }; });
+      $('[data-ra]', cb).onclick = function () { rows.push({ title: '', type: 'Full time', location: '', summary: '', needs: '', closes: '', open: 1 }); draw(); var t = $$('[data-ri] [name=title]', cb).pop(); if (t) t.focus(); };
+      $$('[data-rx]', cb).forEach(function (b) { b.onclick = function () { rows.splice(+b.dataset.rx, 1); draw(); }; });
+      $('[data-rs]', cb).onclick = function () {
+        $$('[data-ri]', cb).forEach(function (bx) { var i = +bx.dataset.ri; Object.assign(rows[i], K.read(bx), { id: rows[i].id }); });
+        if (rows.some(function (x) { return !String(x.title || '').trim(); })) { K.toast('Give every role a job title, or remove it.', true); return; }
+        K.api('careers/roles', { body: { roles: rows } }).then(function (res) { K.toast(res.message); done(); }).catch(K.fail);
+      };
+    };
+    draw();
+  };
+  K.editApplicant = function (a, r, done) {
+    var isNew = !a; a = a || { stage: 'New', role: '' };
+    var roleOpts = Array.from(new Set((r.roles || []).map(function (x) { return x.title; }).concat(['Any future technician role'], a.role ? [a.role] : []))).map(function (t) { return [t, t]; });
+    var exp = ['None yet', 'Less than 1 year', '1 to 2 years', '3 to 5 years', 'More than 5 years'].map(function (t) { return [t, t]; }), lic = ['None', 'T1', 'T2', 'T3', 'Applying for one'].map(function (t) { return [t, t]; });
+    var body = (isNew ? '<p class="tiny">For someone who applied in person or by phone. Website applications arrive here on their own.</p><div class="grid2">' + K.field('Full name', 'name', '', 'text') + K.field('Phone', 'phone', '', 'tel') + '</div>' + K.field('Email (optional)', 'email', '', 'email') : '<dl class="kv"><dt>Phone</dt><dd>' + esc(K.phone(a.phone)) + '</dd>' + (a.email ? '<dt>Email</dt><dd>' + esc(a.email) + '</dd>' : '') + '<dt>Applied</dt><dd>' + K.d(String(a.created).slice(0, 10)) + '</dd></dl>' + (a.about ? '<div class="box" style="margin:8px 0"><b>In their words</b><p class="sub" style="white-space:pre-wrap">' + esc(a.about) + '</p></div>' : '')) +
+      '<div class="grid2">' + K.field('Role', 'role', a.role || (roleOpts[0] || [''])[0], 'select', { options: roleOpts }) + K.field('Where they live', 'location', a.location || '', 'text') + '</div>' +
+      '<div class="grid3">' + K.field('Training or qualification', 'training', a.training || '', 'text') + K.field('Experience', 'experience', a.experience || '', 'select', { options: [['', 'Not said']].concat(exp) }) + K.field('EPRA licence', 'licence', a.licence || '', 'select', { options: [['', 'Not said']].concat(lic) }) + '</div>' +
+      (isNew ? K.field('They are 18 or over', 'adult', 0, 'toggle') + K.field('They agreed we can keep their details for this application', 'consent', 0, 'toggle', { hint: 'Applications that do not go ahead are deleted after 12 months.' }) :
+        '<div class="grid3">' + K.field('Stage', 'stage', a.stage, 'select', { options: r.stages.map(function (s) { return [s, s]; }) }) + K.field('Interview', 'interview', a.interview ? String(a.interview).slice(0, 16).replace(' ', 'T') : '', 'datetime-local') + K.field('Rating', 'rating', String(+a.rating || 0), 'select', { options: [['0', 'Not rated'], ['1', '★'], ['2', '★★'], ['3', '★★★'], ['4', '★★★★'], ['5', '★★★★★']] }) + '</div>' +
+        K.field('Notes', 'notes', a.notes || '', 'textarea', { ph: 'Interview notes, references called, practical test result' }));
+    var foot = (isNew ? '<button class="btn" data-mx>Cancel</button>' : '<button class="btn danger" data-del>Delete</button>' + (a.has_cv ? '<button class="btn" data-cv>' + ic(I.dl) + 'Open CV</button>' : '') + '<a class="btn" href="tel:+' + esc(K.waNum(a.phone)) + '">Call</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + K.waNum(a.phone) + '">' + ic(I.wa) + 'WhatsApp</a>') + '<button class="btn pri" data-s>' + (isNew ? 'Add' : 'Save') + '</button>';
+    var m = K.modal(isNew ? 'Add applicant' : esc(a.name), body, foot);
+    $('[data-s]', m).onclick = function () { var f = K.read(m); K.api('careers' + (isNew ? '' : '/' + a.id), { body: f }).then(function () { K.closeModal(); K.toast(isNew ? 'Added under New' : 'Saved'); done(); }).catch(K.fail); };
+    var cv = $('[data-cv]', m); if (cv) cv.onclick = function () { K.open('careers/' + a.id + '/cv'); };
+    var dl = $('[data-del]', m); if (dl) dl.onclick = function () { K.confirm('Delete ' + esc(a.name) + '\'s application and CV? This cannot be undone.', 'Delete', true).then(function (y) { if (y) K.api('careers/' + a.id, { method: 'DELETE' }).then(function () { K.closeModal(); K.toast('Deleted'); done(); }).catch(K.fail); }); };
   };
 })();

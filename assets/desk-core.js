@@ -24,7 +24,7 @@
     accounts: 'M4 4h12a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM4 17a3 3 0 0 1 3-3h12M8 8h7M8 11h5',
     home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', sales: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7', payments: 'M3 6h18v12H3zM3 10h18M7 15h3',
     crm: 'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-2a4 4 0 0 0-3-3.9M16 2.1a4 4 0 0 1 0 7.8', jobs: 'M14 6l4 4-9 9H5v-4zM12 8l4 4', training: 'M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6',
-    packages: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7', schedule: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4', stock: 'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10', purchases: 'M3 3h2l3 12h11l2-8H7M10 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+    packages: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7', careers: 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 7h18v12H3zM3 12h18M11 12v2h2v-2', schedule: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4', stock: 'M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10', purchases: 'M3 3h2l3 12h11l2-8H7M10 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
     expenses: 'M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6', reports: 'M4 20V10M10 20V4M16 20v-8M22 20H2', compliance: 'M12 3l7 3v6c0 4.5-3 8-7 9-4-1-7-4.5-7-9V6zM9 12l2 2 4-4',
     studio: 'M3 5h18v14H3zM3 9h18M7 13h5M7 16h8', blog: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5', users: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6', settings: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
     plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', menu: 'M4 7h16M4 12h16M4 17h16', ext: 'M14 4h6v6M10 14L20 4M19 13v6H5V5h6',
@@ -134,7 +134,7 @@
   /* A website order counts as a sale once the team confirms it or it is paid. */
   K.searchHint = function () { var w = [['sales', 'invoices'], ['crm', 'customers'], ['payments', 'payments'], ['stock', 'products'], ['jobs', 'jobs'], ['purchases', 'orders']].filter(function (x) { return K.can(x[0]); }).map(function (x) { return x[1]; }).slice(0, 4); return w.length ? 'Search ' + (w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1] : w[0]) : 'Search'; };
   K.canProducts = function () { return K.can('settings') || (K.can('stock') && (K.can('studio') || K.can('purchases'))); };
-  K.canBill = function () { return K.can('sales') && (K.can('crm') || K.can('payments') || K.can('reports') || K.can('settings')); };
+  K.canBill = function () { return K.can('sales') && !(K.me && K.me.frontdesk) && (K.can('crm') || K.can('payments') || K.can('reports') || K.can('settings')); };
   K.confirmed = function (r) { return !r || r.source !== 'web' || +r.paid > 0 || ['to_pack', 'packed', 'dispatched', 'delivered'].indexOf(r.fulfil) > -1; };
   K.withBanks = function (o) { return o.concat(((window.DESK && DESK.banks) || []).map(function (b) { return [b[0], b[1]]; })); };
   K.open = function (path) { window.open(K.url(path), '_blank', 'noopener'); };
@@ -164,6 +164,7 @@
   /* ---------------- drawer + modal ---------------- */
   K.drawer = function (title, body, foot, wide) {
     var d = $('.drawer');
+    d.classList.remove('svmode');
     d.style.width = wide ? 'min(900px,100%)' : '';
     d.innerHTML = '<div class="dh"><h2>' + title + '</h2><button class="btn ghost" data-x aria-label="Close">' + K.ic(K.ICONS.x) + '</button></div><div class="db">' + body + '</div>' + (foot ? '<div class="df">' + foot + '</div>' : '');
     d.classList.add('on'); $('.scrim').classList.add('on');
@@ -298,6 +299,32 @@
     return fetch(D.wpapi + 'media', { method: 'POST', headers: { 'X-WP-Nonce': D.nonce, 'Content-Disposition': 'attachment; filename="' + encodeURIComponent(file.name).replace(/%20/g, ' ') + '"', 'Content-Type': file.type || 'application/octet-stream' }, body: file, credentials: 'same-origin' })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.message || 'Upload failed'); return j.source_url; }); });
   };
+  // Site photos: open the phone camera straight away (or the gallery on a computer), shrink the picture
+  // to at most 1600 px before uploading so it is quick on mobile data, and never show the website's photo library.
+  K.takePhoto = function () {
+    return new Promise(function (res) {
+      var inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment'); inp.style.display = 'none';
+      document.body.appendChild(inp);
+      inp.onchange = function () {
+        var file = inp.files && inp.files[0]; inp.remove();
+        if (!file) { res(''); return; }
+        K.toast('Uploading the photo…');
+        var send = function (f) { K.upload(f).then(function (u) { K.toast('Photo added'); res(u); }).catch(function (e) { K.fail(e); res(''); }); };
+        if (!/^image\/(jpeg|png|webp)/.test(file.type)) { send(file); return; }
+        var img = new Image(), url = URL.createObjectURL(file);
+        img.onload = function () {
+          var r = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+          c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+          c.toBlob(function (b) { send(b && b.size < file.size ? new File([b], (file.name || 'photo').replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file); }, 'image/jpeg', 0.82);
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); send(file); };
+        img.src = url;
+      };
+      inp.click();
+    });
+  };
   K.pickImage = function () {
     return new Promise(function (res) {
       var m = K.modal('Choose a photo', '<div class="toolbar"><label class="btn sun">' + K.ic(K.ICONS.plus) + 'Upload new<input type="file" accept="image/*" hidden data-up multiple></label><span class="tiny">JPG or PNG. Wide photos work best for banners.</span></div><div class="medgrid" data-g><div class="empty">Loading your photos…</div></div>', '', true);
@@ -390,7 +417,7 @@
   K.refreshBadges = function () {
     return K.api('counts').then(function (c) {
       K.counts = c;
-      K.setBadge('sales', c.overdue + c.web);
+      K.setBadge('sales', K.me && K.me.frontdesk ? 0 : c.overdue + c.web);
       K.setBadge('payments', c.unmatched);
       K.setBadge('crm', c.leads);
       K.setBadge('compliance', c.etims + c.licences);

@@ -112,6 +112,7 @@ final class Soko_Cron {
 	public static function daily() {
 		global $wpdb;
 		Soko_Training::tidy();
+		Soko_Careers::tidy();
 		$today = soko_today();
 		$yday  = gmdate( 'Y-m-d', strtotime( $today . ' -1 day' ) );
 		$biz   = soko_setting( 'business' );

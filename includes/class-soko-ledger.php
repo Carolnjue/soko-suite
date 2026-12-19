@@ -48,7 +48,7 @@ final class Soko_Ledger {
 				if ( ! $cp || $q <= 0 || 'package' === $cp['kind'] ) {
 					continue;
 				}
-				$r['parts'][] = array( 'product_id' => (int) $cp['id'], 'name' => $cp['name'], 'qty' => $q, 'unit' => $cp['unit'], 'cost' => (float) $cp['cost'], 'stock' => (float) $cp['stock'], 'kind' => $cp['kind'] );
+				$r['parts'][] = array( 'product_id' => (int) $cp['id'], 'name' => $cp['name'], 'qty' => $q, 'unit' => $cp['unit'], 'cost' => (float) $cp['cost'], 'stock' => (float) $cp['stock'], 'kind' => $cp['kind'], 'cat' => $cp['cat'] );
 				$pc          += $q * (float) $cp['cost'];
 				if ( 'product' === $cp['kind'] ) {
 					$n  = floor( max( 0, isset( $cp['available'] ) ? $cp['available'] : $cp['stock'] ) / $q );
@@ -230,9 +230,23 @@ final class Soko_Ledger {
 
 	/** The parts of a package, as one line of text for documents: "2 × 550 W panel, 1 × 5 kVA inverter". */
 	public static function parts_text( $p ) {
-		return implode( ', ', array_map( function ( $pt ) {
-			return soko_num( $pt['qty'] ) . ' × ' . $pt['name'];
-		}, (array) $p['parts'] ) );
+		// The main items by name; cables, connectors, rails and other small parts as one "installation accessories",
+		// so a package stays one clear line on the quotation (the full list is on the materials sheet).
+		$main = array();
+		$acc  = false;
+		foreach ( (array) $p['parts'] as $pt ) {
+			$cat = isset( $pt['cat'] ) ? (string) $pt['cat'] : '';
+			$cn  = $cat ? soko_category( $cat ) : null;
+			if ( 'acc' === $cat || ( $cn && preg_match( '/accessor|cable|mount/i', $cn['name'] ) ) ) {
+				$acc = true;
+				continue;
+			}
+			$main[] = soko_num( $pt['qty'] ) . ' × ' . $pt['name'];
+		}
+		if ( ! $main ) {
+			return $acc ? 'installation accessories' : '';
+		}
+		return implode( ', ', $main ) . ( $acc ? ' and installation accessories' : '' );
 	}
 
 	public static function product_by_sku( $sku ) {

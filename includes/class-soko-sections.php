@@ -189,6 +189,13 @@ final class Soko_Sections {
 				'desc'   => 'Contact details beside the quote request form. Requests arrive in the Desk as leads.',
 				'fields' => array_merge( $head, array( array( 'k' => 'map', 'label' => 'Google Maps embed link (optional)', 'type' => 'link' ) ) ),
 			),
+			'careers'       => array(
+				'label'  => 'Careers: open roles and application form',
+				'desc'   => 'Lists the open roles from the Desk (Careers) and the application form with CV upload. Applications arrive in the Desk, not by email.',
+				'fields' => array_merge( array( array( 'k' => 'kicker', 'label' => 'Small line above heading', 'type' => 'text' ) ), $head, array(
+					array( 'k' => 'empty', 'label' => 'Text when no role is open', 'type' => 'text' ),
+				) ),
+			),
 			'enquiry'       => array(
 				'label'  => 'Enquiry form',
 				'desc'   => 'A form for IT enquiries, transport requests or training applications. Each arrives in the Desk, marked by type.',
@@ -294,6 +301,30 @@ final class Soko_Sections {
 				self::fixed( 'training-end', 'text_image', array( 'kicker' => 'At the end', 'title' => 'A certificate of completion', 'text' => '<p>Finish the three months and the practical assessment, and you receive a certificate of completion from Dynamic Smart Systems.</p><p>Intake dates and any costs are shared when we contact you.</p>', 'art' => 'certificate', 'side' => 'left' ) ),
 				self::fixed( 'training-faq', 'faq', array( 'title' => 'Common questions', 'text' => '', 'items' => array( array( 'q' => 'When is the next intake?', 'a' => '' ), array( 'q' => 'Is there a fee?', 'a' => '' ), array( 'q' => 'What should I bring?', 'a' => '' ), array( 'q' => 'Where does the training take place?', 'a' => '' ) ) ), 0 ),
 				self::fixed( 'training-form', 'enquiry', array( 'kicker' => 'Join the programme', 'title' => 'Apply', 'text' => 'Tell us about yourself and we will contact you about the next intake.', 'form' => 'training', 'next_title' => 'What happens next', 'items' => array( array( 'title' => 'We call you', 'text' => 'To talk about the training and the next intake.' ), array( 'title' => 'We confirm your place', 'text' => 'If there is a place for you, we agree your start date.' ), array( 'title' => 'You start', 'text' => 'On the agreed intake date.' ) ) ) ),
+			),
+		);
+	}
+
+	/** Careers: open roles kept in the Desk, and applications that land in the Desk with the CV. */
+	public static function careers_page() {
+		return array(
+			'title'    => 'Careers',
+			'seo'      => 'Careers: solar technicians, engineers and sales jobs | Dynamic Smart Systems',
+			'desc'     => 'Open roles at Dynamic Smart Systems for solar technicians, engineers and sales staff. Apply online in a few minutes.',
+			'sections' => array(
+				self::fixed( 'careers-hero', 'page_hero', array( 'kicker' => 'Careers', 'title' => 'Work with our solar and IT team', 'text' => 'We hire technicians, engineers and sales staff who take pride in safe, careful work. See the open roles and apply in a few minutes.', 'style' => 'split', 'image' => 'soko:seed/team-crew.jpg', 'cta_label' => 'See open roles', 'cta_link' => '#roles' ) ),
+				self::fixed( 'careers-roles', 'careers', array( 'kicker' => 'Open roles', 'title' => 'Jobs at Dynamic Smart Systems', 'text' => 'Choose a role, then send your application with your CV. It goes straight to our team.', 'empty' => 'No roles are open right now. Send your details and CV, and we will call you when a technician role opens.' ) ),
+				self::fixed( 'careers-why', 'columns', array( 'kicker' => 'Working here', 'title' => 'What the work is like', 'text' => '', 'items' => array(
+					array( 'icon' => 'panel', 'title' => 'Real projects', 'text' => 'Hotels, schools, farms, bakeries and homes across Kenya.' ),
+					array( 'icon' => 'shield', 'title' => 'Safety first', 'text' => 'Protective gear and safe-working procedures on every site.' ),
+					array( 'icon' => 'tools', 'title' => 'Learn on the job', 'text' => 'Work alongside experienced engineers on solar and IT systems.' ),
+				) ) ),
+				self::fixed( 'careers-steps', 'steps', array( 'title' => 'How hiring works', 'text' => '', 'items' => array(
+					array( 'icon' => 'support', 'title' => 'Apply online', 'text' => 'Fill in the form and attach your CV.' ),
+					array( 'icon' => 'bulb', 'title' => 'We review every application', 'text' => 'Our team reads each one against the role.' ),
+					array( 'icon' => 'tools', 'title' => 'Interview', 'text' => 'Shortlisted applicants are called for an interview.' ),
+					array( 'icon' => 'shield', 'title' => 'Offer', 'text' => 'We call the successful applicant with an offer.' ),
+				) ) ),
 			),
 		);
 	}
@@ -509,6 +540,7 @@ final class Soko_Sections {
 				),
 				'it-solutions' => self::it_page(),
 				'training'     => self::training_page(),
+				'careers'      => self::careers_page(),
 			),
 		);
 	}
@@ -789,7 +821,7 @@ final class Soko_Sections {
 		$n = count( $slides );
 		$h = '<section class="hero" aria-roledescription="carousel" data-autoplay="' . ( ! empty( $p['autoplay'] ) ? 1 : 0 ) . '"><div class="wrap hero-in"><div class="hstage">';
 		foreach ( $slides as $i => $s ) {
-			$img  = ! empty( $s['image'] ) ? '<img src="' . esc_url( $s['image'] ) . '" alt="" ' . ( $i ? 'loading="lazy"' : 'fetchpriority="high"' ) . '>' : self::scene( isset( $s['scene'] ) ? $s['scene'] : 'home', 'h' . $i );
+			$img  = ! empty( $s['image'] ) ? ( $i ? '<img data-src="' . esc_url( $s['image'] ) . '" alt="" decoding="async">' : '<img src="' . esc_url( $s['image'] ) . '" alt="" fetchpriority="high">' ) : self::scene( isset( $s['scene'] ) ? $s['scene'] : 'home', 'h' . $i );
 			$kick = ! empty( $s['kicker'] ) ? '<span class="kick">' . self::e( $s['kicker'] ) . '</span>' : '';
 			$fact = ! empty( $s['fact'] ) ? '<div class="hfact"><b>' . self::e( $s['fact'] ) . '</b><span>' . self::e( isset( $s['fact_text'] ) ? $s['fact_text'] : '' ) . '</span></div>' : '';
 			$h   .= '<div class="hslide' . ( 0 === $i ? ' on' : '' ) . '" role="group" aria-roledescription="slide" aria-label="' . ( $i + 1 ) . ' of ' . $n . '"' . ( $i ? ' aria-hidden="true"' : '' ) . '>';
@@ -1210,6 +1242,40 @@ final class Soko_Sections {
 		$o .= '<path class="ni" d="M240 44a8 8 0 0 1 15-3 6 6 0 1 1 3 11h-17a5 5 0 0 1-1-8z"/>';
 		$o .= '<rect class="ni" x="392" y="82" width="16" height="16" rx="2"/><path class="ni" d="M395 86h10M395 90h10M395 94h6"/>';
 		return $o . '</svg>';
+	}
+
+	/** Open roles from the Desk, each with Apply, and the application form with an optional CV. */
+	private static function r_careers( $p ) {
+		$roles = class_exists( 'Soko_Careers' ) ? Soko_Careers::roles( true ) : array();
+		$cards = '';
+		foreach ( $roles as $r ) {
+			$needs = array_filter( array_map( 'trim', preg_split( '/\r?\n/', (string) $r['needs'] ) ) );
+			$cards .= '<article class="jobcard"><div class="jc-top"><h3>' . esc_html( $r['title'] ) . '</h3><span class="jc-tags"><i>' . esc_html( $r['type'] ) . '</i>' . ( $r['location'] ? '<i>' . esc_html( $r['location'] ) . '</i>' : '' ) . '</span></div>'
+				. ( $r['summary'] ? '<p>' . esc_html( $r['summary'] ) . '</p>' : '' )
+				. ( $needs ? '<h4>What you need</h4><ul>' . implode( '', array_map( function ( $n ) { return '<li>' . esc_html( ltrim( $n, "-•* \t" ) ) . '</li>'; }, $needs ) ) . '</ul>' : '' )
+				. '<div class="jc-foot">' . ( $r['closes'] ? '<small>Apply by ' . esc_html( date_i18n( 'j F Y', strtotime( $r['closes'] ) ) ) . '</small>' : '<small>Open until filled</small>' ) . '<a class="btn b-sun" href="#apply" data-apply-role="' . esc_attr( $r['title'] ) . '">Apply</a></div></article>';
+		}
+		$general = 'Any future technician role';
+		$opts    = '<option value="">Choose…</option>';
+		foreach ( $roles as $r ) {
+			$opts .= '<option>' . esc_html( $r['title'] ) . '</option>';
+		}
+		$opts .= '<option>' . esc_html( $general ) . '</option>';
+		$f  = function ( $id, $label, $input ) { return '<div class="f"><label for="' . esc_attr( $id ) . '">' . $label . '</label>' . $input . '</div>'; };
+		$sel = function ( $id, $name, $list, $req = '' ) { $o = '<select id="' . $id . '" name="' . $name . '" ' . $req . '><option value="">Choose…</option>'; foreach ( $list as $x ) { $o .= '<option>' . esc_html( $x ) . '</option>'; } return $o . '</select>'; };
+		$form = '<form class="panel qform careerform" id="apply" data-career-form enctype="multipart/form-data" novalidate><h3>Apply</h3>'
+			. $f( 'cvRole', 'Role', '<select id="cvRole" name="role" required>' . $opts . '</select>' )
+			. '<div class="f2">' . $f( 'cvName', 'Full name', '<input id="cvName" name="name" autocomplete="name" required>' ) . $f( 'cvPhone', 'Phone', '<input id="cvPhone" name="phone" inputmode="tel" autocomplete="tel" placeholder="07XX XXX XXX" required>' ) . '</div>'
+			. '<div class="f2">' . $f( 'cvEmail', 'Email <span class="opt">(optional)</span>', '<input id="cvEmail" name="email" type="email" autocomplete="email">' ) . $f( 'cvLoc', 'Where you live', '<input id="cvLoc" name="location" placeholder="e.g. Utawala, Nairobi">' ) . '</div>'
+			. '<div class="f2">' . $f( 'cvTr', 'Training or qualification', '<input id="cvTr" name="training" placeholder="e.g. Diploma in Electrical Engineering">' ) . $f( 'cvExp', 'Experience in solar or electrical work', $sel( 'cvExp', 'experience', array( 'None yet', 'Less than 1 year', '1 to 2 years', '3 to 5 years', 'More than 5 years' ) ) ) . '</div>'
+			. $f( 'cvLic', 'EPRA solar licence', $sel( 'cvLic', 'licence', array( 'None', 'T1', 'T2', 'T3', 'Applying for one' ) ) )
+			. $f( 'cvAbout', 'Tell us about your work <span class="opt">(optional)</span>', '<textarea id="cvAbout" name="about" placeholder="e.g. installations you have done, systems you know, why this role"></textarea>' )
+			. '<div class="f"><label for="cvFile">CV <span class="opt">(PDF, Word or a photo, up to 5 MB)</span></label><label class="cvdrop"><input id="cvFile" type="file" name="cv" accept=".pdf,.doc,.docx,image/jpeg,image/png"><span data-cvname>Choose your CV</span></label></div>'
+			. '<label class="tick"><input type="checkbox" name="adult" value="1" required> I am 18 or over</label>'
+			. '<label class="tick"><input type="checkbox" name="consent" value="1" required> I agree to Dynamic Smart Systems keeping my details for this application.</label><p class="tiny">We use your details only for hiring. Applications that do not go ahead are deleted after 12 months.</p>'
+			. '<input type="text" name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn b-sun" type="submit">Send application</button><p class="formmsg" role="status"></p></form>';
+		$list = $cards ? '<div class="jobs">' . $cards . '</div>' : '<div class="panel jobs-empty">' . soko_icon( 'tools', 40 ) . '<p>' . self::e( ! empty( $p['empty'] ) ? $p['empty'] : 'No roles are open right now. Send your details and we will call you when one opens.' ) . '</p></div>';
+		return '<section class="band" id="roles"><div class="wrap">' . self::head( $p ) . '<div class="careers">' . $list . $form . '</div></div></section>';
 	}
 
 	/** IT enquiry, transport request or training application: details beside a form that lands in the Desk. */

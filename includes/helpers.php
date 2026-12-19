@@ -106,6 +106,7 @@ function soko_modules() {
 		'radar'      => array( 'Opportunity Radar', 'soko_radar', 'Sell' ),
 		'jobs'       => array( 'Installations', 'soko_jobs', 'Operate' ),
 		'training'   => array( 'Training', 'soko_training', 'Operate' ),
+		'careers'    => array( 'Careers', 'soko_careers', 'Operate' ),
 		'tickets'    => array( 'Support', 'soko_support', 'Operate' ),
 		'equipment'  => array( 'Tools and equipment', 'soko_equipment', 'Operate' ),
 		'schedule'   => array( 'Schedule', 'soko_schedule', 'Operate' ),
@@ -132,6 +133,7 @@ function soko_roles() {
 		'soko_manager'    => array( 'Manager', array_diff( $all, array( 'soko_users', 'soko_settings' ) ) ),
 		'soko_accountant' => array( 'Accountant', array( 'soko_dashboard', 'soko_sales', 'soko_payments', 'soko_purchases', 'soko_expenses', 'soko_reports', 'soko_compliance' ) ),
 		'soko_sales'      => array( 'Sales', array( 'soko_dashboard', 'soko_radar', 'soko_sales', 'soko_payments', 'soko_crm', 'soko_schedule', 'soko_stock', 'soko_support' ) ),
+		'soko_frontdesk'  => array( 'Front desk', array( 'soko_dashboard', 'soko_crm', 'soko_sales', 'soko_schedule' ) ),
 		'soko_technician' => array( 'Technician', array( 'soko_jobs', 'soko_schedule', 'soko_support' ) ),
 		'soko_store'      => array( 'Store keeper', array( 'soko_stock', 'soko_purchases', 'soko_schedule', 'soko_sales', 'soko_equipment' ) ),
 		'soko_web'        => array( 'Website editor', array( 'soko_site', 'soko_stock' ) ),
@@ -372,4 +374,10 @@ function soko_worker() {
 		}
 	}
 	return '';
+}
+
+/** Front desk (reception): quotes packages and takes enquiries; no invoices, payments or company totals. */
+function soko_is_frontdesk() {
+	$u = wp_get_current_user();
+	return $u && $u->exists() && in_array( 'soko_frontdesk', (array) $u->roles, true ) && ! current_user_can( 'manage_options' );
 }

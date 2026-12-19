@@ -523,3 +523,28 @@ html:not([data-theme=dark]) .docv table th{background:#0f2554;color:#fff}
 .svshot span{font-size:28px}.svshot.has{border-style:solid;border-color:#1f8a4c}.svshot img{width:100%;height:80px;object-fit:cover;border-radius:8px}
 .svacts{position:sticky;bottom:0;background:var(--bg,#fff);padding:10px 0;border-top:1px solid var(--line)}
 .wchips{gap:10px}.wchips .chip{padding:12px 18px;font-size:15px;cursor:pointer}
+@media(min-width:1100px){.board.b6{grid-auto-flow:row;grid-template-columns:repeat(6,minmax(0,1fr));overflow-x:visible}.board.b6 .ticket small{overflow-wrap:anywhere;display:block}}
+.rolebox{margin-bottom:12px}
+
+/* survey wizard: one step per screen, one action bar */
+.svnav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;z-index:3}
+.svnav .svlab{flex:1 1 160px;font-weight:600;font-size:14px;color:var(--ink2,#3a4560);text-align:center}
+.svnav [data-sb]{order:0}.svnav .svlab{order:1}.svnav [data-sn],.svnav [data-ss],.svnav [data-sk]{order:2}
+.svstep[hidden]{display:none!important}
+.svstep{min-height:40vh}
+@media(max-width:640px){.drawer.svmode .df{display:none}.svnav{position:sticky;bottom:0;background:var(--card,#fff);padding:10px 0 calc(10px + env(safe-area-inset-bottom));margin:0 -2px}.svnav .svlab{order:-1;flex-basis:100%;text-align:left;font-size:13px}.svnav [data-sb],.svnav [data-sn]{flex:1;min-height:48px}.svnav [data-ss],.svnav [data-sk]{flex:1 1 100%;min-height:48px}.svch .chip,.svadd .chip{min-height:44px}}
+@media(max-width:640px){.drawer.svmode [data-jfb]>p.sub{display:none}}
+
+/* Installations on phones: a list, today first */
+.pjgroup{margin:0 0 18px}.pjgroup h3{font-size:15px;margin:0 0 8px;display:flex;gap:8px;align-items:baseline}
+.pjrow{display:flex;width:100%;text-align:left;gap:10px;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:8px;min-height:64px;font:inherit;color:inherit}
+.pjmain{display:flex;flex-direction:column;min-width:0}.pjmain b{font-size:15.5px}.pjmain small{color:var(--soft,#6b7690);overflow-wrap:anywhere}
+.pjside{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}.pjside b{font-size:14px}
+
+/* front desk home */
+.fdacts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:6px 0 18px}
+.fdbig{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;font:inherit;color:inherit;text-decoration:none;cursor:pointer}
+.fdbig svg{width:26px;height:26px;color:var(--brand)}.fdbig b{font-size:17px}.fdbig span{color:var(--soft,#6b7690);font-size:14px}
+.fdbig:hover{border-color:var(--brand)}
+.kpib{font-size:32px;font-weight:800;margin:4px 0 10px}
+@media(max-width:700px){.fdacts{grid-template-columns:minmax(0,1fr)}}

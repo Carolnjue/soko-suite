@@ -236,13 +236,16 @@
     var sl = $$('.hslide', h), tabs = $$('.htabs button', h), n = sl.length, idx = 0, timer, dur = 7000;
     if (n < 2) return;
     h.style.setProperty('--dur', dur / 1000 + 's');
+    // Later slides' photos load after the page, or when their slide is shown, so phones do not download every slide up front.
+    var loadImg = function (sv) { var im = sv && sv.querySelector('img[data-src]'); if (im) { im.src = im.dataset.src; im.removeAttribute('data-src'); } };
+    window.addEventListener('load', function () { setTimeout(function () { if (!window.matchMedia('(max-width: 920px)').matches) sl.forEach(loadImg); else loadImg(sl[1]); }, 1500); });
     var go = function (i) {
-      idx = (i + n) % n;
+      idx = (i + n) % n; loadImg(sl[idx]); loadImg(sl[(idx + 1) % n]);
       sl.forEach(function (s, k) { s.classList.toggle('on', k === idx); s.setAttribute('aria-hidden', k === idx ? 'false' : 'true'); });
       tabs.forEach(function (t, k) { t.classList.remove('on'); t.classList.toggle('done', k < idx); t.setAttribute('aria-selected', k === idx ? 'true' : 'false'); });
       void (tabs[idx] && tabs[idx].offsetWidth); if (tabs[idx]) tabs[idx].classList.add('on');
     };
-    var auto = h.dataset.autoplay === '1' && !reduce;
+    var auto = h.dataset.autoplay === '1' && !reduce && !window.matchMedia('(max-width: 920px)').matches; // no auto-rotation on phones (Baymard)
     var tick = function () { clearTimeout(timer); if (auto) timer = setTimeout(function () { if (!document.hidden && !h.classList.contains('paused')) go(idx + 1); tick(); }, dur); };
     tabs.forEach(function (t, k) { t.addEventListener('click', function () { go(k); tick(); }); });
     h.addEventListener('mouseenter', function () { h.classList.add('paused'); clearTimeout(timer); });
@@ -272,6 +275,7 @@
       if (sort === 'lo') return pa.price - pb.price;
       if (sort === 'hi') return pb.price - pa.price;
       if (sort === 'az') return pa.name.localeCompare(pb.name);
+      if (sort === 'new') return pb.id - pa.id;
       return a.dataset.i - b.dataset.i;
     }).forEach(function (c) { grid.appendChild(c); });
     var cnt = $('[data-count]'); if (cnt) cnt.textContent = shown + ' product' + (shown === 1 ? '' : 's');
@@ -351,6 +355,35 @@
       api(kind === 'training' ? 'store/apply' : 'store/lead', { method: 'POST', body: b }).then(function () {
         f.innerHTML = '<div class="payflow"><div class="okc"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div><h3>Thank you, ' + esc(b.name.split(' ')[0]) + '</h3><p class="muted">' + (kind === 'training' ? 'We have your application.' : 'We have your request.') + ' ' + esc(f.dataset.thanks || ('An engineer will call you on ' + phoneFmt(b.phone) + '.')) + '</p></div>';
       }).catch(function (err) { btn.disabled = false; btn.textContent = btnTxt; msg(f, err.message); });
+    });
+  });
+
+  /* ---------------- careers: application with an optional CV, straight into the Desk ---------------- */
+  $$('[data-career-form]').forEach(function (f) {
+    var fi = $('input[type=file]', f), nm = $('[data-cvname]', f);
+    if (fi) fi.addEventListener('change', function () {
+      var x = fi.files[0];
+      if (!x) { nm.textContent = 'Choose your CV'; return; }
+      if (x.size > 5 * 1024 * 1024) { fi.value = ''; nm.textContent = 'Choose your CV'; msg(f, 'That file is larger than 5 MB. Please choose a smaller one (a PDF or a photo of each page).'); return; }
+      nm.textContent = x.name; msg(f, '');
+    });
+    $$('[data-apply-role]').forEach(function (a) {
+      a.addEventListener('click', function () { var s = f.role; if (s) { s.value = a.dataset.applyRole; } setTimeout(function () { var n = f.name; if (n) n.focus({ preventScroll: true }); }, 400); });
+    });
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var okf = check(f);
+      var ticks = $$('input[type=checkbox][required]', f).filter(function (c) { return !c.checked; });
+      $$('input[type=checkbox][required]', f).forEach(function (c) { var l = c.closest('label'); if (l) l.classList.toggle('tick-err', !c.checked); c.onchange = function () { if (l) l.classList.toggle('tick-err', !c.checked); }; });
+      if (!okf) return;
+      if (ticks.length) { msg(f, ticks[0].name === 'adult' ? 'Applicants must be 18 or over. Please tick the box to confirm.' : 'Please tick the box to let us keep your details for this application.'); ticks[0].focus(); return; }
+      var btn = $('button[type=submit]', f), t0 = btn.textContent, name = f.name.value;
+      btn.disabled = true; btn.textContent = fi && fi.files[0] ? 'Uploading your CV…' : 'Sending…';
+      fetch(S.api + 'store/careers', { method: 'POST', body: new FormData(f), credentials: 'same-origin' }).then(function (r) {
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.message ? j.message : 'Something went wrong. Please try again.'); return j; });
+      }).then(function () {
+        f.innerHTML = '<div class="payflow"><div class="okc"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div><h3>Thank you, ' + esc(name.split(' ')[0]) + '</h3><p class="muted">We have your application. If you are shortlisted, we will call you to arrange an interview.</p></div>';
+      }).catch(function (err) { btn.disabled = false; btn.textContent = t0; msg(f, err.message); });
     });
   });
 

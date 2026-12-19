@@ -232,7 +232,7 @@ final class Soko_PDF {
 			if ( self::$pages < 2 || strlen( $try ) ) {
 				$out = $try;
 			}
-			// Still two pages: closer item rows. The payment details always keep their full size.
+			// Still two pages: closer item rows. The payment details never shrink or move.
 			foreach ( array( 1 ) as $lvl ) {
 				if ( self::$pages < 2 ) {
 					break;
@@ -511,12 +511,6 @@ final class Soko_PDF {
 					$tot[] = array( 'invoice' === $d['type'] ? 'Deposit due now (' . (int) $pm['deposit'] . '%)' : 'Deposit to start (' . (int) $pm['deposit'] . '%)', soko_money( max( 0, $adv - ( 'invoice' === $d['type'] ? $d['paid'] : 0 ) ) ) );
 				}
 			}
-			$tot_top = $pdf->GetY();
-			$tot_lw  = 50;
-			foreach ( $tot as $ti => $t ) {
-				$pdf->SetFont( 'Helvetica', $ti === count( $tot ) - 1 ? 'B' : '', $ti === count( $tot ) - 1 ? 12 : 9.5 );
-				$tot_lw = max( $tot_lw, (int) ceil( $pdf->GetStringWidth( self::t( $t[0] ) ) ) + 3 );
-			}
 			foreach ( $tot as $i => $t ) {
 				$last = $i === count( $tot ) - 1;
 				$pdf->SetFont( 'Helvetica', $last ? 'B' : '', $last ? 12 : 9.5 );
@@ -579,144 +573,73 @@ final class Soko_PDF {
 			$pdf->SetY( $y + $h + 2 );
 		}
 		if ( 'quote' === $d['type'] && 'void' !== $d['status'] && ( ! isset( $d['currency'] ) || 'USD' !== $d['currency'] ) ) {
-			// Payment details on quotations: M-Pesa and bank side by side, numbers large enough to read off the page.
-			$bk  = array_filter( (array) ( isset( $s['bank'] ) ? $s['bank'] : array() ) );
-			$ins = Soko_Mpesa::instructions( $d['number'] );
-			$mp  = Soko_Mpesa::ready() && $ins['number'] ? array( $ins['kind'], $ins['number'], $ins['account'] ) : ( ! empty( $bk['paybill'] ) ? array( 'Paybill', $bk['paybill'], isset( $bk['paybill_account'] ) ? $bk['paybill_account'] : '' ) : null );
+			// Payment details: one compact block, always in the same place under the totals, body-size type with bold values.
+			$bk   = array_filter( (array) ( isset( $s['bank'] ) ? $s['bank'] : array() ) );
+			$ins  = Soko_Mpesa::instructions( $d['number'] );
+			$mp   = Soko_Mpesa::ready() && $ins['number'] ? array( $ins['kind'], $ins['number'], $ins['account'] ) : ( ! empty( $bk['paybill'] ) ? array( 'Paybill', $bk['paybill'], isset( $bk['paybill_account'] ) ? $bk['paybill_account'] : '' ) : null );
 			$bank = ! empty( $bk['account'] ) && ! empty( $bk['account_name'] );
-			$room = isset( $tot_top ) ? ( 160 - min( 90, $tot_lw ) ) - 15 - 8 : 0;
-			if ( ( $mp || $bank ) && self::$paymini && $room >= 72 ) {
-				// Short of space: the payment details go in the empty space beside the totals, same readable sizes.
-				$bot = $pdf->GetY();
-				$x   = 15;
-				$w   = min( 88, $room );
-				$y   = $tot_top + 1;
-				$h   = 6 + 3 + ( $mp ? 11 : 0 ) + ( $mp && $bank ? 2 : 0 ) + ( $bank ? 3 * 5.2 + 0.8 : 0 ) + 9.5 + 2;
-				$pdf->SetDrawColor( 205, 213, 228 );
-				$pdf->SetLineWidth( 0.3 );
-				$pdf->SetFillColor( 247, 249, 252 );
-				$pdf->Rect( $x, $y, $w, $h, 'DF' );
-				self::color( $pdf, self::BLUE, 'fill' );
-				$pdf->Rect( $x, $y, $w, 6, 'F' );
-				self::color( $pdf, self::SUN, 'fill' );
-				$pdf->Rect( $x, $y + 6, $w, 0.6, 'F' );
-				$pdf->SetXY( $x + 4, $y + 0.8 );
-				$pdf->SetFont( 'Helvetica', 'B', 9 );
-				$pdf->SetTextColor( 255, 255, 255 );
-				$pdf->Cell( $w - 8, 4.6, 'PAYMENT DETAILS', 0, 0 );
-				$cy = $y + 9;
+			if ( $mp || $bank ) {
+				$left  = array();
+				$right = array();
 				if ( $mp ) {
-					$cols = $mp[2] ? array( array( 'Buy Goods' === $mp[0] ? 'M-Pesa Till' : 'M-Pesa Paybill', $mp[1] ), array( 'Account number', $mp[2] ) ) : array( array( 'Buy Goods' === $mp[0] ? 'M-Pesa Till' : 'M-Pesa Paybill', $mp[1] ) );
-					$cw   = ( $w - 8 ) / count( $cols );
-					foreach ( $cols as $i => $c ) {
-						$pdf->SetXY( $x + 4 + $i * $cw, $cy );
-						$pdf->SetFont( 'Helvetica', '', 8 );
-						self::color( $pdf, self::SOFT );
-						$pdf->Cell( $cw, 4, self::t( $c[0] ), 0, 2 );
-						$pdf->SetFont( 'Helvetica', 'B', 13 );
-						self::color( $pdf, self::INK );
-						$pdf->Cell( $cw, 6.5, self::t( $c[1] ), 0, 0 );
+					$left[] = array( 'Buy Goods' === $mp[0] ? 'M-Pesa Till' : 'M-Pesa Paybill', $mp[1] );
+					if ( $mp[2] ) {
+						$left[] = array( 'Account no.', $mp[2] );
 					}
-					$cy += 11;
-				}
-				if ( $mp && $bank ) {
-					$pdf->SetDrawColor( 220, 226, 238 );
-					$pdf->Line( $x + 4, $cy + 0.8, $x + $w - 4, $cy + 0.8 );
-					$cy += 2;
 				}
 				if ( $bank ) {
-					foreach ( array( array( 'Bank', trim( ( isset( $bk['name'] ) ? $bk['name'] : '' ) . ( ! empty( $bk['branch'] ) ? ', ' . $bk['branch'] : '' ) ) ), array( 'Account name', $bk['account_name'] ), array( 'Account no.', $bk['account'] ) ) as $r ) {
-						$big = 'Account no.' === $r[0];
-						$pdf->SetXY( $x + 4, $cy );
-						$pdf->SetFont( 'Helvetica', '', 8 );
-						self::color( $pdf, self::SOFT );
-						$pdf->Cell( 23, 5.2, self::t( $r[0] ), 0, 0 );
-						$pdf->SetFont( 'Helvetica', 'B', $big ? 11 : 9 );
-						self::color( $pdf, self::INK );
-						$pdf->Cell( $w - 31, 5.2, self::t( $r[1] ), 0, 0 );
-						$cy += 5.2;
-					}
-					$cy += 0.8;
+					$codes   = trim( ( ! empty( $bk['bank_code'] ) ? 'bank code ' . $bk['bank_code'] : '' ) . ( ! empty( $bk['branch_code'] ) ? ( ! empty( $bk['bank_code'] ) ? ', ' : '' ) . 'branch ' . $bk['branch_code'] : '' ) );
+					$right[] = array( 'Bank', trim( ( isset( $bk['name'] ) ? $bk['name'] : '' ) . ( ! empty( $bk['branch'] ) ? ', ' . $bk['branch'] : '' ) ) . ( $codes ? ' (' . $codes . ')' : '' ) );
+					$right[] = array( 'Account name', $bk['account_name'] );
+					$right[] = array( 'Account no.', $bk['account'] );
 				}
-				$chq = trim( (string) ( ! empty( $pr['cheques'] ) ? $pr['cheques'] : ( isset( $s['cheques_to'] ) ? $s['cheques_to'] : '' ) ) );
-				$pdf->SetXY( $x + 4, $cy + 0.5 );
-				$pdf->SetFont( 'Helvetica', '', 8.5 );
-				self::color( $pdf, self::INK );
-				$pdf->Cell( $w - 8, 4.6, self::t( 'Payment reference: ' . $d['number'] ), 0, 2 );
-				if ( $chq ) {
-					$pdf->Cell( $w - 8, 4.6, self::t( 'Cheques payable to ' . rtrim( $chq, '. ' ) ), 0, 0 );
+				if ( ! $mp ) {
+					$left  = $right;
+					$right = array();
 				}
-				$pdf->SetXY( 15, max( $bot, $y + $h + 2 ) );
-				$pay = array( 'shown' );
-			} elseif ( $mp || $bank ) {
-				// Height from the content, so nothing ever touches the border: header 7.8 mm, 4 mm padding top and bottom.
-				$h     = 6.5 + 3.5 + max( $mp ? 13 : 0, $bank ? 16.6 : 0 ) + 3;
-				if ( $pdf->GetY() + $h + 14 > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
+				$chq  = trim( (string) ( ! empty( $pr['cheques'] ) ? $pr['cheques'] : ( isset( $s['cheques_to'] ) ? $s['cheques_to'] : '' ) ) );
+				$rh   = 4.7;
+				$h    = 2.5 + 5.5 + $rh * max( count( $left ), count( $right ) ) + 1 + 4.8 + 2;
+				if ( $pdf->GetY() + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
 					$pdf->AddPage();
 				}
 				$y = $pdf->GetY() + 1;
-				$pdf->SetXY( 15, $y );
-				$pdf->SetFont( 'Helvetica', 'B', 10.5 );
+				$pdf->SetDrawColor( 205, 213, 228 );
+				$pdf->SetLineWidth( 0.3 );
+				$pdf->SetFillColor( 246, 248, 251 );
+				$pdf->Rect( 15, $y, 180, $h, 'DF' );
+				self::color( $pdf, self::BLUE, 'fill' );
+				$pdf->Rect( 15, $y, 180, 0.9, 'F' );
+				$pdf->SetXY( 20, $y + 2.5 );
+				$pdf->SetFont( 'Helvetica', 'B', 10 );
 				self::color( $pdf, self::BLUE );
-				$pdf->Cell( 50, 5, 'Payment details', 0, 0 );
-				$chq = trim( (string) ( ! empty( $pr['cheques'] ) ? $pr['cheques'] : ( isset( $s['cheques_to'] ) ? $s['cheques_to'] : '' ) ) );
+				$pdf->Cell( 170, 5, 'Payment details', 0, 0 );
+				$col = function ( $rows, $x, $lw, $vw ) use ( $pdf, $y, $rh ) {
+					$ry = $y + 8;
+					foreach ( $rows as $r ) {
+						$pdf->SetXY( $x, $ry );
+						$pdf->SetFont( 'Helvetica', '', 9 );
+						self::color( $pdf, self::SOFT );
+						$pdf->Cell( $lw, $rh, self::t( $r[0] ), 0, 0 );
+						$pdf->SetFont( 'Helvetica', 'B', 9.5 );
+						self::color( $pdf, self::INK );
+						$pdf->Cell( $vw, $rh, self::t( $r[1] ), 0, 0 );
+						$ry += $rh;
+					}
+				};
+				if ( $right ) {
+					$col( $left, 20, 28, 40 );
+					$pdf->SetDrawColor( 220, 226, 238 );
+					$pdf->Line( 90, $y + 8, 90, $y + 8 + $rh * max( count( $left ), count( $right ) ) );
+					$col( $right, 95, 24, 72 );
+				} else {
+					$col( $left, 20, 28, 140 );
+				}
+				$pdf->SetXY( 20, $y + 8 + $rh * max( count( $left ), count( $right ) ) + 1 );
 				$pdf->SetFont( 'Helvetica', '', 9 );
 				self::color( $pdf, self::INK );
-				$pdf->Cell( 130, 5, self::t( 'Reference: ' . $d['number'] . ( $chq ? '   ·   Cheques to ' . rtrim( $chq, '. ' ) : '' ) ), 0, 1, 'R' );
-				$y  += 7;
-				$both = $mp && $bank;
-				$w    = $both ? 87 : 180;
-				$panel = function ( $x, $title ) use ( $pdf, $y, $h, $w ) {
-					$pdf->SetDrawColor( 205, 213, 228 );
-					$pdf->SetLineWidth( 0.3 );
-					$pdf->SetFillColor( 247, 249, 252 );
-					$pdf->Rect( $x, $y, $w, $h, 'DF' );
-					self::color( $pdf, self::BLUE, 'fill' );
-					$pdf->Rect( $x, $y, $w, 6, 'F' );
-					self::color( $pdf, self::SUN, 'fill' );
-					$pdf->Rect( $x, $y + 6, $w, 0.6, 'F' );
-					$pdf->SetXY( $x + 4, $y + 0.8 );
-					$pdf->SetFont( 'Helvetica', 'B', 9 );
-					$pdf->SetTextColor( 255, 255, 255 );
-					$pdf->Cell( $w - 8, 4.6, $title, 0, 0 );
-				};
-				$x = 15;
-				if ( $mp ) {
-					$panel( $x, 'M-PESA' );
-					$cols = $mp[2] ? array( array( 'Business number' === $mp[0] ? 'Business no.' : ( 'Buy Goods' === $mp[0] ? 'Till number' : 'Paybill number' ), $mp[1] ), array( 'Account number', $mp[2] ) ) : array( array( 'Buy Goods' === $mp[0] ? 'Till number' : 'Paybill number', $mp[1] ) );
-					$cw   = ( $w - 8 ) / count( $cols );
-					foreach ( $cols as $i => $c ) {
-						$pdf->SetXY( $x + 4 + $i * $cw, $y + 10 );
-						$pdf->SetFont( 'Helvetica', '', 8 );
-						self::color( $pdf, self::SOFT );
-						$pdf->Cell( $cw, 4, self::t( $c[0] ), 0, 2 );
-						$pdf->SetFont( 'Helvetica', 'B', 16 );
-						self::color( $pdf, self::INK );
-						$pdf->Cell( $cw, 8, self::t( $c[1] ), 0, 0 );
-					}
-					$x += $w + 6;
-				}
-				if ( $bank ) {
-					$panel( $x, 'BANK TRANSFER' );
-					$rows = array(
-						array( 'Bank', trim( ( isset( $bk['name'] ) ? $bk['name'] : '' ) . ( ! empty( $bk['branch'] ) ? ', ' . $bk['branch'] . ' branch' : '' ) ) ),
-						array( 'Account name', $bk['account_name'] ),
-						array( 'Account no.', $bk['account'] ),
-					);
-					$ry = $y + 10;
-					foreach ( $rows as $r ) {
-						$pdf->SetXY( $x + 4, $ry );
-						$pdf->SetFont( 'Helvetica', '', 8 );
-						self::color( $pdf, self::SOFT );
-						$big = 'Account no.' === $r[0];
-						$pdf->Cell( 24, $big ? 6 : 5.2, self::t( $r[0] ), 0, 0 );
-						$pdf->SetFont( 'Helvetica', 'B', $big ? 11.5 : 9 );
-						self::color( $pdf, self::INK );
-						$pdf->Cell( $w - 32, $big ? 6 : 5.2, self::t( $r[1] ), 0, 0 );
-						$ry += $big ? 6 : 5.2;
-					}
-				}
-				$pdf->SetXY( 15, $y + $h + 3 );
+				$pdf->Cell( 170, 5, self::t( 'Payment reference: ' . $d['number'] . ( $chq ? '.   Cheques payable to ' . rtrim( $chq, '. ' ) . '.' : '.' ) ), 0, 0 );
+				$pdf->SetXY( 15, $y + $h + 2.5 );
 				$pay = array( 'shown' );
 			}
 		}

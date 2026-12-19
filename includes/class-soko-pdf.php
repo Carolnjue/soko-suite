@@ -559,6 +559,59 @@ final class Soko_PDF {
 			self::color( $pdf, self::INK );
 			$pdf->SetY( $y + $h + 2 );
 		}
+		if ( 'quote' === $d['type'] && 'void' !== $d['status'] ) {
+			// Payment details on quotations, so a customer can pay the deposit straight from the quotation.
+			$pay = self::pay_lines( $d );
+			if ( $pay ) {
+				$pay = array_values( array_filter( $pay, function ( $l ) { return 0 !== strpos( $l, 'Cash:' ); } ) );
+				$pl_h = self::$tight ? 4.2 : 4.8;
+				$pdf->SetFont( 'Helvetica', '', 9 );
+				$mp   = array();
+				$bnk  = array();
+				foreach ( $pay as $pl ) {
+					if ( 0 === stripos( $pl, 'M-Pesa' ) || 0 === stripos( $pl, 'Cheques' ) ) {
+						$mp[] = $pl;
+					} else {
+						$bnk[] = $pl;
+					}
+				}
+				if ( ! empty( $pr['cheques'] ) && ! preg_grep( '/^Cheques/i', $mp ) ) {
+					$mp[] = 'Cheques payable to: ' . rtrim( trim( $pr['cheques'] ), '. ' );
+				}
+				$rows = function ( $set ) use ( $pdf, $pl_h ) {
+					$n = 0;
+					foreach ( $set as $pl ) {
+						$n += max( 1, (int) ceil( ( $pdf->GetStringWidth( self::t( $pl ) ) + 2 ) / 82 ) );
+					}
+					return $n * $pl_h;
+				};
+				$h = max( $rows( $mp ), $rows( $bnk ) ) + ( self::$tight ? 10 : 12 );
+				if ( $pdf->GetY() + $h > $pdf->GetPageHeight() - ( $pdf->certs ? 47 : 20 ) ) {
+					$pdf->AddPage();
+				}
+				$y = $pdf->GetY();
+				self::color( $pdf, array( 236, 239, 245 ), 'fill' );
+				$pdf->Rect( 15, $y, 180, $h, 'F' );
+				$pdf->SetXY( 20, $y + 3 );
+				$pdf->SetFont( 'Helvetica', 'B', 10 );
+				self::color( $pdf, self::BLUE );
+				$pdf->Cell( 170, 5, 'Payment details', 0, 2 );
+				self::color( $pdf, self::INK );
+				$pdf->SetFont( 'Helvetica', '', 9 );
+				$top = $pdf->GetY();
+				foreach ( $mp as $pl ) {
+					$pdf->SetX( 20 );
+					$pdf->MultiCell( 84, $pl_h, self::t( $pl ), 0, 'L' );
+				}
+				$pdf->SetY( $top );
+				foreach ( $bnk as $pl ) {
+					$pdf->SetX( 108 );
+					$pdf->MultiCell( 84, $pl_h, self::t( $pl ), 0, 'L' );
+				}
+				$pdf->SetY( $y + $h + 2 );
+				$pay_shown = true;
+			}
+		}
 		if ( 'invoice' === $d['type'] && ! empty( $d['pending'] ) && $d['pending'] > 0 ) {
 			$pdf->SetFont( 'Helvetica', 'B', 9.5 );
 			self::color( $pdf, self::BLUE );
